@@ -14,6 +14,7 @@
 const https = require('https');
 const querystring = require('querystring');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 class OrgafarmaRobot {
   constructor(options = {}) {
@@ -540,6 +541,17 @@ class OrgafarmaRobot {
       return { sucesso: true, itens: 0 };
     } catch (error) {
       return { sucesso: false, erro: error.message };
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias no Grupo Orgafarma (ServCli HTTP)
+   */
+  async listarPedidosRecentes(dias = 15) {
+    try {
+      return await pedidosHelper.listarPedidosServCli(this, this.baseUrl, dias);
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 }

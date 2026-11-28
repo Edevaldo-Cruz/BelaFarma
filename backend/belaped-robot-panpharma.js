@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function base64url(buf) {
   return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -748,6 +749,70 @@ class PanpharmaRobot {
       return { sucesso: true, itens: 0 };
     }
     throw new Error(`Falha ao esvaziar carrinho da Panpharma: restaram ${qtd} itens.`);
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na Panpharma (ePan local)
+   */
+  async listarPedidosRecentes(dias = 15) {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 2500);
+      let pingOk = false;
+      try {
+        const resp = await fetch(`http://127.0.0.1:${this.taxServerPort}/ping`, { signal: controller.signal });
+        pingOk = resp.ok;
+      } catch (_) {}
+      clearTimeout(t);
+
+      const pastaRetornoExiste = fs.existsSync(this.diretorioRetorno);
+      if (!pingOk && !pastaRetornoExiste) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          offlineLocal: true,
+          erro: 'Serviço local ePan (Panpharma) indisponível neste servidor'
+        });
+      }
+
+      const pedidos = [];
+      if (pastaRetornoExiste) {
+        const limiteMs = Date.now() - dias * 86400000;
+        const arquivos = fs.readdirSync(this.diretorioRetorno).slice(0, 60);
+        for (const arq of arquivos) {
+          const full = path.join(this.diretorioRetorno, arq);
+          const st = fs.statSync(full);
+          if (!st.isFile() || st.mtimeMs < limiteMs) continue;
+          const mNum = arq.match(/(\d{5,12})/);
+          if (!mNum) continue;
+          pedidos.push({
+            numeroPedido: mNum[1],
+            notaFiscal: null,
+            canal: 'ePan',
+            segmento: arq,
+            dataPedido: new Date(st.mtimeMs).toISOString().slice(0, 10),
+            dataEntrega: null,
+            statusPortal: 'Retorno ePan',
+            statusBelinha: 'Pendente',
+            valorTotal: 0,
+            prazoPagamento: null,
+            vendedor: 'ePan Panpharma',
+            itens: []
+          });
+        }
+      }
+
+      if (pedidos.length === 0 && !pingOk) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          offlineLocal: true,
+          erro: 'Serviço local ePan (Panpharma) indisponível neste servidor'
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, offlineLocal: true, erro: err.message });
+    }
   }
 }
 

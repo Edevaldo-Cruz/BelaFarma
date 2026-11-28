@@ -3,6 +3,7 @@ const fs = require('fs');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -619,6 +620,98 @@ class DpcRobot {
     } catch (err) {
       console.error('[DpcRobot] Erro ao limpar carrinho:', err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na DPC Distribuidora
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô DPC não iniciado.');
+    try {
+      const apiCapturas = [];
+      const onResp = async (res) => {
+        const u = res.url();
+        if (u.includes('/api/ec/pedido') && !u.includes('ultimo-pedido') && !u.includes('regra') && (res.headers()['content-type'] || '').includes('json')) {
+          try {
+            const j = await res.json();
+            if (j) apiCapturas.push(j);
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.evaluate(() => {
+        const els = Array.from(document.querySelectorAll('a, button, span, li')).filter(e =>
+          (e.innerText || '').trim().toLowerCase().includes('meus pedidos')
+        );
+        if (els.length > 0) els[0].click();
+      });
+
+      await new Promise(r => setTimeout(r, 4500));
+      this.page.off('response', onResp);
+
+      let brutos = [];
+      for (const cap of apiCapturas) {
+        const arr = cap.pedidos || cap.data || cap.items || (Array.isArray(cap) ? cap : []);
+        if (Array.isArray(arr) && arr.length > 0) {
+          brutos = arr;
+          break;
+        }
+      }
+
+      // Fallback DOM na tela de Meus Pedidos
+      if (brutos.length === 0) {
+        brutos = await this.page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('table tbody tr, [class*="order"], [class*="pedido"]'))
+            .filter(el => {
+              const t = el.innerText || '';
+              return /\d{2}\/\d{2}\/\d{4}/.test(t) && /R\$/.test(t) && t.length < 500;
+            });
+          return rows.map(el => {
+            const t = (el.innerText || '').replace(/\s+/g, ' ');
+            const mNum = t.match(/(?:#|Pedido[:\s]*)(\d{4,10})/i) || t.match(/\b(\d{6,10})\b/);
+            const mData = t.match(/(\d{2}\/\d{2}\/\d{4})/);
+            const mVal = t.match(/R\$\s*([\d.]+,\d{2})/);
+            return {
+              id: mNum ? mNum[1] : '',
+              data: mData ? mData[1] : '',
+              valor: mVal ? parseFloat(mVal[1].replace(/\./g, '').replace(',', '.')) : 0,
+              status: /entregue/i.test(t) ? 'Entregue' : (/cancel/i.test(t) ? 'Cancelado' : 'Pendente')
+            };
+          }).filter(x => x.id && x.valor > 0);
+        });
+      }
+
+      const pedidos = [];
+      for (const p of brutos) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.data || p.created_at || p.dtpedido || p.dataPedido);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const numeroPedido = String(p.id || p.pedido_id || p.numero || '').trim();
+        if (!numeroPedido) continue;
+
+        const statusPortal = String(p.status_descricao || p.status || 'Enviado').trim();
+        const dataEntrega = pedidosHelper.extrairDataIso(p.data_entrega || p.dataEntrega);
+        pedidos.push({
+          numeroPedido,
+          notaFiscal: p.nf ? String(p.nf).trim() : null,
+          canal: 'Portal',
+          segmento: null,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, dataEntrega),
+          valorTotal: Number(Number(p.valor || p.total || p.vlr_total || 0).toFixed(2)),
+          prazoPagamento: p.condpgto?.descricao || p.prazo || null,
+          vendedor: 'Portal DPC',
+          itens: []
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 

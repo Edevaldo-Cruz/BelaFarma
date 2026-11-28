@@ -5,6 +5,7 @@ const path = require('path');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -823,6 +824,74 @@ class OrienteRobot {
     } catch (err) {
       console.error(`[OrienteRobot] Erro ao consultar detalhes do pedido #${codigoPedido}:`, err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes (Portal + Vendas) dos últimos N dias na Oriente Farma
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Oriente Farma não iniciado.');
+    try {
+      const lista = await this.consultarPedidosGerenciador(30);
+      const pedidos = [];
+
+      for (const ped of (lista || [])) {
+        const dataPedido = pedidosHelper.extrairDataIso(ped.dataCriacao || ped.dataPedido || ped.dataEmissao);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const cod = ped.codigoPedido ? String(ped.codigoPedido).trim() : '';
+        if (!cod) continue;
+
+        let det = null;
+        try {
+          det = await this.consultarDetalhesPedido(cod);
+        } catch (_) {}
+
+        const itens = (Array.isArray(det?.itens) ? det.itens : []).map((it) => {
+          const p = it.produto || {};
+          return pedidosHelper.normalizarItemPedidoPortal({
+            codigo: p.codigoProduto || it.codigoProduto,
+            ean: p.codigoBarras || '',
+            descricao: p.descricao || '',
+            quantidadeSolicitada: Number(it.quantidadeOriginal || it.quantidade || 0),
+            quantidadeAtendida: it.quantidadeAtendida !== undefined ? Number(it.quantidadeAtendida) : Number(it.quantidadeOriginal || it.quantidade || 0),
+            quantidadeCorte: it.quantidadeCorte,
+            precoUnitario: Number(it.precoUnitario || 0),
+            valorST: Number(it.valorST || 0),
+            desconto: Number(it.percentualDesconto || 0),
+            subtotal: Number(it.valorTotal || 0)
+          });
+        });
+
+        const statusPortal = String(det?.status || ped.status || 'Pendente').trim();
+        const dataEntrega = pedidosHelper.extrairDataIso(det?.dataEntrega || ped.dataEntrega);
+        const notaFiscal = (det?.numeroNotaFiscal || ped.numeroNotaFiscal || det?.notaFiscal || ped.notaFiscal || null);
+        const valorBruto = Number(det?.valorNota || det?.valorTotal || ped.valorTotal || 0);
+        const cortesValor = (Array.isArray(det?.itens) ? det.itens : [])
+          .filter(it => Number(it.quantidadeAtendida) === 0 && Number(it.quantidadeOriginal || it.quantidade || 0) > 0)
+          .reduce((s, it) => s + Number(it.valorTotal || 0), 0);
+        const valorTotal = Number((valorBruto > 0 && cortesValor > 0 && statusPortal === 'Pendente' ? valorBruto - cortesValor : valorBruto).toFixed(2));
+
+        pedidos.push({
+          numeroPedido: cod,
+          notaFiscal: notaFiscal ? String(notaFiscal).trim() : null,
+          canal: ped.origem || 'Portal',
+          segmento: ped.codigoPedidoERP ? `ERP ${ped.codigoPedidoERP}` : null,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, dataEntrega),
+          valorTotal,
+          prazoPagamento: det?.prazoPagamentoDescricao ? String(det.prazoPagamentoDescricao).trim() : null,
+          vendedor: ped.vendedorNome ? String(ped.vendedorNome).trim() : null,
+          itens
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 

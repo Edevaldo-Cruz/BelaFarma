@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const farmacoMatcher = require('./belaped-farmaco-matcher');
 const motorEssencia = require('./belaped-motor-essencia');
+const pedidosHelper = require('./belaped-pedidos-helper');
 
 function findChromeExecutable() {
   const candidates = [
@@ -908,6 +909,103 @@ class DistrimedRobot {
     await this.ativarCondicaoPadrao();
 
     return resultados;
+  }
+
+  /**
+   * Lista pedidos recentes (Portal + Vendas) dos últimos N dias na Distrimed
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Distrimed não iniciado.');
+    try {
+      let apiDados = null;
+      const onResp = async (res) => {
+        if (res.url().includes('/api/pedidos/')) {
+          try {
+            const j = await res.json();
+            if (j && Array.isArray(j.dados)) apiDados = j.dados;
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.evaluate(() => {
+        const els = Array.from(document.querySelectorAll('a, button, li, span, div')).filter(el => {
+          const t = (el.innerText || '').trim().toLowerCase();
+          return (t === 'pedidos' || t === 'meus pedidos') && t.length < 25;
+        });
+        if (els.length > 0) els[0].click();
+      });
+
+      const tInicio = Date.now();
+      while (!apiDados && Date.now() - tInicio < 8000) {
+        await new Promise(r => setTimeout(r, 350));
+      }
+      this.page.off('response', onResp);
+
+      if (!apiDados) {
+        apiDados = await this.page.evaluate(async () => {
+          const r = await fetch('/api/pedidos/022132', { credentials: 'include' });
+          if (!r.ok) return null;
+          const j = await r.json().catch(() => null);
+          return Array.isArray(j?.dados) ? j.dados : null;
+        });
+      }
+
+      if (!Array.isArray(apiDados)) {
+        return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: 'API /api/pedidos da Distrimed não retornou lista.' });
+      }
+
+      const statusLabels = {
+        1: 'Em análise',
+        2: 'Liberado',
+        3: 'Separação Concluída',
+        4: 'Nota emitida',
+        5: 'Em transporte',
+        6: 'Entregue'
+      };
+
+      const pedidos = [];
+      for (const p of apiDados) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.dataEmissao || p.ultimaAtualizacao);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const dataEntrega = pedidosHelper.extrairDataIso(p.dataEntregue);
+        const statusPortal = p.cancelado ? 'Cancelado' : (statusLabels[p.status] || `Status ${p.status || ''}`.trim());
+        const statusBelinha = pedidosHelper.classificarStatusBelinha(statusPortal, Boolean(p.cancelado), dataEntrega);
+        const filialStr = String(p.filial || '').trim();
+        const segmento = filialStr === '01' ? 'FARMA' : (filialStr === '03' ? 'DEDICADA' : (filialStr || null));
+
+        const itens = (Array.isArray(p.produtos) ? p.produtos : []).map((prod) =>
+          pedidosHelper.normalizarItemPedidoPortal({
+            codigo: prod.codProduto,
+            descricao: prod.descricao,
+            quantidadeSolicitada: Number(prod.quantidade || 1),
+            quantidadeAtendida: prod.quantidadeAtendida !== undefined ? Number(prod.quantidadeAtendida) : Number(prod.quantidade || 1),
+            precoUnitario: Number(prod.precoAtendido ?? prod.preco ?? 0),
+            subtotal: Number(prod.totalAtendido ?? prod.total ?? 0)
+          })
+        );
+
+        pedidos.push({
+          numeroPedido: String(p.numero || p.id || '').trim(),
+          notaFiscal: p.notaFiscal ? String(p.notaFiscal).trim() : null,
+          canal: p.canal ? String(p.canal).trim() : 'Portal',
+          segmento,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega,
+          statusPortal,
+          statusBelinha,
+          valorTotal: Number(Number(p.totalPedido || 0).toFixed(2)),
+          prazoPagamento: p.prazoPagamento ? String(p.prazoPagamento).trim() : null,
+          vendedor: p.canal === 'Vendas' ? 'Vendedor Distrimed' : 'Portal Distrimed',
+          itens
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
+    }
   }
 
   async fechar() {

@@ -4426,6 +4426,54 @@ app.post('/api/erp/fornecedores/sincronizar-digifarma', async (req, res) => {
   }
 });
 
+// ============================================================================
+// CRON E ENDPOINTS: SINCRONIZAÇÃO DE PEDIDOS DOS 12 PORTAIS (21:30 Seg-Sáb)
+// ============================================================================
+const { createPortalOrdersSyncService } = require('./services/portal-orders-sync.service');
+const portalOrdersSync = createPortalOrdersSyncService(db);
+
+cron.schedule('30 21 * * 1-6', async () => {
+  try {
+    console.log('[CRON] 📦 [21:30] Iniciando sincronização noturna de pedidos nos 12 portais...');
+    const resultado = await portalOrdersSync.sincronizar({ dias: 15, origem: 'cron-21h30' });
+    console.log('[CRON] 📦 Sincronização de pedidos concluída:', JSON.stringify(resultado.resumo || resultado));
+  } catch (err) {
+    console.error('[CRON] 📦 Erro na sincronização noturna de pedidos:', err.message);
+  }
+}, { timezone: 'America/Sao_Paulo' });
+console.log('[CRON] 📦 Sincronização automática de pedidos dos 12 portais agendada para 21:30 (Seg-Sáb).');
+
+app.get('/api/orders/portal-sync/status', (req, res) => {
+  try {
+    res.json({ success: true, ...portalOrdersSync.obterStatus() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/orders/portal-sync/run', express.json(), (req, res) => {
+  try {
+    const { portalIds, dias } = req.body || {};
+    const diasNum = Number(dias) > 0 ? Math.min(Number(dias), 60) : 15;
+    const statusAtual = portalOrdersSync.obterStatus();
+    if (statusAtual.emAndamento && (!Array.isArray(portalIds) || portalIds.length === 0)) {
+      return res.json({ success: true, started: false, alreadyRunning: true, ...statusAtual });
+    }
+
+    portalOrdersSync.sincronizar({
+      portalIds: Array.isArray(portalIds) ? portalIds : null,
+      dias: diasNum,
+      origem: 'manual-ui'
+    }).catch((err) => {
+      console.error('[PortalOrdersSync] Erro em execução background:', err.message);
+    });
+
+    res.json({ success: true, started: true, ...portalOrdersSync.obterStatus() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Endpoint para testar envio simples via Baileys (diagnóstico)
 app.post('/api/whatsapp/test-send', express.json(), async (req, res) => {
   const { groupName, message } = req.body;

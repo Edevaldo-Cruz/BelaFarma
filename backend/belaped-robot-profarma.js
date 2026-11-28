@@ -5,6 +5,7 @@ const os = require('os');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -700,6 +701,136 @@ class ProfarmaRobot {
     } catch (err) {
       console.error('[ProfarmaRobot] Erro ao limpar carrinho:', err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na Profarma
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Profarma não iniciado.');
+    try {
+      const hoje = new Date();
+      const inicio = new Date(hoje.getTime() - dias * 86400000);
+      const startDate = inicio.toISOString().slice(0, 10);
+      const endDate = hoje.toISOString().slice(0, 10);
+
+      let apiPedidos = null;
+      const onResp = async (res) => {
+        if (res.url().includes('/api/odata/order-status')) {
+          try {
+            const j = await res.json();
+            if (Array.isArray(j?.dados)) apiPedidos = j.dados;
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.goto('https://pedido.profarma.com.br/pedidos', { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2500));
+      this.page.off('response', onResp);
+
+      if (!Array.isArray(apiPedidos)) {
+        apiPedidos = await this.page.evaluate(async (sd, ed) => {
+          let subsidiary = 'MG01';
+          let idEstablishment = '232752';
+          try {
+            const estResp = await fetch('/api/salesforce/establishments', { credentials: 'include' });
+            if (estResp.ok) {
+              const estJson = await estResp.json().catch(() => null);
+              const first = Array.isArray(estJson?.dados) ? estJson.dados[0] : null;
+              if (first?.subsidiary) subsidiary = first.subsidiary;
+              if (first?.id) idEstablishment = String(parseInt(first.id, 10) || first.id);
+            }
+          } catch (_) {}
+          const r = await fetch(`/api/odata/order-status?startDate=${sd}&endDate=${ed}&subsidiary=${encodeURIComponent(subsidiary)}&idEstablishment=${encodeURIComponent(idEstablishment)}`, { credentials: 'include' });
+          if (!r.ok) return null;
+          const j = await r.json().catch(() => null);
+          return Array.isArray(j?.dados) ? j.dados : null;
+        }, startDate, endDate);
+      }
+
+      if (!Array.isArray(apiPedidos)) {
+        return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: 'Falha ao consultar order-status na Profarma.' });
+      }
+
+      const pedidos = [];
+      for (const p of apiPedidos) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.dateOrder);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const numeroPedido = String(p.sapCode || p.orderCode || p.idocCode || '').trim();
+        if (!numeroPedido) continue;
+
+        const invoices = Array.isArray(p.invoice) ? p.invoice : [];
+        const nfs = invoices.map(inv => String(inv.invoiceNumber || '').trim()).filter(Boolean);
+        const notaFiscal = nfs.length > 0 ? nfs.join('/') : null;
+        const stage = String(p.stage || '').trim();
+        const statusRaw = String(p.status || '').trim();
+        const statusPortal = [statusRaw, stage].filter(Boolean).join(' • ') || 'Pedido Aceito';
+
+        // Tenta extrair itens na página de detalhe (timeout curto de 8s para não travar)
+        let itens = [];
+        if (p.orderCode && p.process) {
+          try {
+            let detItens = [];
+            const onDetResp = async (res) => {
+              if (res.url().includes('/api/') && (res.headers()['content-type'] || '').includes('json')) {
+                try {
+                  const txt = await res.text();
+                  if (txt.includes('ean') || txt.includes('productName') || txt.includes('quantity') || txt.includes('items')) {
+                    const j = JSON.parse(txt);
+                    const arr = j?.dados?.items || j?.dados?.products || (Array.isArray(j?.dados) ? j.dados : null);
+                    if (Array.isArray(arr) && arr.length > 0) detItens = arr;
+                  }
+                } catch (_) {}
+              }
+            };
+            this.page.on('response', onDetResp);
+            await this.page.goto(
+              `https://pedido.profarma.com.br/detalhe-pedido/${encodeURIComponent(p.orderCode)}?process=${encodeURIComponent(p.process)}&seq=${encodeURIComponent(p.seq || '1')}`,
+              { waitUntil: 'networkidle2', timeout: 8000 }
+            ).catch(() => {});
+            await new Promise(r => setTimeout(r, 1500));
+            this.page.off('response', onDetResp);
+
+            if (detItens.length > 0) {
+              itens = detItens.map((it) =>
+                pedidosHelper.normalizarItemPedidoPortal({
+                  codigo: it.materialCode || it.productCode || it.codigo || '',
+                  ean: it.ean || it.eanCode || '',
+                  descricao: it.description || it.productDescription || it.productName || it.descricao || '',
+                  quantidadeSolicitada: Number(it.requestedQuantity || it.quantity || it.qtd || 1),
+                  quantidadeAtendida: Number(it.billedQuantity ?? it.attendedQuantity ?? it.quantity ?? it.qtd ?? 1),
+                  precoUnitario: Number(it.unitValue || it.netPrice || it.price || 0),
+                  valorST: Number(it.stValue || 0),
+                  desconto: Number(it.discount || 0),
+                  subtotal: Number(it.totalValue || it.value || 0)
+                })
+              ).filter(x => x.descricao);
+            }
+          } catch (_) {}
+        }
+
+        pedidos.push({
+          numeroPedido,
+          notaFiscal,
+          canal: p.origin ? String(p.origin).trim() : 'ProfarmaON',
+          segmento: p.orderCode ? `Portal ${p.orderCode}` : null,
+          dataPedido: dataPedido || endDate,
+          dataEntrega: null,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, null),
+          valorTotal: Number(Number(p.value || 0).toFixed(2)),
+          prazoPagamento: p.conditionPayment?.description ? String(p.conditionPayment.description).trim() : null,
+          vendedor: p.origin || 'ProfarmaON',
+          itens
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 

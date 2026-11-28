@@ -13,6 +13,7 @@
 
 const http = require('http');
 const querystring = require('querystring');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 class MgMedicamentosRobot {
   constructor(options = {}) {
@@ -407,6 +408,17 @@ class MgMedicamentosRobot {
       return { sucesso: true, itens: 0 };
     } catch (error) {
       return { sucesso: false, erro: error.message };
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na MG Medicamentos (ServCli HTTP)
+   */
+  async listarPedidosRecentes(dias = 15) {
+    try {
+      return await pedidosHelper.listarPedidosServCli(this, this.baseUrl, dias);
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 }

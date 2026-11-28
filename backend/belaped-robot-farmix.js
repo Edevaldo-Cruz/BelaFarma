@@ -14,6 +14,7 @@
 const https = require('https');
 const querystring = require('querystring');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 class FarmixRobot {
   constructor(options = {}) {
@@ -191,6 +192,32 @@ class FarmixRobot {
   async limparCarrinho() {
     this.carrinhoLocal.clear();
     return { sucesso: true, itens: 0 };
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na Farmix
+   */
+  async listarPedidosRecentes(dias = 15) {
+    try {
+      if (!this.iniciado) {
+        const init = await this.iniciar();
+        if (!init?.sucesso) {
+          return pedidosHelper.criarRespostaPedidos({
+            sucesso: false,
+            erro: init?.erro || 'Falha de autenticação no portal Farmix'
+          });
+        }
+      }
+      if (!this.cookie) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          erro: 'Sessão não autenticada no novo portal Farmix (pedido.farmix.com.br)'
+        });
+      }
+      return await pedidosHelper.listarPedidosServCli(this, this.baseUrl, dias);
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
+    }
   }
 }
 

@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "e9e9e15",
-  "commitMessage": "feat(compras): altera meta de cobertura e abastecimento de 7 para 30 dias",
-  "buildTime": "28/11/2026, 16:01:46",
+  "commitHash": "96c9f58",
+  "commitMessage": "fix(erp-nfe): corrigir importacao de XML e cadastro automatico de produtos",
+  "buildTime": "28/11/2026, 20:57:23",
   "recentCommits": [
+    {
+      "hash": "96c9f58",
+      "date": "28/11/2026",
+      "message": "fix(erp-nfe): corrigir importacao de XML e cadastro automatico de produtos"
+    },
     {
       "hash": "e9e9e15",
       "date": "28/11/2026",
@@ -98,11 +103,6 @@
       "hash": "b70d8fd",
       "date": "26/11/2026",
       "message": "feat(about): adicionar pagina Sobre o Projeto com contato do desenvolvedor, descricao do GitHub e ultimas 20 atualizacoes"
-    },
-    {
-      "hash": "c82f148",
-      "date": "26/11/2026",
-      "message": "feat(pdv): resetar forma de pagamento para Dinheiro apos venda e destacar troco em verde"
     }
   ]
 }

@@ -4,6 +4,7 @@ const path = require('path');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -634,6 +635,121 @@ class MartinsRobot {
     } catch (err) {
       console.error('[MartinsRobot] Erro ao limpar carrinho:', err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias no Martins Atacado
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Martins não iniciado.');
+    try {
+      const precisa2FA = await this.page.evaluate(() => {
+        const t = (document.body?.innerText || '').toLowerCase();
+        return window.location.href.includes('/login') ||
+          t.includes('faça login') ||
+          t.includes('código de verificação') ||
+          t.includes('autenticação em duas etapas');
+      });
+
+      if (precisa2FA) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          requer2FA: true,
+          erro: 'Sessão expirada — requer login/2FA no Martins Atacado'
+        });
+      }
+
+      const apiCapturas = [];
+      const onResp = async (res) => {
+        const u = res.url();
+        if (/pedid|order/i.test(u) && (res.headers()['content-type'] || '').includes('json')) {
+          try { apiCapturas.push(await res.json()); } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.evaluate(() => {
+        const el = Array.from(document.querySelectorAll('a, button, span, li')).find(e =>
+          (e.innerText || '').trim().toLowerCase().includes('meus pedidos')
+        );
+        if (el) el.click();
+      });
+      await new Promise(r => setTimeout(r, 4000));
+      if (!this.page.url().includes('pedido')) {
+        await this.page.goto('https://www.martinsatacado.com.br/meus-pedidos', { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+        await new Promise(r => setTimeout(r, 3500));
+      }
+      this.page.off('response', onResp);
+
+      if (this.page.url().includes('/login')) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          requer2FA: true,
+          erro: 'Sessão expirada — requer login/2FA no Martins Atacado'
+        });
+      }
+
+      let brutos = [];
+      for (const cap of apiCapturas) {
+        const arr = cap?.pedidos || cap?.orders || cap?.data || cap?.items || (Array.isArray(cap) ? cap : []);
+        if (Array.isArray(arr) && arr.length > 0) {
+          brutos = arr;
+          break;
+        }
+      }
+
+      if (brutos.length === 0) {
+        brutos = await this.page.evaluate(() => {
+          const cards = Array.from(document.querySelectorAll('tr, [class*="pedido"], [class*="order"], section, article'))
+            .filter(el => {
+              const t = el.innerText || '';
+              return /\d{2}\/\d{2}\/\d{4}/.test(t) && /R\$/.test(t) && t.length < 600;
+            });
+          return cards.map(el => {
+            const t = (el.innerText || '').replace(/\s+/g, ' ');
+            const mNum = t.match(/(?:Pedido|#)\s*:?\s*(\d{5,12})/i) || t.match(/\b(\d{6,12})\b/);
+            const mData = t.match(/(\d{2}\/\d{2}\/\d{4})/);
+            const mVal = t.match(/R\$\s*([\d.]+,\d{2})/);
+            return {
+              numero: mNum ? mNum[1] : '',
+              data: mData ? mData[1] : '',
+              valor: mVal ? parseFloat(mVal[1].replace(/\./g, '').replace(',', '.')) : 0,
+              status: /entregue/i.test(t) ? 'Entregue' : (/cancel/i.test(t) ? 'Cancelado' : 'Pendente')
+            };
+          }).filter(x => x.numero && x.valor > 0);
+        });
+      }
+
+      const pedidos = [];
+      for (const p of brutos) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.data || p.dataPedido || p.orderDate || p.createdAt);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const numeroPedido = String(p.numero || p.numeroPedido || p.id || '').trim();
+        if (!numeroPedido) continue;
+
+        const statusPortal = String(p.status || 'Enviado').trim();
+        const dataEntrega = pedidosHelper.extrairDataIso(p.dataEntrega);
+        pedidos.push({
+          numeroPedido,
+          notaFiscal: p.notaFiscal ? String(p.notaFiscal).trim() : null,
+          canal: 'Portal',
+          segmento: null,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, dataEntrega),
+          valorTotal: Number(Number(p.valor || p.valorTotal || p.total || 0).toFixed(2)),
+          prazoPagamento: p.prazo || null,
+          vendedor: 'Portal Martins',
+          itens: []
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 

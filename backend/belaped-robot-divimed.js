@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const fs = require('fs');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -534,6 +535,101 @@ class DivimedRobot {
     } catch (err) {
       console.error('[DivimedRobot] Erro ao limpar carrinho:', err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na Divimed
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Divimed não iniciado.');
+    try {
+      let apiResp = null;
+      const onResp = async (res) => {
+        if (res.url().includes('/api/pedido/all/usuario')) {
+          try {
+            const j = await res.json();
+            if (j && Array.isArray(j.content)) apiResp = j.content;
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.evaluate(() => {
+        const el = Array.from(document.querySelectorAll('a, button, li, span, div')).find(e =>
+          (e.innerText || '').toLowerCase().includes('meus pedidos') && (e.innerText || '').length < 40
+        );
+        if (el) el.click();
+      });
+
+      const t0 = Date.now();
+      while (!apiResp && Date.now() - t0 < 6000) {
+        await new Promise(r => setTimeout(r, 300));
+      }
+      this.page.off('response', onResp);
+
+      if (!Array.isArray(apiResp)) {
+        apiResp = await this.page.evaluate(async () => {
+          const headers = { accept: 'application/json' };
+          for (const st of [localStorage, sessionStorage]) {
+            for (let i = 0; i < st.length; i++) {
+              const val = st.getItem(st.key(i)) || '';
+              if (val.startsWith('eyJ')) { headers.authorization = 'Bearer ' + val; break; }
+            }
+          }
+          const r = await fetch('/api/pedido/all/usuario?page=0&size=30', { headers, credentials: 'include' });
+          if (!r.ok) return null;
+          const j = await r.json().catch(() => null);
+          return Array.isArray(j?.content) ? j.content : null;
+        });
+      }
+
+      if (!Array.isArray(apiResp)) {
+        return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: 'Falha ao consultar pedidos na Divimed.' });
+      }
+
+      const pedidos = [];
+      for (const p of apiResp) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.dataCadastro || p.dataCriacao || p.dataPedido || p.data);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const numeroPedido = String(p.numeroPedido || p.id || '').trim();
+        if (!numeroPedido) continue;
+
+        const statusPortal = String(p.statusNome || p.status || 'Enviado').trim();
+        const dataEntrega = pedidosHelper.extrairDataIso(p.dataEntrega);
+        const itens = (Array.isArray(p.itens) ? p.itens : []).map(it =>
+          pedidosHelper.normalizarItemPedidoPortal({
+            codigo: it.produtoId || it.codigo,
+            ean: it.ean || it.codigoBarras || '',
+            descricao: it.produtoNome || it.descricao || '',
+            quantidadeSolicitada: Number(it.quantidade || 1),
+            quantidadeAtendida: Number(it.quantidadeAtendida ?? it.quantidade ?? 1),
+            precoUnitario: Number(it.valorUnitario || it.preco || 0),
+            valorST: Number(it.valorSt || 0),
+            subtotal: Number(it.valorTotal || 0)
+          })
+        );
+
+        pedidos.push({
+          numeroPedido,
+          notaFiscal: p.notaFiscal ? String(p.notaFiscal).trim() : null,
+          canal: 'Portal',
+          segmento: null,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, dataEntrega),
+          valorTotal: Number(Number(p.valorTotal || 0).toFixed(2)),
+          prazoPagamento: p.prazoNome || null,
+          vendedor: 'Portal Divimed',
+          itens
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 

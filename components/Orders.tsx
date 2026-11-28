@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Plus, 
   Search, 
@@ -36,6 +36,7 @@ import { OrderStatusModal } from './OrderStatusModal';
 import { QuotationComparator } from './QuotationComparator';
 import { OrderItemsModal } from './OrderItemsModal';
 import { OrienteImportModal } from './OrienteImportModal';
+import { OrdersPortalSyncPanel, PortalOrdersSyncState } from './OrdersPortalSyncPanel';
 
 interface OrdersProps {
   user: User;
@@ -58,6 +59,67 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
   const [statusModalOrder, setStatusModalOrder] = useState<Order | null>(null);
   const [selectedOrderForItems, setSelectedOrderForItems] = useState<Order | null>(null);
   const [isOrienteImportOpen, setIsOrienteImportOpen] = useState(false);
+
+  const [portalSyncStatus, setPortalSyncStatus] = useState<PortalOrdersSyncState | null>(null);
+  const [carregandoPortalSync, setCarregandoPortalSync] = useState(false);
+  const estavaSincronizandoRef = useRef(false);
+
+  const carregarPortalSyncStatus = async () => {
+    try {
+      const res = await fetch('/api/orders/portal-sync/status');
+      const data = await res.json();
+      if (data.success) {
+        const emAndamentoAgora = Boolean(data.emAndamento);
+        if (estavaSincronizandoRef.current && !emAndamentoAgora) {
+          addToast(
+            `Sincronização concluída: ${data.resumo?.novos || 0} novo(s), ${data.resumo?.atualizados || 0} atualizado(s).`,
+            data.resumo?.atencao > 0 ? 'warning' : 'success'
+          );
+          if (onRefresh) onRefresh();
+        }
+        estavaSincronizandoRef.current = emAndamentoAgora;
+        setPortalSyncStatus(data);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    carregarPortalSyncStatus();
+  }, []);
+
+  useEffect(() => {
+    if (!portalSyncStatus?.emAndamento) return;
+    const id = window.setInterval(carregarPortalSyncStatus, 3000);
+    return () => window.clearInterval(id);
+  }, [portalSyncStatus?.emAndamento]);
+
+  const dispararSincronizacaoPortais = async (portalIds?: string[]) => {
+    setCarregandoPortalSync(true);
+    try {
+      const res = await fetch('/api/orders/portal-sync/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(portalIds ? { portalIds, dias: 15 } : { dias: 15 })
+      });
+      const data = await res.json();
+      if (data.success) {
+        estavaSincronizandoRef.current = Boolean(data.emAndamento || data.started);
+        setPortalSyncStatus(data);
+        addToast(
+          portalIds?.length === 1
+            ? 'Sincronizando distribuidora em segundo plano...'
+            : 'Sincronizando pedidos dos 12 portais em segundo plano...',
+          'info'
+        );
+      } else {
+        addToast(data.error || 'Erro ao iniciar sincronização dos portais.', 'error');
+      }
+    } catch (err: any) {
+      addToast('Falha ao conectar com o servidor de sincronização: ' + err.message, 'error');
+    } finally {
+      setCarregandoPortalSync(false);
+    }
+  };
 
   const now = new Date();
   now.setHours(0, 0, 0, 0);
@@ -160,6 +222,18 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
           {user.role === UserRole.ADM && (
             <>
               <button
+                type="button"
+                onClick={() => dispararSincronizacaoPortais()}
+                disabled={carregandoPortalSync || Boolean(portalSyncStatus?.emAndamento)}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 disabled:opacity-50 transition-all shadow-lg shadow-slate-200 active:scale-95 text-sm cursor-pointer"
+                title="Sincronizar pedidos dos últimos 15 dias nas 12 distribuidoras"
+              >
+                <RefreshCw className={`w-4 h-4 ${portalSyncStatus?.emAndamento ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {portalSyncStatus?.emAndamento ? 'Sincronizando...' : 'Sincronizar Portais'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setIsOrienteImportOpen(true)}
                 className="flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-500 text-white rounded-xl font-bold hover:bg-orange-600 transition-all shadow-lg shadow-orange-200 active:scale-95 text-sm"
                 title="Sincronizar pedidos finalizados diretamente do Gerenciador da Oriente Farma"
@@ -168,6 +242,7 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
               </button>
 
               <button 
+                type="button"
                 onClick={() => {
                   setEditingOrder(undefined);
                   setIsModalOpen(true);
@@ -180,6 +255,15 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
           )}
         </div>
       </header>
+
+      {user.role === UserRole.ADM && (
+        <OrdersPortalSyncPanel
+          statusData={portalSyncStatus}
+          carregandoStatus={carregandoPortalSync}
+          onSyncAll={() => dispararSincronizacaoPortais()}
+          onSyncPortal={(portalId) => dispararSincronizacaoPortais([portalId])}
+        />
+      )}
 
       <div className="flex flex-col md:flex-row gap-4 items-center bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <div className="relative flex-1 w-full">

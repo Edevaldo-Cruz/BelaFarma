@@ -14,6 +14,7 @@
 const puppeteer = require('puppeteer');
 const fs = require('fs');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -194,6 +195,76 @@ class HymparRobot {
   async limparCarrinho() {
     this.carrinhoLocal.clear();
     return { sucesso: true, itens: 0 };
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias no Hympar Hub
+   */
+  async listarPedidosRecentes(dias = 15) {
+    try {
+      if (!this.iniciado) {
+        const init = await this.iniciar();
+        if (!init?.sucesso) {
+          return pedidosHelper.criarRespostaPedidos({
+            sucesso: false,
+            requer2FA: true,
+            erro: init?.erro || 'Sessão bloqueada por verificação de segurança (reCAPTCHA/2FA) no Hympar Hub'
+          });
+        }
+      }
+      if (!this.page || this.page.url().includes('/login')) {
+        return pedidosHelper.criarRespostaPedidos({
+          sucesso: false,
+          requer2FA: true,
+          erro: 'Sessão expirada — requer login/2FA no Hympar Hub'
+        });
+      }
+
+      const apiPedidos = [];
+      const onResp = async (res) => {
+        if (/pedid|order/i.test(res.url()) && (res.headers()['content-type'] || '').includes('json')) {
+          try { apiPedidos.push(await res.json()); } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+      await this.page.goto(`${this.baseUrl}/pedidos`, { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2500));
+      this.page.off('response', onResp);
+
+      const pedidos = [];
+      for (const payload of apiPedidos) {
+        const arr = payload?.content || payload?.data || payload?.pedidos || (Array.isArray(payload) ? payload : []);
+        for (const p of arr) {
+          const dataPedido = pedidosHelper.extrairDataIso(p.dataCriacao || p.createdAt || p.dataPedido);
+          if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+          const numeroPedido = String(p.numeroPedido || p.numero || p.id || '').trim();
+          if (!numeroPedido) continue;
+          const statusPortal = String(p.status || 'Enviado').trim();
+          pedidos.push({
+            numeroPedido,
+            notaFiscal: p.notaFiscal ? String(p.notaFiscal).trim() : null,
+            canal: 'Portal',
+            segmento: null,
+            dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+            dataEntrega: null,
+            statusPortal,
+            statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, null),
+            valorTotal: Number(Number(p.valorTotal || p.total || 0).toFixed(2)),
+            prazoPagamento: null,
+            vendedor: 'Portal HymparHub',
+            itens: []
+          });
+        }
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({
+        sucesso: false,
+        requer2FA: this.bloqueadoCaptcha,
+        erro: err.message
+      });
+    }
   }
 }
 

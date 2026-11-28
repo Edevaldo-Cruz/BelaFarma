@@ -3,6 +3,7 @@ const fs = require('fs');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
+const pedidosHelper = require('./belaped-pedidos-helper.js');
 
 function findChromeExecutable() {
   const candidates = [
@@ -575,6 +576,94 @@ class SotonRobot {
     } catch (err) {
       console.error('[SotonRobot] Erro ao limpar carrinho:', err.message);
       throw err;
+    }
+  }
+
+  /**
+   * Lista pedidos recentes dos últimos N dias na Soton Farma (Mercos)
+   */
+  async listarPedidosRecentes(dias = 15) {
+    if (!this.page) throw new Error('Robô Soton não iniciado.');
+    try {
+      const apiCapturas = [];
+      const onResp = async (res) => {
+        const u = res.url();
+        if (/pedid/i.test(u) && (res.headers()['content-type'] || '').includes('json')) {
+          try {
+            const j = await res.json();
+            if (j) apiCapturas.push(j);
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.goto('https://sotonfarma.meuspedidos.com.br/pedidos/', { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 3000));
+      this.page.off('response', onResp);
+
+      if (this.page.url().includes('/entrar')) {
+        return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: 'Sessão expirada na Soton (/entrar).' });
+      }
+
+      let brutos = [];
+      for (const cap of apiCapturas) {
+        const arr = cap.pedidos || cap.results || cap.data || (Array.isArray(cap) ? cap : []);
+        if (Array.isArray(arr) && arr.length > 0 && (arr[0].numero || arr[0].id || arr[0].data_emissao)) {
+          brutos = arr;
+          break;
+        }
+      }
+
+      if (brutos.length === 0) {
+        brutos = await this.page.evaluate(() => {
+          const cards = Array.from(document.querySelectorAll('tr, [class*="pedido"], [class*="order"], a[href*="/pedidos/"]'))
+            .filter(el => {
+              const t = el.innerText || '';
+              return /\d{2}\/\d{2}\/\d{4}/.test(t) && /R\$/.test(t) && t.length < 500;
+            });
+          return cards.map(el => {
+            const t = (el.innerText || '').replace(/\s+/g, ' ');
+            const mNum = t.match(/#?(\d{4,10})/);
+            const mData = t.match(/(\d{2}\/\d{2}\/\d{4})/);
+            const mVal = t.match(/R\$\s*([\d.]+,\d{2})/);
+            return {
+              numero: mNum ? mNum[1] : '',
+              data_emissao: mData ? mData[1] : '',
+              total: mVal ? parseFloat(mVal[1].replace(/\./g, '').replace(',', '.')) : 0,
+              status: /entregue|faturado/i.test(t) ? 'Faturado' : (/cancel/i.test(t) ? 'Cancelado' : 'Pendente')
+            };
+          }).filter(x => x.numero && x.total > 0);
+        });
+      }
+
+      const pedidos = [];
+      for (const p of brutos) {
+        const dataPedido = pedidosHelper.extrairDataIso(p.data_emissao || p.data || p.created_at);
+        if (!pedidosHelper.dentroJanelaDias(dataPedido, dias)) continue;
+
+        const numeroPedido = String(p.numero || p.id || '').trim();
+        if (!numeroPedido) continue;
+
+        const statusPortal = String(p.status_nome || p.status || 'Enviado').trim();
+        pedidos.push({
+          numeroPedido,
+          notaFiscal: p.nota_fiscal ? String(p.nota_fiscal).trim() : null,
+          canal: 'Portal',
+          segmento: null,
+          dataPedido: dataPedido || new Date().toISOString().slice(0, 10),
+          dataEntrega: null,
+          statusPortal,
+          statusBelinha: pedidosHelper.classificarStatusBelinha(statusPortal, false, null),
+          valorTotal: Number(Number(p.total || p.valor_total || 0).toFixed(2)),
+          prazoPagamento: p.condicao_pagamento || null,
+          vendedor: p.vendedor_nome || 'Portal Soton',
+          itens: []
+        });
+      }
+
+      return pedidosHelper.criarRespostaPedidos({ sucesso: true, pedidos });
+    } catch (err) {
+      return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
 
