@@ -7,6 +7,7 @@ import {
   Download,
   Filter,
   Globe,
+  Layers,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,13 @@ import {
   PesquisaSelecaoItem,
   TriagemPesquisaLivreTab,
 } from './TriagemPesquisaLivreTab';
+import {
+  CotacaoExternaDecisao,
+  CotacaoExternaSessaoDetalhe,
+  CotacaoExternaSessaoResumo,
+  normalizeExternaEanKey,
+  TriagemCotacaoExternaTab,
+} from './TriagemCotacaoExternaTab';
 import './TriagemFaltasPage.css';
 
 export interface TriagemOferta {
@@ -89,7 +97,9 @@ interface RobotCartState {
 type PendingCartRequest =
   | { scope: 'combined-portal'; portal: string }
   | { scope: 'pesquisa-portal'; portal: string }
-  | { scope: 'pesquisa-all' };
+  | { scope: 'pesquisa-all' }
+  | { scope: 'externa-portal'; portal: string }
+  | { scope: 'externa-all' };
 
 interface Props {
   user: User;
@@ -265,11 +275,16 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   const [filterPortal, setFilterPortal] = useState<string>('TODOS');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
-  const [activePageTab, setActivePageTab] = useState<'faltas' | 'pesquisa'>('faltas');
+  const [activePageTab, setActivePageTab] = useState<'faltas' | 'pesquisa' | 'externa'>('faltas');
   const [pesquisaAtual, setPesquisaAtual] = useState<PesquisaLivrePayload | null>(null);
   const [pesquisaHistorico, setPesquisaHistorico] = useState<PesquisaHistoricoResumo[]>([]);
   const [pesquisaSelecoes, setPesquisaSelecoes] = useState<Record<string, PesquisaSelecaoItem>>({});
   const [iniciandoBuscaLivre, setIniciandoBuscaLivre] = useState<boolean>(false);
+
+  const [externasLista, setExternasLista] = useState<CotacaoExternaSessaoResumo[]>([]);
+  const [externaAtiva, setExternaAtiva] = useState<CotacaoExternaSessaoDetalhe | null>(null);
+  const [externaDecisoes, setExternaDecisoes] = useState<Record<string, CotacaoExternaDecisao>>({});
+  const [loadingExterna, setLoadingExterna] = useState<boolean>(false);
 
   const [activeModalTab, setActiveModalTab] = useState<'aprovados' | 'excluidos'>('aprovados');
   const [modalInlineStatus, setModalInlineStatus] = useState<string>('');
@@ -282,6 +297,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
   const srAnnouncerRef = useRef<HTMLDivElement | null>(null);
   const obsTimersRef = useRef<Record<string, number>>({});
+  const externaObsTimersRef = useRef<Record<string, number>>({});
   const pollTimersRef = useRef<Record<string, number>>({});
   const pesquisaPollTimerRef = useRef<number | null>(null);
   const prevPesquisaStatusRef = useRef<string>('');
@@ -424,6 +440,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
       clean2();
       Object.values(pollTimersRef.current).forEach((id) => window.clearInterval(id));
       Object.values(obsTimersRef.current).forEach((id) => window.clearTimeout(id));
+      Object.values(externaObsTimersRef.current).forEach((id) => window.clearTimeout(id));
       if (pesquisaPollTimerRef.current) window.clearInterval(pesquisaPollTimerRef.current);
     };
   }, []);
@@ -528,6 +545,191 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   useEffect(() => {
     carregarHistoricoPesquisa(true);
   }, [carregarHistoricoPesquisa]);
+
+  const carregarSessaoExternaDetalhe = useCallback(
+    async (id: string) => {
+      if (!id) {
+        setExternaAtiva(null);
+        setExternaDecisoes({});
+        return;
+      }
+      setLoadingExterna(true);
+      try {
+        const res = await fetch(`/api/central-compras/triagem-faltas/externas/${encodeURIComponent(id)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json();
+        if (d?.success && d.sessao) {
+          setExternaAtiva(d.sessao);
+          setExternaDecisoes(d.decisoes || {});
+        }
+      } catch {
+        showToastSafe('Não foi possível abrir esta lista de cotação externa.', 'error');
+      } finally {
+        setLoadingExterna(false);
+      }
+    },
+    [showToastSafe]
+  );
+
+  const carregarListaExternas = useCallback(
+    async (preferId?: string) => {
+      try {
+        const res = await fetch('/api/central-compras/triagem-faltas/externas');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.success) return;
+        const list: CotacaoExternaSessaoResumo[] = Array.isArray(data.sessoes) ? data.sessoes : [];
+        setExternasLista(list);
+        const targetId = preferId || externaAtiva?.id || (list.length > 0 ? list[0].id : '');
+        if (targetId && list.some((s) => s.id === targetId)) {
+          await carregarSessaoExternaDetalhe(targetId);
+        } else if (list.length > 0) {
+          await carregarSessaoExternaDetalhe(list[0].id);
+        } else {
+          setExternaAtiva(null);
+          setExternaDecisoes({});
+        }
+      } catch {}
+    },
+    [carregarSessaoExternaDetalhe, externaAtiva?.id]
+  );
+
+  useEffect(() => {
+    carregarListaExternas();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleImportarSessaoExterna = useCallback(
+    async (payload: any) => {
+      const res = await fetch('/api/central-compras/triagem-faltas/externas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, usuario: user?.name || 'Usuário' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      showToastSafe(`Lista "${data.sessao?.titulo}" salva com ${data.sessao?.itens?.length || 0} itens.`, 'success');
+      await carregarListaExternas(data.sessao?.id);
+    },
+    [carregarListaExternas, showToastSafe, user?.name]
+  );
+
+  const handleExcluirSessaoExterna = useCallback(
+    async (id: string) => {
+      try {
+        const res = await fetch(`/api/central-compras/triagem-faltas/externas/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) throw new Error(data?.error || 'Erro ao excluir');
+        showToastSafe('Lista de cotação excluída.', 'info');
+        setExternaAtiva(null);
+        await carregarListaExternas();
+      } catch (err: any) {
+        showToastSafe(`Erro ao excluir lista: ${err?.message || 'falha'}`, 'error');
+      }
+    },
+    [carregarListaExternas, showToastSafe]
+  );
+
+  const persistExternaSingleDecision = useCallback(
+    async (sessaoExternaId: string, ean: string, dec: CotacaoExternaDecisao) => {
+      if (!sessaoExternaId) return;
+      try {
+        await fetch(`/api/central-compras/triagem-faltas/externas/${encodeURIComponent(sessaoExternaId)}/decisao`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ean,
+            comprar: dec.comprar,
+            portalIndex: dec.portalIndex,
+            qtd: dec.qtd,
+            obs: dec.obs,
+            usuario: user?.name || 'Usuário',
+          }),
+        });
+      } catch {}
+    },
+    [user?.name]
+  );
+
+  const handleUpdateExternaDecisao = useCallback(
+    (ean: string, patch: Partial<CotacaoExternaDecisao>, debounceObs = false) => {
+      const activeId = externaAtiva?.id;
+      if (!activeId) return;
+      setExternaDecisoes((prev) => {
+        const current = prev[ean] || { comprar: false, portalIndex: 0, qtd: 1, obs: '' };
+        const updated: CotacaoExternaDecisao = { ...current, ...patch };
+        if (debounceObs) {
+          if (externaObsTimersRef.current[ean]) window.clearTimeout(externaObsTimersRef.current[ean]);
+          externaObsTimersRef.current[ean] = window.setTimeout(() => {
+            persistExternaSingleDecision(activeId, ean, updated);
+          }, 450);
+        } else {
+          persistExternaSingleDecision(activeId, ean, updated);
+        }
+        return { ...prev, [ean]: updated };
+      });
+    },
+    [externaAtiva?.id, persistExternaSingleDecision]
+  );
+
+  const handleUpdateExternaDecisoesLote = useCallback(
+    async (nextMap: Record<string, CotacaoExternaDecisao>) => {
+      const activeId = externaAtiva?.id;
+      setExternaDecisoes(nextMap);
+      if (!activeId) return;
+      try {
+        const decisoesPayload = Object.entries(nextMap).map(([ean, dec]) => ({ ean, ...dec }));
+        await fetch(`/api/central-compras/triagem-faltas/externas/${encodeURIComponent(activeId)}/decisoes-lote`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ decisoes: decisoesPayload, usuario: user?.name || 'Usuário' }),
+        });
+      } catch {}
+    },
+    [externaAtiva?.id, user?.name]
+  );
+
+  const handleCopyExternaSelecionados = useCallback(async () => {
+    const itensExt = externaAtiva?.itens || [];
+    const selecionados = itensExt
+      .map((it) => {
+        const dec = externaDecisoes[it.ean];
+        const offer = it.ofertas[dec?.portalIndex || 0] || it.ofertas[0];
+        return dec?.comprar && offer ? { it, dec, offer } : null;
+      })
+      .filter(Boolean) as Array<{ it: any; dec: CotacaoExternaDecisao; offer: any }>;
+
+    if (selecionados.length === 0) {
+      showToastSafe('Nenhum item selecionado nesta lista para copiar.', 'warning');
+      return;
+    }
+
+    const grouped: Record<string, typeof selecionados> = {};
+    for (const s of selecionados) {
+      if (!grouped[s.offer.portal]) grouped[s.offer.portal] = [];
+      grouped[s.offer.portal].push(s);
+    }
+
+    const lines = [`*BELAFARMA · ${externaAtiva?.titulo || 'COTAÇÃO EXTERNA'} (${new Date().toLocaleDateString('pt-BR')})*`, ''];
+    for (const [portal, list] of Object.entries(grouped).sort((a, b) => a[0].localeCompare(b[0]))) {
+      const sub = list.reduce((acc, s) => acc + s.offer.preco * s.dec.qtd, 0);
+      const un = list.reduce((acc, s) => acc + s.dec.qtd, 0);
+      lines.push(`*${portal}* (${list.length} itens | ${un} un | ${fmtBRL(sub)}):`);
+      for (const s of list) {
+        lines.push(`- ${s.it.produto} (${s.it.ean}) x${s.dec.qtd} @ ${fmtBRL(s.offer.preco)}`);
+      }
+      lines.push('');
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToastSafe(`Lista (${selecionados.length} itens) copiada!`, 'success');
+    } catch {
+      showToastSafe('Não foi possível copiar automaticamente.', 'error');
+    }
+  }, [externaAtiva, externaDecisoes, showToastSafe]);
 
   useEffect(() => {
     if (!sessaoId) return;
@@ -913,9 +1115,10 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
     let excluidos = 0;
     let semMotivo = 0;
     let pesquisaAprovados = 0;
+    let externaAprovados = 0;
 
     type UnifiedCartEntry = {
-      origem: 'faltas' | 'pesquisa';
+      origem: 'faltas' | 'pesquisa' | 'externa';
       ean: string;
       produto: string;
       lab: string;
@@ -928,14 +1131,25 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
 
     const byPortal: Record<
       string,
-      { itens: UnifiedCartEntry[]; total: number; un: number; faltasCount: number; pesquisaCount: number }
+      {
+        itens: UnifiedCartEntry[];
+        total: number;
+        un: number;
+        faltasCount: number;
+        pesquisaCount: number;
+        externaCount: number;
+      }
     > = {};
+
+    const seenEansGlobal = new Set<string>();
 
     for (const it of items) {
       const dec = decisions[it.ean];
       if (!dec) continue;
       const offer = getSelectedOffer(it);
       if (dec.comprar && offer) {
+        const chaveNorm = normalizeEanChaveFront(it.ean);
+        if (chaveNorm) seenEansGlobal.add(chaveNorm);
         const sub = offer.preco * dec.qtd;
         aprovados += 1;
         totalUn += dec.qtd;
@@ -944,7 +1158,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           totalEco += (it.refCost - offer.preco) * dec.qtd;
         }
         if (!byPortal[offer.portal]) {
-          byPortal[offer.portal] = { itens: [], total: 0, un: 0, faltasCount: 0, pesquisaCount: 0 };
+          byPortal[offer.portal] = { itens: [], total: 0, un: 0, faltasCount: 0, pesquisaCount: 0, externaCount: 0 };
         }
         byPortal[offer.portal].itens.push({
           origem: 'faltas',
@@ -971,6 +1185,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
       if (chaveNorm && approvedFaltasEanKeys.has(chaveNorm)) {
         continue;
       }
+      if (chaveNorm) seenEansGlobal.add(chaveNorm);
       const sub = sel.preco * sel.qtd;
       aprovados += 1;
       pesquisaAprovados += 1;
@@ -980,7 +1195,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
         totalEco += (sel.refCost - sel.preco) * sel.qtd;
       }
       if (!byPortal[sel.portal]) {
-        byPortal[sel.portal] = { itens: [], total: 0, un: 0, faltasCount: 0, pesquisaCount: 0 };
+        byPortal[sel.portal] = { itens: [], total: 0, un: 0, faltasCount: 0, pesquisaCount: 0, externaCount: 0 };
       }
       byPortal[sel.portal].itens.push({
         origem: 'pesquisa',
@@ -998,10 +1213,60 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
       byPortal[sel.portal].pesquisaCount += 1;
     }
 
-    return { aprovados, totalUn, totalValor, totalEco, excluidos, semMotivo, pesquisaAprovados, byPortal };
-  }, [approvedFaltasEanKeys, decisions, getSelectedOffer, isExcludedInvalid, items, pesquisaSelecoes]);
+    for (const it of externaAtiva?.itens || []) {
+      const dec = externaDecisoes[it.ean];
+      if (!dec?.comprar || !it.ofertas?.length) continue;
+      const offer = it.ofertas[dec.portalIndex || 0] || it.ofertas[0];
+      if (!offer) continue;
 
-  // Distribuidoras com >= 1 produto cotado na triagem OU selecionado na pesquisa livre
+      const chaveNorm = normalizeExternaEanKey(it.eanChave || it.ean);
+      if (chaveNorm && seenEansGlobal.has(chaveNorm)) {
+        continue;
+      }
+      if (chaveNorm) seenEansGlobal.add(chaveNorm);
+
+      const qtd = Math.max(1, dec.qtd || 1);
+      const sub = offer.preco * qtd;
+      aprovados += 1;
+      externaAprovados += 1;
+      totalUn += qtd;
+      totalValor += sub;
+      if (it.refCost > 0) {
+        totalEco += (it.refCost - offer.preco) * qtd;
+      }
+      if (!byPortal[offer.portal]) {
+        byPortal[offer.portal] = { itens: [], total: 0, un: 0, faltasCount: 0, pesquisaCount: 0, externaCount: 0 };
+      }
+      byPortal[offer.portal].itens.push({
+        origem: 'externa',
+        ean: it.ean,
+        produto: it.produto,
+        lab: offer.lab || '',
+        portal: offer.portal,
+        qtd,
+        preco: offer.preco,
+        refCost: it.refCost,
+        sub,
+      });
+      byPortal[offer.portal].total += sub;
+      byPortal[offer.portal].un += qtd;
+      byPortal[offer.portal].externaCount += 1;
+    }
+
+    return {
+      aprovados,
+      totalUn,
+      totalValor,
+      totalEco,
+      excluidos,
+      semMotivo,
+      pesquisaAprovados,
+      externaAprovados,
+      byPortal,
+    };
+  }, [approvedFaltasEanKeys, decisions, externaAtiva, externaDecisoes, getSelectedOffer, isExcludedInvalid, items, pesquisaSelecoes]);
+
+  // Distribuidoras com >= 1 produto cotado na triagem, selecionada na pesquisa livre ou na cotação externa
   const quotedPortals = useMemo(() => {
     const quotedCounts: Record<string, number> = {};
     for (const it of items) {
@@ -1027,6 +1292,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           un: 0,
           faltasCount: 0,
           pesquisaCount: 0,
+          externaCount: 0,
         };
         return {
           portal,
@@ -1034,6 +1300,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           selecionados: selected.itens.length,
           faltasCount: selected.faltasCount,
           pesquisaCount: selected.pesquisaCount,
+          externaCount: selected.externaCount,
           un: selected.un,
           total: selected.total,
           min: PORTAL_ROBOT_ENDPOINTS[portal]?.min ?? 0,
@@ -1288,7 +1555,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
     if (!req) return [];
 
     type CartEntry = {
-      origem: 'faltas' | 'pesquisa';
+      origem: 'faltas' | 'pesquisa' | 'externa';
       ean: string;
       produto: string;
       qtd: number;
@@ -1315,6 +1582,53 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
             preco: e.preco,
             refCost: e.refCost,
           });
+        }
+      }
+    } else if (req.scope === 'externa-portal' || req.scope === 'externa-all') {
+      const targetPortals = new Set<string>();
+      const seenEansByPortal = new Map<string, Set<string>>();
+
+      for (const it of externaAtiva?.itens || []) {
+        const dec = externaDecisoes[it.ean];
+        if (!dec?.comprar || !it.ofertas?.length) continue;
+        const offer = it.ofertas[dec.portalIndex || 0] || it.ofertas[0];
+        if (!offer) continue;
+        if (req.scope === 'externa-portal' && offer.portal !== req.portal) continue;
+
+        targetPortals.add(offer.portal);
+        const eanNorm = normalizeExternaEanKey(it.eanChave || it.ean);
+        if (eanNorm) {
+          const set = seenEansByPortal.get(offer.portal) || new Set<string>();
+          set.add(eanNorm);
+          seenEansByPortal.set(offer.portal, set);
+        }
+        addEntry(offer.portal, {
+          origem: 'externa',
+          ean: it.ean,
+          produto: it.produto,
+          qtd: Math.max(1, dec.qtd || 1),
+          preco: offer.preco,
+          refCost: it.refCost,
+        });
+      }
+
+      if (includeFaltas) {
+        for (const p of quotedPortals) {
+          if (!targetPortals.has(p.portal)) continue;
+          const seen = seenEansByPortal.get(p.portal) || new Set<string>();
+          for (const e of p.itens) {
+            if (e.origem !== 'faltas') continue;
+            const eanNorm = normalizeEanChaveFront(e.ean);
+            if (eanNorm && seen.has(eanNorm)) continue;
+            addEntry(p.portal, {
+              origem: 'faltas',
+              ean: e.ean,
+              produto: e.produto,
+              qtd: e.qtd,
+              preco: e.preco,
+              refCost: e.refCost,
+            });
+          }
         }
       }
     } else {
@@ -1469,6 +1783,26 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
         ultCompra: sel.refCost,
       });
     }
+    for (const it of externaAtiva?.itens || []) {
+      const dec = externaDecisoes[it.ean];
+      if (!dec?.comprar || !it.ofertas?.length) continue;
+      const offer = it.ofertas[dec.portalIndex || 0] || it.ofertas[0];
+      if (!offer) continue;
+      const chaveNorm = normalizeExternaEanKey(it.eanChave || it.ean);
+      if (chaveNorm && approvedFaltasEanKeys.has(chaveNorm)) continue;
+      const qtd = Math.max(1, dec.qtd || 1);
+      compras.push({
+        ean: it.ean,
+        produto: it.produto,
+        tipo: 'COTACAO_EXTERNA',
+        distribuidora: offer.portal,
+        laboratorio: offer.lab || '',
+        qtd,
+        precoUnitario: offer.preco,
+        subtotal: Number((offer.preco * qtd).toFixed(2)),
+        ultCompra: it.refCost,
+      });
+    }
     return {
       sessaoId,
       data: new Date().toISOString().slice(0, 10),
@@ -1586,7 +1920,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
     return quotedPortals.some(
       (p) => portals.has(p.portal) && p.itens.some((e) => e.origem === 'faltas')
     );
-  }, [pendingCartRequest, pesquisaSelecoes, quotedPortals]);
+  }, [externaAtiva, externaDecisoes, pendingCartRequest, pesquisaSelecoes, quotedPortals]);
 
   return (
     <div className="space-y-4">
@@ -1722,8 +2056,14 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-base font-bold tabular-nums">{fmtBRL(p.total)}</span>
                 <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {p.pesquisaCount > 0
-                    ? `${p.faltasCount} faltas + ${p.pesquisaCount} pesquisa`
+                  {p.pesquisaCount > 0 || p.externaCount > 0
+                    ? [
+                        p.faltasCount > 0 ? `${p.faltasCount} faltas` : '',
+                        p.pesquisaCount > 0 ? `${p.pesquisaCount} pesq.` : '',
+                        p.externaCount > 0 ? `${p.externaCount} ext.` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' + ') || `0 sel. / ${p.cotados} cotados`
                     : `${p.selecionados} sel. / ${p.cotados} cotados`}
                 </span>
               </div>
@@ -1832,6 +2172,28 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
             {summary.pesquisaAprovados > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 font-bold tabular-nums">
                 {summary.pesquisaAprovados} sel.
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            id="triagem-tab-externa"
+            role="tab"
+            aria-selected={activePageTab === 'externa'}
+            onClick={() => setActivePageTab('externa')}
+            className="triagem-main-tab"
+          >
+            <Layers className="w-4 h-4 shrink-0" />
+            <span>Cotação Externa (Antigravity)</span>
+            {externaAtiva && (
+              <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-slate-100 dark:bg-slate-800 tabular-nums">
+                {externaAtiva.itens.length}
+              </span>
+            )}
+            {summary.externaAprovados > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 font-bold tabular-nums">
+                {summary.externaAprovados} sel.
               </span>
             )}
           </button>
@@ -2336,6 +2698,32 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
         />
       </div>
 
+      {/* Painel Aba 3: Cotação Externa (Antigravity / Listas pré-montadas) */}
+      <div
+        role="tabpanel"
+        aria-labelledby="triagem-tab-externa"
+        hidden={activePageTab !== 'externa'}
+      >
+        <TriagemCotacaoExternaTab
+          sessoes={externasLista}
+          sessaoAtiva={externaAtiva}
+          decisoes={externaDecisoes}
+          loading={loadingExterna}
+          approvedFaltasEanKeys={approvedFaltasEanKeys}
+          robotStates={robotStates}
+          portalHasRobot={(portal) => Boolean(PORTAL_ROBOT_ENDPOINTS[portal])}
+          onSelecionarSessao={(id) => carregarSessaoExternaDetalhe(id)}
+          onImportarSessao={handleImportarSessaoExterna}
+          onExcluirSessao={handleExcluirSessaoExterna}
+          onRecarregar={() => carregarListaExternas(externaAtiva?.id)}
+          onUpdateDecisao={handleUpdateExternaDecisao}
+          onUpdateDecisoesLote={handleUpdateExternaDecisoesLote}
+          onRequestCartPortalExterna={(portal) => openCartConfirm({ scope: 'externa-portal', portal })}
+          onRequestCartAllExterna={() => openCartConfirm({ scope: 'externa-all' })}
+          onCopyExternaSelecionados={handleCopyExternaSelecionados}
+        />
+      </div>
+
       {/* Modal Nativa de Revisão & Exportação */}
       <dialog
         ref={reviewDialogRef}
@@ -2558,6 +2946,8 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           <h1 id="triagem-cart-confirm-title" className="text-base font-bold">
             {pendingCartRequest?.scope === 'pesquisa-all'
               ? `Colocar Pesquisa nos Carrinhos (${pendingCartGroups.length} dists)`
+              : pendingCartRequest?.scope === 'externa-all'
+              ? `Colocar Lista Externa nos Carrinhos (${pendingCartGroups.length} dists)`
               : `Confirmar Montagem de Carrinho — ${
                   pendingCartRequest && 'portal' in pendingCartRequest ? pendingCartRequest.portal : ''
                 }`}

@@ -4474,51 +4474,6 @@ app.post('/api/orders/portal-sync/run', express.json(), (req, res) => {
   }
 });
 
-// ============================================================================
-// CONFERÊNCIA DE COTAÇÕES E DECISÃO DE CARRINHO (BELAPED)
-// ============================================================================
-const { createConferenciaCotacaoService } = require('./services/conferencia-cotacao.service');
-const conferenciaCotacao = createConferenciaCotacaoService(db);
-
-app.get('/api/orders/conferencia-cotacao', (req, res) => {
-  try {
-    const sessaoId = req.query.sessao || 'atual';
-    res.json({ success: true, ...conferenciaCotacao.listarItens(sessaoId) });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.put('/api/orders/conferencia-cotacao/item/:id', express.json(), (req, res) => {
-  try {
-    const { id } = req.params;
-    const resultado = conferenciaCotacao.atualizarItem(id, req.body);
-    res.json({ success: true, ...resultado });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/orders/conferencia-cotacao/aprovar-lote', express.json(), (req, res) => {
-  try {
-    const { sessaoId, distribuidora, aprovado } = req.body;
-    const resultado = conferenciaCotacao.aprovarLoteDistribuidora(sessaoId || 'atual', distribuidora, aprovado);
-    res.json({ success: true, ...resultado });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/orders/conferencia-cotacao/enviar-carrinho', express.json(), async (req, res) => {
-  try {
-    const { sessaoId, distribuidora, itemIds } = req.body;
-    const resultado = await conferenciaCotacao.enviarParaCarrinhoRobo(sessaoId || 'atual', distribuidora, itemIds);
-    res.json({ success: true, ...resultado });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 // Endpoint para testar envio simples via Baileys (diagnóstico)
 app.post('/api/whatsapp/test-send', express.json(), async (req, res) => {
   const { groupName, message } = req.body;

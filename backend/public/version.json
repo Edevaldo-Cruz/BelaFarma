@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "42a8bd7",
-  "commitMessage": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma",
-  "buildTime": "29/11/2026, 11:19:02",
+  "commitHash": "c51136c",
+  "commitMessage": "feat(compras): adicionar aba de Conferencia de Cotacoes & Carrinho com comparativo de precos e envio direto aos robos BelaPed",
+  "buildTime": "29/11/2026, 12:11:33",
   "recentCommits": [
+    {
+      "hash": "c51136c",
+      "date": "29/11/2026",
+      "message": "feat(compras): adicionar aba de Conferencia de Cotacoes & Carrinho com comparativo de precos e envio direto aos robos BelaPed"
+    },
     {
       "hash": "42a8bd7",
       "date": "28/11/2026",
@@ -98,11 +103,6 @@
       "hash": "ab5cb00",
       "date": "26/11/2026",
       "message": "fix(ui): remove botao manual de atualizar saldo e exibe aviso de sincronizacao diaria MeuPluggy"
-    },
-    {
-      "hash": "c4f6c49",
-      "date": "26/11/2026",
-      "message": "fix(bank-conciliation): adiciona sincronizacao real com feedback claro do MeuPluggy e horario do banco"
     }
   ]
 }

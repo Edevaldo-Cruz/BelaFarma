@@ -2191,5 +2191,71 @@ module.exports = (db) => {
       res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  // ── Cotações Externas (Listas pré-montadas Antigravity / Externas) ──
+  const { createTriagemCotacaoExternaManager } = require('./triagem-cotacao-externa');
+  const cotacaoExternaMgr = createTriagemCotacaoExternaManager(db);
+
+  router.get('/triagem-faltas/externas', (req, res) => {
+    try {
+      const sessoes = cotacaoExternaMgr.listarSessoes();
+      res.json({ success: true, sessoes });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.get('/triagem-faltas/externas/:id', (req, res) => {
+    try {
+      const data = cotacaoExternaMgr.obterSessao(req.params.id);
+      if (!data) {
+        return res.status(404).json({ success: false, error: 'Lista de cotação não encontrada.' });
+      }
+      res.json({ success: true, ...data });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/triagem-faltas/externas', (req, res) => {
+    try {
+      const data = cotacaoExternaMgr.salvarSessao(req.body || {});
+      res.json({ success: true, ...data });
+    } catch (err) {
+      const status = /obrigat|pelo menos|inválid|nenhum item/i.test(err?.message || '') ? 400 : 500;
+      res.status(status).json({ success: false, error: err.message });
+    }
+  });
+
+  router.put('/triagem-faltas/externas/:id/decisao', (req, res) => {
+    try {
+      const result = cotacaoExternaMgr.salvarDecisao(req.params.id, req.body || {});
+      res.json({ success: true, ...result });
+    } catch (err) {
+      const status = err?.message?.includes('obrigat') ? 400 : 500;
+      res.status(status).json({ success: false, error: err.message });
+    }
+  });
+
+  router.put('/triagem-faltas/externas/:id/decisoes-lote', (req, res) => {
+    try {
+      const { decisoes, usuario } = req.body || {};
+      const result = cotacaoExternaMgr.salvarDecisoesLote(req.params.id, decisoes, usuario);
+      res.json({ success: true, ...result });
+    } catch (err) {
+      const status = err?.message?.includes('obrigat') ? 400 : 500;
+      res.status(status).json({ success: false, error: err.message });
+    }
+  });
+
+  router.delete('/triagem-faltas/externas/:id', (req, res) => {
+    try {
+      const excluida = cotacaoExternaMgr.excluirSessao(req.params.id);
+      res.json({ success: true, excluida });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 };
