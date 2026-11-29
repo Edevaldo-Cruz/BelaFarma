@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { normalizarEanChave, enriquecerEansSqlite } = require('./triagem-pesquisa-livre');
 
 const PORTAL_ALIASES = {
@@ -299,7 +301,94 @@ function createTriagemCotacaoExternaManager(db) {
       atualizado_em TEXT NOT NULL,
       PRIMARY KEY (sessao_id, ean)
     );
+    CREATE TABLE IF NOT EXISTS triagem_cotacao_externa_seeds_aplicados (
+      seed_id TEXT PRIMARY KEY,
+      aplicado_em TEXT NOT NULL
+    );
   `);
+
+  function garantirSeedsIniciais() {
+    try {
+      const seedPath = path.join(__dirname, 'seeds', 'triagem-cotacao-externa-seed.json');
+      if (!fs.existsSync(seedPath)) return;
+
+      const raw = fs.readFileSync(seedPath, 'utf8');
+      const lista = JSON.parse(raw);
+      if (!Array.isArray(lista) || lista.length === 0) return;
+
+      const checkSeedStmt = db.prepare(
+        `SELECT 1 FROM triagem_cotacao_externa_seeds_aplicados WHERE seed_id = ?`
+      );
+      const checkSessaoStmt = db.prepare(
+        `SELECT 1 FROM triagem_cotacao_externa_sessoes WHERE id = ?`
+      );
+      const insertSeedAplicadoStmt = db.prepare(
+        `INSERT OR IGNORE INTO triagem_cotacao_externa_seeds_aplicados (seed_id, aplicado_em) VALUES (?, ?)`
+      );
+      const insertSessaoStmt = db.prepare(`
+        INSERT INTO triagem_cotacao_externa_sessoes (
+          id, titulo, origem, descricao, criado_em, atualizado_em, portais_resumo, itens_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const insertDecStmt = db.prepare(`
+        INSERT INTO triagem_cotacao_externa_decisoes (
+          sessao_id, ean, comprar, portal_index, qtd, observacao, usuario, atualizado_em
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(sessao_id, ean) DO NOTHING
+      `);
+
+      const now = new Date().toISOString();
+
+      const tx = db.transaction(() => {
+        for (const s of lista) {
+          if (!s?.id || !s?.titulo) continue;
+          const seedId = String(s.id);
+
+          if (checkSeedStmt.get(seedId)) continue;
+
+          if (checkSessaoStmt.get(seedId)) {
+            insertSeedAplicadoStmt.run(seedId, now);
+            continue;
+          }
+
+          insertSessaoStmt.run(
+            seedId,
+            String(s.titulo),
+            String(s.origem || 'Antigravity'),
+            String(s.descricao || ''),
+            String(s.criadoEm || now),
+            String(s.atualizadoEm || now),
+            JSON.stringify(s.portaisResumo || {}),
+            JSON.stringify(Array.isArray(s.itens) ? s.itens : [])
+          );
+
+          if (s.decisoes && typeof s.decisoes === 'object') {
+            for (const [ean, d] of Object.entries(s.decisoes)) {
+              if (!ean || !d) continue;
+              insertDecStmt.run(
+                seedId,
+                String(ean),
+                d.comprar ? 1 : 0,
+                Math.max(0, Number(d.portalIndex) || 0),
+                Math.max(1, parseInt(d.qtd, 10) || 1),
+                String(d.obs || ''),
+                'Seed',
+                now
+              );
+            }
+          }
+
+          insertSeedAplicadoStmt.run(seedId, now);
+        }
+      });
+
+      tx();
+    } catch (err) {
+      console.warn('[CotacaoExterna] Aviso ao aplicar seed inicial:', err.message);
+    }
+  }
+
+  garantirSeedsIniciais();
 
   function lerDecisoesSessao(sessaoId) {
     const rows = db
