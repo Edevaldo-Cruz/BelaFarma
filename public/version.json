@@ -1,9 +1,44 @@
 {
   "version": "1.2.6",
-  "commitHash": "263460a",
-  "commitMessage": "feat(pdv): adicionar botao Copiar Orcamento para WhatsApp no Assistente de Pedido",
-  "buildTime": "28/11/2026, 11:44:14",
+  "commitHash": "42a8bd7",
+  "commitMessage": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma",
+  "buildTime": "29/11/2026, 11:19:02",
   "recentCommits": [
+    {
+      "hash": "42a8bd7",
+      "date": "28/11/2026",
+      "message": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma"
+    },
+    {
+      "hash": "88efd7f",
+      "date": "28/11/2026",
+      "message": "feat(pedidos): rotina automatica e manual de sincronizacao nos 12 portais"
+    },
+    {
+      "hash": "96c9f58",
+      "date": "28/11/2026",
+      "message": "fix(erp-nfe): corrigir importacao de XML e cadastro automatico de produtos"
+    },
+    {
+      "hash": "e9e9e15",
+      "date": "28/11/2026",
+      "message": "feat(compras): altera meta de cobertura e abastecimento de 7 para 30 dias"
+    },
+    {
+      "hash": "ef18929",
+      "date": "28/11/2026",
+      "message": "feat(triagem): cruzamento com ultima compra por EAN na pesquisa livre"
+    },
+    {
+      "hash": "b438af9",
+      "date": "28/11/2026",
+      "message": "feat(triagem): botoes para colocar selecionados da pesquisa nos carrinhos"
+    },
+    {
+      "hash": "c83e1fa",
+      "date": "28/11/2026",
+      "message": "feat(assistente-vendas): adicionar controle de quantidade solicitada nos cards e no orcamento"
+    },
     {
       "hash": "263460a",
       "date": "28/11/2026",
@@ -68,41 +103,6 @@
       "hash": "c4f6c49",
       "date": "26/11/2026",
       "message": "fix(bank-conciliation): adiciona sincronizacao real com feedback claro do MeuPluggy e horario do banco"
-    },
-    {
-      "hash": "c127e78",
-      "date": "26/11/2026",
-      "message": "feat(pdv): adicionar toggle Venda Local / Entrega e Relatorio de Entregas"
-    },
-    {
-      "hash": "b70d8fd",
-      "date": "26/11/2026",
-      "message": "feat(about): adicionar pagina Sobre o Projeto com contato do desenvolvedor, descricao do GitHub e ultimas 20 atualizacoes"
-    },
-    {
-      "hash": "c82f148",
-      "date": "26/11/2026",
-      "message": "feat(pdv): resetar forma de pagamento para Dinheiro apos venda e destacar troco em verde"
-    },
-    {
-      "hash": "a0b1aa0",
-      "date": "26/11/2026",
-      "message": "fix(pdv): corrigir SQLite 500 na posologia com seed automatico, criar guia Assistente de Pedido e integrar Suprimento no Fechamento de Caixa"
-    },
-    {
-      "hash": "1c78b21",
-      "date": "26/11/2026",
-      "message": "feat(finance): unifica Conta Corrente e Conciliacao, suporta multi-banco, pagina de Alertas de Divergencia e sincroniza Saldo Conta Principal"
-    },
-    {
-      "hash": "726a01f",
-      "date": "26/11/2026",
-      "message": "feat(bank-conciliation): renomeia menu, zera pendencias vencidas e adiciona rotina diaria automatica com alertas WhatsApp"
-    },
-    {
-      "hash": "f9e93f9",
-      "date": "26/11/2026",
-      "message": "fix(bank-conciliation): corrige leitura de credenciais Pluggy e adiciona configuracao pela tela"
     }
   ]
 }

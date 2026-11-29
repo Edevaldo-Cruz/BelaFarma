@@ -20,7 +20,8 @@ import {
   RotateCcw,
   BarChart3,
   Package,
-  Download
+  Download,
+  ShoppingCart
 } from 'lucide-react';
 import { 
   Order, 
@@ -37,6 +38,7 @@ import { QuotationComparator } from './QuotationComparator';
 import { OrderItemsModal } from './OrderItemsModal';
 import { OrienteImportModal } from './OrienteImportModal';
 import { OrdersPortalSyncPanel, PortalOrdersSyncState } from './OrdersPortalSyncPanel';
+import { OrdersQuotationApprovalTab } from './OrdersQuotationApprovalTab';
 
 interface OrdersProps {
   user: User;
@@ -59,6 +61,7 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
   const [statusModalOrder, setStatusModalOrder] = useState<Order | null>(null);
   const [selectedOrderForItems, setSelectedOrderForItems] = useState<Order | null>(null);
   const [isOrienteImportOpen, setIsOrienteImportOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'cotacao' | 'pedidos'>('cotacao');
 
   const [portalSyncStatus, setPortalSyncStatus] = useState<PortalOrdersSyncState | null>(null);
   const [carregandoPortalSync, setCarregandoPortalSync] = useState(false);
@@ -256,16 +259,54 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
         </div>
       </header>
 
-      {user.role === UserRole.ADM && (
-        <OrdersPortalSyncPanel
-          statusData={portalSyncStatus}
-          carregandoStatus={carregandoPortalSync}
-          onSyncAll={() => dispararSincronizacaoPortais()}
-          onSyncPortal={(portalId) => dispararSincronizacaoPortais([portalId])}
-        />
-      )}
+      {/* SELETOR DE ABAS PRINCIPAIS */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('cotacao')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all cursor-pointer ${
+            activeTab === 'cotacao'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100 ring-2 ring-indigo-600/20'
+              : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200 hover:text-slate-900'
+          }`}
+        >
+          <ShoppingCart className="w-4 h-4" />
+          Conferência de Cotações & Carrinho
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+            activeTab === 'cotacao' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+          }`}>
+            Robôs BelaPed
+          </span>
+        </button>
 
-      <div className="flex flex-col md:flex-row gap-4 items-center bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setActiveTab('pedidos')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-sm transition-all cursor-pointer ${
+            activeTab === 'pedidos'
+              ? 'bg-slate-900 text-white shadow-md shadow-slate-200 ring-2 ring-slate-900/20'
+              : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200 hover:text-slate-900'
+          }`}
+        >
+          <Package className="w-4 h-4" />
+          Pedidos dos Portais & Sincronização
+        </button>
+      </div>
+
+      {activeTab === 'cotacao' ? (
+        <OrdersQuotationApprovalTab />
+      ) : (
+        <>
+          {user.role === UserRole.ADM && (
+            <OrdersPortalSyncPanel
+              statusData={portalSyncStatus}
+              carregandoStatus={carregandoPortalSync}
+              onSyncAll={() => dispararSincronizacaoPortais()}
+              onSyncPortal={(portalId) => dispararSincronizacaoPortais([portalId])}
+            />
+          )}
+
+          <div className="flex flex-col md:flex-row gap-4 items-center bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <div className="relative flex-1 w-full">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input 
@@ -423,6 +464,8 @@ export const Orders: React.FC<OrdersProps> = ({ user, orders, onAdd, onUpdate, o
           )}
         </div>
       </div>
+      </>
+      )}
 
       {statusModalOrder && (
         <OrderStatusModal

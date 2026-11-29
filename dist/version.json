@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "96c9f58",
-  "commitMessage": "fix(erp-nfe): corrigir importacao de XML e cadastro automatico de produtos",
-  "buildTime": "28/11/2026, 20:57:23",
+  "commitHash": "42a8bd7",
+  "commitMessage": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma",
+  "buildTime": "29/11/2026, 11:19:02",
   "recentCommits": [
+    {
+      "hash": "42a8bd7",
+      "date": "28/11/2026",
+      "message": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma"
+    },
+    {
+      "hash": "88efd7f",
+      "date": "28/11/2026",
+      "message": "feat(pedidos): rotina automatica e manual de sincronizacao nos 12 portais"
+    },
     {
       "hash": "96c9f58",
       "date": "28/11/2026",
@@ -93,16 +103,6 @@
       "hash": "c4f6c49",
       "date": "26/11/2026",
       "message": "fix(bank-conciliation): adiciona sincronizacao real com feedback claro do MeuPluggy e horario do banco"
-    },
-    {
-      "hash": "c127e78",
-      "date": "26/11/2026",
-      "message": "feat(pdv): adicionar toggle Venda Local / Entrega e Relatorio de Entregas"
-    },
-    {
-      "hash": "b70d8fd",
-      "date": "26/11/2026",
-      "message": "feat(about): adicionar pagina Sobre o Projeto com contato do desenvolvedor, descricao do GitHub e ultimas 20 atualizacoes"
     }
   ]
 }
