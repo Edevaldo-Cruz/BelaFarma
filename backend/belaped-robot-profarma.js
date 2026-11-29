@@ -769,45 +769,75 @@ class ProfarmaRobot {
         const statusRaw = String(p.status || '').trim();
         const statusPortal = [statusRaw, stage].filter(Boolean).join(' • ') || 'Pedido Aceito';
 
-        // Tenta extrair itens na página de detalhe (timeout curto de 8s para não travar)
+        // Extrai itens diretamente da tabela SSR em /detalhe-pedido/...
         let itens = [];
         if (p.orderCode && p.process) {
           try {
-            let detItens = [];
-            const onDetResp = async (res) => {
-              if (res.url().includes('/api/') && (res.headers()['content-type'] || '').includes('json')) {
-                try {
-                  const txt = await res.text();
-                  if (txt.includes('ean') || txt.includes('productName') || txt.includes('quantity') || txt.includes('items')) {
-                    const j = JSON.parse(txt);
-                    const arr = j?.dados?.items || j?.dados?.products || (Array.isArray(j?.dados) ? j.dados : null);
-                    if (Array.isArray(arr) && arr.length > 0) detItens = arr;
-                  }
-                } catch (_) {}
-              }
-            };
-            this.page.on('response', onDetResp);
             await this.page.goto(
               `https://pedido.profarma.com.br/detalhe-pedido/${encodeURIComponent(p.orderCode)}?process=${encodeURIComponent(p.process)}&seq=${encodeURIComponent(p.seq || '1')}`,
-              { waitUntil: 'networkidle2', timeout: 8000 }
+              { waitUntil: 'networkidle2', timeout: 15000 }
             ).catch(() => {});
-            await new Promise(r => setTimeout(r, 1500));
-            this.page.off('response', onDetResp);
+            await this.page.waitForSelector('table tbody tr', { timeout: 6000 }).catch(() => {});
+            await new Promise(r => setTimeout(r, 800));
 
-            if (detItens.length > 0) {
-              itens = detItens.map((it) =>
+            const rawItens = await this.page.evaluate(() => {
+              const out = [];
+              const trs = Array.from(document.querySelectorAll('table tbody tr'));
+              for (const tr of trs) {
+                const cells = Array.from(tr.querySelectorAll('th, td')).map(c => (c.innerText || '').replace(/\s+/g, ' ').trim());
+                const eanIdx = cells.findIndex(c => /^\d{8,14}$/.test(c));
+                if (eanIdx < 0) continue;
+
+                const ean = cells[eanIdx];
+                const statusTxt = eanIdx >= 1 ? cells[eanIdx - 1] : '';
+
+                let descricao = '';
+                const thEl = tr.querySelector('th');
+                if (thEl && (thEl.innerText || '').trim()) {
+                  descricao = (thEl.innerText || '').replace(/\s+/g, ' ').trim();
+                }
+                if (!descricao) {
+                  const prefixCells = cells.slice(0, Math.max(0, eanIdx - 1)).filter(Boolean);
+                  if (prefixCells.length > 0) descricao = prefixCells[0];
+                }
+                if (!descricao && statusTxt) {
+                  const fullTxt = (tr.innerText || '').replace(/\s+/g, ' ').trim();
+                  const idxSt = fullTxt.indexOf(statusTxt);
+                  if (idxSt > 0) descricao = fullTxt.slice(0, idxSt).trim();
+                }
+
+                const qtdPedido = parseInt(cells[eanIdx + 1], 10) || 1;
+                const qtdFatRaw = parseInt(cells[eanIdx + 2], 10);
+                const qtdFaturado = Number.isNaN(qtdFatRaw) ? qtdPedido : qtdFatRaw;
+                const valStr = String(cells[eanIdx + 3] || '0').replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
+                const subtotal = Number((parseFloat(valStr) || 0).toFixed(2));
+                const denom = qtdFaturado > 0 ? qtdFaturado : qtdPedido;
+                const precoUnitario = denom > 0 && subtotal > 0 ? Number((subtotal / denom).toFixed(2)) : 0;
+
+                out.push({
+                  ean,
+                  statusTxt,
+                  descricao,
+                  qtdPedido,
+                  qtdFaturado,
+                  precoUnitario,
+                  subtotal
+                });
+              }
+              return out;
+            });
+
+            if (Array.isArray(rawItens) && rawItens.length > 0) {
+              itens = rawItens.map((it) =>
                 pedidosHelper.normalizarItemPedidoPortal({
-                  codigo: it.materialCode || it.productCode || it.codigo || '',
-                  ean: it.ean || it.eanCode || '',
-                  descricao: it.description || it.productDescription || it.productName || it.descricao || '',
-                  quantidadeSolicitada: Number(it.requestedQuantity || it.quantity || it.qtd || 1),
-                  quantidadeAtendida: Number(it.billedQuantity ?? it.attendedQuantity ?? it.quantity ?? it.qtd ?? 1),
-                  precoUnitario: Number(it.unitValue || it.netPrice || it.price || 0),
-                  valorST: Number(it.stValue || 0),
-                  desconto: Number(it.discount || 0),
-                  subtotal: Number(it.totalValue || it.value || 0)
+                  ean: it.ean,
+                  descricao: it.descricao || `Item EAN ${it.ean}`,
+                  quantidadeSolicitada: it.qtdPedido,
+                  quantidadeAtendida: it.qtdFaturado,
+                  precoUnitario: it.precoUnitario,
+                  subtotal: it.subtotal
                 })
-              ).filter(x => x.descricao);
+              );
             }
           } catch (_) {}
         }

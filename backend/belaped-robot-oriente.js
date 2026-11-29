@@ -58,6 +58,7 @@ class OrienteRobot {
     this.senha = options.senha || 'Bfs@882494';
     this.headless = options.headless !== undefined ? options.headless : true;
     this.condicaoComercial = options.condicaoComercial || 'GERAL'; // 'GERAL' | 'VERAO' | 'UNILEVER'
+    this.somentePedidos = Boolean(options.somentePedidos);
     this.browser = null;
     this.page = null;
   }
@@ -180,6 +181,18 @@ class OrienteRobot {
       const btnCookie = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('Aceitar Todos'));
       if (btnCookie) btnCookie.click();
     });
+
+    // Modo rápido para consulta/sincronização de pedidos: pula o catálogo de Criar Pedido
+    if (this.somentePedidos || options.somentePedidos) {
+      console.log('[OrienteRobot] Modo somentePedidos: navegando direto para /gerenciar-pedidos...');
+      await this.page.goto('https://pedidoweb.orientefarma.com.br/gerenciar-pedidos', {
+        waitUntil: 'networkidle2',
+        timeout: 30000
+      }).catch(() => {});
+      await new Promise(r => setTimeout(r, 1500));
+      console.log('[OrienteRobot] ✅ Login da Oriente Farma (somentePedidos) concluído!');
+      return;
+    }
 
     // Navega para a grade de pedidos
     console.log('[OrienteRobot] Navegando para o catálogo de Criar Pedido...');

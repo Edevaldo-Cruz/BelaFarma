@@ -32,7 +32,7 @@ const PORTAIS_SYNC_PEDIDOS = [
     aliases: ['ORIENTE', 'ORIENTE FARMA'],
     createRobot: () => {
       const { OrienteRobot } = require('../belaped-robot-oriente');
-      return new OrienteRobot({ headless: true });
+      return new OrienteRobot({ headless: true, somentePedidos: true });
     }
   },
   {
