@@ -336,6 +336,8 @@ function createTriagemCotacaoExternaManager(db) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(sessao_id, ean) DO NOTHING
       `);
+      const deleteDecStmt = db.prepare(`DELETE FROM triagem_cotacao_externa_decisoes WHERE sessao_id = ?`);
+      const deleteSessaoStmt = db.prepare(`DELETE FROM triagem_cotacao_externa_sessoes WHERE id = ?`);
 
       const now = new Date().toISOString();
 
@@ -345,6 +347,16 @@ function createTriagemCotacaoExternaManager(db) {
           const seedId = String(s.id);
 
           if (checkSeedStmt.get(seedId)) continue;
+
+          if (Array.isArray(s.substituirIds)) {
+            for (const oldIdRaw of s.substituirIds) {
+              const oldId = String(oldIdRaw || '').trim();
+              if (!oldId || oldId === seedId) continue;
+              deleteDecStmt.run(oldId);
+              deleteSessaoStmt.run(oldId);
+              insertSeedAplicadoStmt.run(oldId, now);
+            }
+          }
 
           if (checkSessaoStmt.get(seedId)) {
             insertSeedAplicadoStmt.run(seedId, now);
