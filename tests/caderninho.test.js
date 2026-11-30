@@ -703,4 +703,27 @@ describe('Caderninho do PDV — Anotação, Estoque, Pagamento Parcial, Históri
     assert.strictEqual(p2Json.paidAmount, 15, 'Restante após pagamento parcial de R$ 10 sobre R$ 25 (crediário) deve ser R$ 15');
     assert.strictEqual(p2Json.remainingBalance, 0);
   });
+
+  it('CAD-09: Anotação legada cujos itens não fecham com o total (ou qtd fracionada) ainda permite dar baixa', async () => {
+    const personId = 'CADP-LEGACY-1';
+    memDb.prepare(`
+      INSERT INTO caderninho_people (id, name, normalized_name, created_at, updated_at)
+      VALUES (?, 'CLIENTE LEGADO', 'CLIENTE LEGADO', datetime('now', 'localtime'), datetime('now', 'localtime'))
+    `).run(personId);
+    // Itens somam R$ 4,00 (0.5 x 8,00 -> POS arredonda qtd p/ 1 = R$ 8,00) e outra com total maior que itens
+    memDb.prepare(`
+      INSERT INTO caderninho_entries (id, person_id, total_amount, discount_value, paid_amount, remaining_amount, status, items_json, operator_name, created_at)
+      VALUES ('CAD-LEGACY-1', ?, 12, 0, 0, 12, 'ABERTA', ?, 'Teste', datetime('now', 'localtime', '-3 day'))
+    `).run(personId, JSON.stringify([{ code: 'AVULSO-X', name: 'ITEM LEGADO', quantity: 1.5, unit_price: 10 }]));
+
+    const res = await fetch(`${baseUrl}/api/erp/pos/caderninho/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opToken}` },
+      body: JSON.stringify({ personId, mode: 'total', payment_method: 'DINHEIRO' })
+    });
+    const json = await res.json();
+    assert.strictEqual(res.status, 200, json.error);
+    assert.strictEqual(json.paidAmount, 12);
+    assert.strictEqual(json.remainingBalance, 0);
+  });
 });

@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "b3dd6bc",
-  "commitMessage": "feat(triagem): adicionar botao Atualizar Cotacao (Portais) e atualizar lista com Aparelho Venus e Talco Herbissimo",
-  "buildTime": "30/11/2026, 08:26:01",
+  "commitHash": "014aabb",
+  "commitMessage": "feat(triagem): adicionar espaco para colar lista de produtos e cotar de uma vez na aba Cotacao Externa",
+  "buildTime": "30/11/2026, 10:40:47",
   "recentCommits": [
+    {
+      "hash": "014aabb",
+      "date": "30/11/2026",
+      "message": "feat(triagem): adicionar espaco para colar lista de produtos e cotar de uma vez na aba Cotacao Externa"
+    },
     {
       "hash": "b3dd6bc",
       "date": "30/11/2026",
@@ -98,11 +103,6 @@
       "hash": "ef2eec3",
       "date": "27/11/2026",
       "message": "fix(compras): mover seed da triagem para backend/seeds fora de .dockerignore e volume data"
-    },
-    {
-      "hash": "d15e3c4",
-      "date": "27/11/2026",
-      "message": "feat(compras): adicionar tela Triagem de Faltas e Cotacao com persistencia e justificativa de exclusoes"
     }
   ]
 }

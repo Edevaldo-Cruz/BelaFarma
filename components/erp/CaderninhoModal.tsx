@@ -178,6 +178,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
   const [emitNfce, setEmitNfce] = useState(false);
   const [customerCpf, setCustomerCpf] = useState('');
   const [processingPay, setProcessingPay] = useState(false);
+  const [payError, setPayError] = useState('');
 
   // Cancelamento de anotação
   const [cancelTarget, setCancelTarget] = useState<{ personName: string; entry: CaderninhoEntry } | null>(null);
@@ -409,6 +410,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
 
   const handleOpenPayment = (person: CaderninhoPersonRow) => {
     setPayPerson(person);
+    setPayError('');
     setCancelTarget(null);
     setPayMode('total');
     setSelectedEntryIds(person.entries.map(e => e.id));
@@ -446,18 +448,19 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
     e.preventDefault();
     if (!payPerson) return;
 
+    setPayError('');
     if (payMode === 'entries' && selectedEntryIds.length === 0) {
-      addToast('Selecione pelo menos uma anotação para pagar.', 'warning');
+      setPayError('Selecione pelo menos uma anotação para pagar.');
       return;
     }
     if (payMode === 'partial') {
       const parsed = parseMoneyInput(partialAmountInput);
       if (isNaN(parsed) || parsed <= 0) {
-        addToast('Informe um valor válido maior que zero.', 'warning');
+        setPayError('Informe um valor válido maior que zero.');
         return;
       }
       if (parsed > payPerson.openBalance + 0.01) {
-        addToast(`O valor informado não pode ultrapassar ${formatCurrency(payPerson.openBalance)}.`, 'warning');
+        setPayError(`O valor informado não pode ultrapassar ${formatCurrency(payPerson.openBalance)}.`);
         return;
       }
     }
@@ -485,9 +488,17 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
           seller_name: operatorName
         })
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Falha ao processar recebimento do Caderninho.');
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        throw new Error(
+          `Servidor respondeu sem JSON (HTTP ${res.status}). Atualize o servidor e tente novamente.`
+        );
+      }
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Falha ao processar recebimento do Caderninho (HTTP ${res.status}).`);
       }
 
       addToast(
@@ -530,7 +541,10 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
       if (data.summary) onSummaryUpdated(data.summary);
       await fetchPeople();
     } catch (err: any) {
-      addToast(err?.message || 'Erro ao receber pagamento.', 'error');
+      const msg = err?.message || 'Erro ao receber pagamento.';
+      console.error('[Caderninho] Falha ao dar baixa:', err);
+      setPayError(msg);
+      addToast(msg, 'error');
     } finally {
       setProcessingPay(false);
     }
@@ -967,6 +981,24 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
                     Troco: <span className="text-base">{formatCurrency(cashChange)}</span>
                   </div>
                 )}
+              </div>
+            )}
+
+            {payError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-rose-950/70 border border-rose-500/70 text-rose-100 text-xs font-bold"
+              >
+                <span className="shrink-0">⚠️</span>
+                <span className="flex-1 break-words">Não foi possível dar baixa: {payError}</span>
+                <button
+                  type="button"
+                  onClick={() => setPayError('')}
+                  className="shrink-0 px-2 py-0.5 rounded bg-rose-900 hover:bg-rose-800 cursor-pointer"
+                  aria-label="Fechar aviso de erro"
+                >
+                  ✕
+                </button>
               </div>
             )}
 

@@ -724,6 +724,32 @@ function payCaderninho(database, {
     throw new Error('Não foi possível montar os itens para faturamento no caixa.');
   }
 
+  // Reconciliação defensiva: garante que (itens - desconto) === valor cobrado,
+  // exatamente como o registrarVenda calcula (qtd mínima 1, arredondamento por linha).
+  // Evita rejeição "Valor pago inferior ao total" em anotações antigas/legadas.
+  const itemsTotalAsPos = round2(
+    saleItems.reduce((acc, it) => {
+      const q = Math.max(1, parseFloat(it.quantity) || 1);
+      return acc + round2(q * Number(it.unit_price || 0));
+    }, 0)
+  );
+  if (itemsTotalAsPos + 0.009 < chargeAmount) {
+    const diff = round2(chargeAmount - itemsTotalAsPos);
+    saleItems.push({
+      code: 'AVULSO-CADERNINHO',
+      barcode: '*CADERNINHO',
+      product_name: `AJUSTE CADERNINHO - ${person.name}`,
+      name: `AJUSTE CADERNINHO - ${person.name}`,
+      quantity: 1,
+      unit_price: diff,
+      unit_cost: 0,
+      is_unregistered: 1
+    });
+    totalDiscountForSale = 0;
+  } else {
+    totalDiscountForSale = Math.max(0, round2(itemsTotalAsPos - chargeAmount));
+  }
+
   const pmNormalized = String(payment_method || 'DINHEIRO').toUpperCase();
   const receivedNum = amount_received !== null && amount_received !== undefined ? round2(amount_received) : chargeAmount;
   const changeAmount = pmNormalized === 'DINHEIRO' && receivedNum > chargeAmount
