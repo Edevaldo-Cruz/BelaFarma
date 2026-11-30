@@ -3,7 +3,12 @@
 ## ⚠️ IMPORTANTE: DEPLOY E SERVIDOR
 - **Repositório Principal**: O repositório oficial é o GitHub (`origin/main`).
 - **Atualizações**: Ao finalizar tarefas e commits, realizar o `git push origin main` para manter o GitHub sempre atualizado.
-- O servidor de deploy foi alterado; portanto, não sugerir nem executar deploys automáticos no servidor anterior, apenas garantir o envio das atualizações para o GitHub.
+- **Servidor de produção atual**: `192.168.1.70` (usuário `ed`, projeto em `/home/ed/projects/BelaFarma`, Docker Compose).
+- **Deploy automático AUTORIZADO pelo usuário**: após TODA nova implementação (commit + push concluídos e testes/build OK), atualizar o servidor `192.168.1.70` sem pedir confirmação:
+  `ssh ed@192.168.1.70 "cd /home/ed/projects/BelaFarma && git fetch origin main && git reset --hard origin/main && sudo docker-compose build backend frontend && sudo docker-compose up -d"`
+  - Se a mudança for só no backend, pode recompilar apenas `backend`. Informar ao usuário que deve dar Ctrl+Shift+R no navegador.
+  - Se o SSH falhar (sem chave/senha), avisar o usuário e passar o comando para ele rodar — nunca tentar contornar a autenticação.
+- Não executar deploys em servidores antigos/VPS anteriores; somente no `192.168.1.70`.
 
 ## 📐 DIRETRIZES DE DESIGN & TABELAS DE ALTA DENSIDADE (UI/UX)
 - **Prevenção de Colisão em Cabeçalhos**: Todos os cabeçalhos (`<th>`) de tabelas de gestão devem conter `whitespace-nowrap` e larguras controladas, impedindo sobreposição e quebras desordenadas de texto em telas de farmácia/caixa.
