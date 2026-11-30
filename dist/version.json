@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "fe5aa5b",
-  "commitMessage": "feat(triagem): substituir listas antigas pela cotacao limpa dos 20 grupos da conversa",
-  "buildTime": "30/11/2026, 08:12:38",
+  "commitHash": "b3dd6bc",
+  "commitMessage": "feat(triagem): adicionar botao Atualizar Cotacao (Portais) e atualizar lista com Aparelho Venus e Talco Herbissimo",
+  "buildTime": "30/11/2026, 08:26:01",
   "recentCommits": [
+    {
+      "hash": "b3dd6bc",
+      "date": "30/11/2026",
+      "message": "feat(triagem): adicionar botao Atualizar Cotacao (Portais) e atualizar lista com Aparelho Venus e Talco Herbissimo"
+    },
     {
       "hash": "fe5aa5b",
       "date": "29/11/2026",
@@ -98,11 +103,6 @@
       "hash": "d15e3c4",
       "date": "27/11/2026",
       "message": "feat(compras): adicionar tela Triagem de Faltas e Cotacao com persistencia e justificativa de exclusoes"
-    },
-    {
-      "hash": "1ece136",
-      "date": "27/11/2026",
-      "message": "feat(pdv): adicionar seletor rapido de bairro/canal em Entregas e Painel Gerencial de Entregas"
     }
   ]
 }

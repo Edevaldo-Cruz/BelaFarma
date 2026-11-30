@@ -2205,6 +2205,37 @@ module.exports = (db) => {
     }
   });
 
+  router.post('/triagem-faltas/externas/cotar-lista', (req, res) => {
+    try {
+      const job = cotacaoExternaMgr.iniciarCotacaoLista(req.body || {});
+      res.json({ success: true, job });
+    } catch (err) {
+      const status = /pelo menos|obrigat|válida/i.test(err?.message || '') ? 400 : 500;
+      res.status(status).json({ success: false, error: err.message });
+    }
+  });
+
+  router.get('/triagem-faltas/externas/cotar-lista/:jobId', (req, res) => {
+    try {
+      const job = cotacaoExternaMgr.obterStatusCotacaoLista(req.params.jobId);
+      if (!job) {
+        return res.status(404).json({ success: false, error: 'Cotação em lote não encontrada.' });
+      }
+      res.json({ success: true, job });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/triagem-faltas/externas/cotar-lista/:jobId/cancelar', (req, res) => {
+    try {
+      const cancelada = cotacaoExternaMgr.cancelarCotacaoLista(req.params.jobId);
+      res.json({ success: true, cancelada });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   router.get('/triagem-faltas/externas/:id', (req, res) => {
     try {
       const data = cotacaoExternaMgr.obterSessao(req.params.id);

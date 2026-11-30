@@ -29,6 +29,7 @@ import {
   CotacaoExternaDecisao,
   CotacaoExternaSessaoDetalhe,
   CotacaoExternaSessaoResumo,
+  CotacaoListaJobState,
   normalizeExternaEanKey,
   TriagemCotacaoExternaTab,
 } from './TriagemCotacaoExternaTab';
@@ -286,6 +287,8 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   const [externaDecisoes, setExternaDecisoes] = useState<Record<string, CotacaoExternaDecisao>>({});
   const [loadingExterna, setLoadingExterna] = useState<boolean>(false);
   const [recotandoExterna, setRecotandoExterna] = useState<boolean>(false);
+  const [cotacaoListaJob, setCotacaoListaJob] = useState<CotacaoListaJobState | null>(null);
+  const [iniciandoCotacaoLista, setIniciandoCotacaoLista] = useState<boolean>(false);
 
   const [activeModalTab, setActiveModalTab] = useState<'aprovados' | 'excluidos'>('aprovados');
   const [modalInlineStatus, setModalInlineStatus] = useState<string>('');
@@ -301,6 +304,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   const externaObsTimersRef = useRef<Record<string, number>>({});
   const pollTimersRef = useRef<Record<string, number>>({});
   const pesquisaPollTimerRef = useRef<number | null>(null);
+  const cotacaoListaPollRef = useRef<number | null>(null);
   const prevPesquisaStatusRef = useRef<string>('');
   const announceTimerRef = useRef<number | null>(null);
   const announcedFieldRef = useRef<Element | null>(null);
@@ -443,6 +447,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
       Object.values(obsTimersRef.current).forEach((id) => window.clearTimeout(id));
       Object.values(externaObsTimersRef.current).forEach((id) => window.clearTimeout(id));
       if (pesquisaPollTimerRef.current) window.clearInterval(pesquisaPollTimerRef.current);
+      if (cotacaoListaPollRef.current) window.clearInterval(cotacaoListaPollRef.current);
     };
   }, []);
 
@@ -673,6 +678,96 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
       setRecotandoExterna(false);
     }
   }, [carregarListaExternas, externaAtiva?.id, showToastSafe, user?.name]);
+
+  const handleIniciarCotacaoLista = useCallback(
+    async (payload: { texto: string; titulo: string; modo: 'nova' | 'mesclar'; portais: string[] }) => {
+      setIniciandoCotacaoLista(true);
+      try {
+        const res = await fetch('/api/central-compras/triagem-faltas/externas/cotar-lista', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...payload,
+            sessaoAlvoId: payload.modo === 'mesclar' ? externaAtiva?.id || '' : '',
+            usuario: user?.name || 'Usuário',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success || !data.job) {
+          throw new Error(data?.error || `HTTP ${res.status}`);
+        }
+        setCotacaoListaJob(data.job);
+        showToastSafe(
+          `Cotação em lote iniciada para ${data.job.termos?.length || 0} item(ns) nas distribuidoras!`,
+          'info',
+          5000
+        );
+      } catch (err: any) {
+        showToastSafe(`Não foi possível iniciar cotação: ${err?.message || 'erro'}`, 'error', 6000);
+      } finally {
+        setIniciandoCotacaoLista(false);
+      }
+    },
+    [externaAtiva?.id, showToastSafe, user?.name]
+  );
+
+  const handleCancelarCotacaoLista = useCallback(
+    async (jobId: string) => {
+      try {
+        await fetch(`/api/central-compras/triagem-faltas/externas/cotar-lista/${encodeURIComponent(jobId)}/cancelar`, {
+          method: 'POST',
+        });
+        setCotacaoListaJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'cancelada' } : prev));
+        showToastSafe('Cotação em lote cancelada.', 'warning');
+      } catch {}
+    },
+    [showToastSafe]
+  );
+
+  useEffect(() => {
+    if (cotacaoListaPollRef.current) {
+      window.clearInterval(cotacaoListaPollRef.current);
+      cotacaoListaPollRef.current = null;
+    }
+
+    if (!cotacaoListaJob || cotacaoListaJob.status !== 'em_andamento') return;
+
+    const jobId = cotacaoListaJob.id;
+    cotacaoListaPollRef.current = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/central-compras/triagem-faltas/externas/cotar-lista/${encodeURIComponent(jobId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.success || !data.job) return;
+        const nextJob: CotacaoListaJobState = data.job;
+        setCotacaoListaJob(nextJob);
+
+        if (nextJob.status !== 'em_andamento') {
+          if (cotacaoListaPollRef.current) {
+            window.clearInterval(cotacaoListaPollRef.current);
+            cotacaoListaPollRef.current = null;
+          }
+          if (nextJob.status === 'concluida' && nextJob.sessaoIdGerada) {
+            showToastSafe(
+              `Cotação concluída! ${nextJob.totalItensEncontrados} produto(s) carregado(s) na lista.`,
+              'success',
+              6500
+            );
+            await carregarListaExternas(nextJob.sessaoIdGerada);
+          } else if (nextJob.erro) {
+            showToastSafe(nextJob.erro, 'warning', 6500);
+          }
+        }
+      } catch {}
+    }, 2000);
+
+    return () => {
+      if (cotacaoListaPollRef.current) {
+        window.clearInterval(cotacaoListaPollRef.current);
+        cotacaoListaPollRef.current = null;
+      }
+    };
+  }, [carregarListaExternas, cotacaoListaJob, showToastSafe]);
 
   const persistExternaSingleDecision = useCallback(
     async (sessaoExternaId: string, ean: string, dec: CotacaoExternaDecisao) => {
@@ -2751,6 +2846,8 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           decisoes={externaDecisoes}
           loading={loadingExterna}
           recotando={recotandoExterna}
+          cotacaoListaJob={cotacaoListaJob}
+          iniciandoCotacaoLista={iniciandoCotacaoLista}
           approvedFaltasEanKeys={approvedFaltasEanKeys}
           robotStates={robotStates}
           portalHasRobot={(portal) => Boolean(PORTAL_ROBOT_ENDPOINTS[portal])}
@@ -2759,6 +2856,8 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           onExcluirSessao={handleExcluirSessaoExterna}
           onRecarregar={() => carregarListaExternas(externaAtiva?.id)}
           onRecotarSessao={handleRecotarSessaoExterna}
+          onIniciarCotacaoLista={handleIniciarCotacaoLista}
+          onCancelarCotacaoLista={handleCancelarCotacaoLista}
           onUpdateDecisao={handleUpdateExternaDecisao}
           onUpdateDecisoesLote={handleUpdateExternaDecisoesLote}
           onRequestCartPortalExterna={(portal) => openCartConfirm({ scope: 'externa-portal', portal })}

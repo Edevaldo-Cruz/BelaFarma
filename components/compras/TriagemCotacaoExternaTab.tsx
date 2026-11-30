@@ -2,15 +2,19 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   FileUp,
   Globe,
   Layers,
+  ListPlus,
   Loader2,
   RefreshCw,
   Search,
   ShoppingCart,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 
 export interface CotacaoExternaOferta {
@@ -89,12 +93,34 @@ interface RobotCartState {
   doneMsg?: string;
 }
 
+export interface CotacaoListaPortalStatus {
+  status: 'aguardando' | 'buscando' | 'concluido' | 'erro' | 'cancelado';
+  termosProcessados: number;
+  totalTermos: number;
+  ofertas: number;
+  erro: string | null;
+}
+
+export interface CotacaoListaJobState {
+  id: string;
+  status: 'em_andamento' | 'concluida' | 'erro' | 'cancelada';
+  termos: string[];
+  modo: 'nova' | 'mesclar';
+  titulo: string;
+  portaisStatus: Record<string, CotacaoListaPortalStatus>;
+  sessaoIdGerada: string | null;
+  totalItensEncontrados: number;
+  erro: string | null;
+}
+
 interface Props {
   sessoes: CotacaoExternaSessaoResumo[];
   sessaoAtiva: CotacaoExternaSessaoDetalhe | null;
   decisoes: Record<string, CotacaoExternaDecisao>;
   loading: boolean;
   recotando: boolean;
+  cotacaoListaJob: CotacaoListaJobState | null;
+  iniciandoCotacaoLista: boolean;
   approvedFaltasEanKeys: Set<string>;
   robotStates: Record<string, RobotCartState>;
   portalHasRobot: (portal: string) => boolean;
@@ -103,6 +129,13 @@ interface Props {
   onExcluirSessao: (id: string) => Promise<void>;
   onRecarregar: () => void;
   onRecotarSessao: () => void;
+  onIniciarCotacaoLista: (payload: {
+    texto: string;
+    titulo: string;
+    modo: 'nova' | 'mesclar';
+    portais: string[];
+  }) => Promise<void>;
+  onCancelarCotacaoLista: (jobId: string) => void;
   onUpdateDecisao: (ean: string, patch: Partial<CotacaoExternaDecisao>, debounceObs?: boolean) => void;
   onUpdateDecisoesLote: (nextMap: Record<string, CotacaoExternaDecisao>) => void;
   onRequestCartPortalExterna: (portal: string) => void;
@@ -152,6 +185,8 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
   decisoes,
   loading,
   recotando,
+  cotacaoListaJob,
+  iniciandoCotacaoLista,
   approvedFaltasEanKeys,
   robotStates,
   portalHasRobot,
@@ -160,6 +195,8 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
   onExcluirSessao,
   onRecarregar,
   onRecotarSessao,
+  onIniciarCotacaoLista,
+  onCancelarCotacaoLista,
   onUpdateDecisao,
   onUpdateDecisoesLote,
   onRequestCartPortalExterna,
@@ -177,6 +214,37 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
   const [importError, setImportError] = useState<string>('');
   const [importando, setImportando] = useState<boolean>(false);
   const [excluindo, setExcluindo] = useState<boolean>(false);
+
+  // Painel de Cotar Lista de Produtos de Uma Vez
+  const [painelListaAberto, setPainelListaAberto] = useState<boolean>(true);
+  const [listaTexto, setListaTexto] = useState<string>('');
+  const [listaTitulo, setListaTitulo] = useState<string>('');
+  const [listaModo, setListaModo] = useState<'nova' | 'mesclar'>('nova');
+  const [listaPortais, setListaPortais] = useState<string[]>(['Distrimed', 'DPC', 'MG Med', 'Divimed', 'Oriente']);
+
+  const linhasValidasCount = useMemo(() => {
+    return listaTexto
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[\s\-•*·\d.)]+(?=[a-zA-ZÀ-ÿ0-9])/, '').trim())
+      .filter((l) => l.length >= 2).length;
+  }, [listaTexto]);
+
+  const toggleListaPortal = (portal: string) => {
+    setListaPortais((prev) =>
+      prev.includes(portal) ? (prev.length > 1 ? prev.filter((p) => p !== portal) : prev) : [...prev, portal]
+    );
+  };
+
+  const handleSubmitCotarLista = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (linhasValidasCount === 0 || iniciandoCotacaoLista || cotacaoListaJob?.status === 'em_andamento') return;
+    await onIniciarCotacaoLista({
+      texto: listaTexto,
+      titulo: listaTitulo,
+      modo: listaModo === 'mesclar' && sessaoAtiva ? 'mesclar' : 'nova',
+      portais: listaPortais,
+    });
+  };
 
   const importDialogRef = useRef<HTMLDialogElement | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -386,8 +454,200 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
     (p) => p.selecionados > 0 && portalHasRobot(p.portal) && robotStates[p.portal]?.emAndamento
   );
 
+  const jobEmAndamento = cotacaoListaJob?.status === 'em_andamento';
+  const jobPortaisEntries = Object.entries(cotacaoListaJob?.portaisStatus || {});
+  const jobTotalPassos = jobPortaisEntries.reduce((acc, [, s]) => acc + (s.totalTermos || 1), 0);
+  const jobPassosFeitos = jobPortaisEntries.reduce((acc, [, s]) => acc + (s.termosProcessados || 0), 0);
+
   return (
     <div className="space-y-4">
+      {/* Espaço para Colar / Digitar Lista de Produtos e Cotar de Uma Vez */}
+      <section
+        aria-label="Cotar lista de produtos em lote"
+        className="bg-[var(--bf-card-bg)] border border-[var(--bf-card-border)] rounded-xl p-3.5 shadow-sm space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ListPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <h2 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              Cotar Lista de Produtos de Uma Vez
+            </h2>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Digite ou cole 1 produto ou EAN por linha para cotar automaticamente nas distribuidoras
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPainelListaAberto((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer"
+          >
+            {painelListaAberto ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {painelListaAberto ? 'Ocultar' : 'Abrir Lista'}
+          </button>
+        </div>
+
+        {painelListaAberto && (
+          <form onSubmit={handleSubmitCotarLista} className="space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div className="lg:col-span-7 space-y-1">
+                <textarea
+                  rows={4}
+                  value={listaTexto}
+                  disabled={jobEmAndamento}
+                  onChange={(e) => setListaTexto(e.target.value)}
+                  placeholder={'Cole ou digite 1 produto ou EAN por linha, exemplo:\naparelho venus\ntalco herbissimo\nshampoo seda\n7891010256746'}
+                  className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs leading-relaxed disabled:opacity-60"
+                />
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="tabular-nums font-semibold">
+                    {linhasValidasCount} {linhasValidasCount === 1 ? 'produto/EAN' : 'produtos/EANs'} pronto(s) para cotar (máx. 50)
+                  </span>
+                  {listaTexto.trim() && !jobEmAndamento && (
+                    <button
+                      type="button"
+                      onClick={() => setListaTexto('')}
+                      className="text-red-600 dark:text-red-400 hover:underline font-semibold cursor-pointer"
+                    >
+                      Limpar campo
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 flex flex-col justify-between gap-2.5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        disabled={jobEmAndamento}
+                        onClick={() => setListaModo('nova')}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                          listaModo === 'nova'
+                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Criar nova lista
+                      </button>
+                      <button
+                        type="button"
+                        disabled={jobEmAndamento || !sessaoAtiva}
+                        onClick={() => setListaModo('mesclar')}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-45 ${
+                          listaModo === 'mesclar'
+                            ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Adicionar na lista atual
+                      </button>
+                    </div>
+                  </div>
+
+                  {listaModo === 'nova' && (
+                    <input
+                      type="text"
+                      value={listaTitulo}
+                      disabled={jobEmAndamento}
+                      onChange={(e) => setListaTitulo(e.target.value)}
+                      placeholder="Nome da nova lista (opcional, ex: Pedido Perfumaria 30/11)"
+                      className="w-full h-8 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                    />
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Portais:</span>
+                    {['Distrimed', 'DPC', 'MG Med', 'Divimed', 'Oriente'].map((portal) => {
+                      const active = listaPortais.includes(portal);
+                      return (
+                        <button
+                          key={portal}
+                          type="button"
+                          disabled={jobEmAndamento}
+                          onClick={() => toggleListaPortal(portal)}
+                          aria-pressed={active}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {portal}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={linhasValidasCount === 0 || iniciandoCotacaoLista || jobEmAndamento}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {iniciandoCotacaoLista || jobEmAndamento ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Globe className="w-4 h-4" />
+                    )}
+                    {jobEmAndamento
+                      ? `Cotando lista (${jobPassosFeitos}/${jobTotalPassos || 1})...`
+                      : `Cotar ${linhasValidasCount > 0 ? `${linhasValidasCount} Item(ns)` : 'Lista'} de Uma Vez`}
+                  </button>
+
+                  {jobEmAndamento && cotacaoListaJob && (
+                    <button
+                      type="button"
+                      onClick={() => onCancelarCotacaoLista(cotacaoListaJob.id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-bold cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {jobEmAndamento && cotacaoListaJob && (
+              <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-blue-800 dark:text-blue-200 inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Cotando {cotacaoListaJob.termos.length} item(ns) ao vivo nas distribuidoras...
+                  </span>
+                  <span className="tabular-nums text-blue-700 dark:text-blue-300 font-semibold">
+                    {jobPassosFeitos}/{jobTotalPassos || 1} consultas
+                  </span>
+                </div>
+                <progress
+                  className="triagem-progress w-full"
+                  max={Math.max(1, jobTotalPassos)}
+                  value={jobPassosFeitos}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {jobPortaisEntries.map(([portal, st]) => (
+                    <span
+                      key={portal}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                        st.status === 'concluido'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
+                          : st.status === 'erro'
+                          ? 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {portal}: {st.termosProcessados}/{st.totalTermos} ({st.ofertas} ofertas)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </form>
+        )}
+      </section>
+
       {/* Barra de Seleção de Listas / Histórico + Importar */}
       <section
         aria-label="Listas de cotações externas"

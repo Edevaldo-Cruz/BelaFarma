@@ -1011,6 +1011,462 @@ function createTriagemCotacaoExternaManager(db) {
     };
   }
 
+  // ── Cotação de Lista de Produtos em Lote (1 termo ou EAN por linha) ──
+  const jobsCotacaoLista = new Map();
+
+  function parseLinhasTermos(texto, linhas) {
+    const bruto = Array.isArray(linhas)
+      ? linhas
+      : String(texto || '')
+          .split(/\r?\n/)
+          .map((l) => l.trim());
+    const vistos = new Set();
+    const out = [];
+    for (const raw of bruto) {
+      const limpo = String(raw || '')
+        .replace(/^[\s\-•*·\d.)]+(?=[a-zA-ZÀ-ÿ0-9])/, '')
+        .trim();
+      if (!limpo || limpo.length < 2) continue;
+      const key = limpo.toLowerCase();
+      if (vistos.has(key)) continue;
+      vistos.add(key);
+      out.push(limpo);
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  function filtrarPorRelevanciaTermo(lista, termo, maxPorTermo) {
+    const tokens = String(termo || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !['com', 'sem', 'para', 'por', 'das', 'dos', 'uma', 'uns'].includes(t));
+
+    const pontuados = (Array.isArray(lista) ? lista : [])
+      .map((x) => {
+        const preco = Number(x?.preco_nf || x?.preco || x?.preco_liquido || 0);
+        if (!(preco > 0)) return null;
+        const descNorm = String(x?.descricao || x?.produto || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        let hits = 0;
+        for (const tk of tokens) {
+          if (descNorm.includes(tk)) hits++;
+        }
+        return { item: x, preco, hits, totalTokens: tokens.length };
+      })
+      .filter(Boolean);
+
+    // Se algum item casou com todos os tokens, prioriza os que casam com todos
+    const temMatchTotal = tokens.length > 1 && pontuados.some((p) => p.hits === p.totalTokens);
+    const filtrados = temMatchTotal ? pontuados.filter((p) => p.hits === p.totalTokens) : pontuados;
+
+    return filtrados
+      .sort((a, b) => b.hits - a.hits || a.preco - b.preco)
+      .slice(0, maxPorTermo)
+      .map((p) => p.item);
+  }
+
+  function iniciarCotacaoLista(payload = {}) {
+    const {
+      texto = '',
+      linhas = null,
+      titulo = '',
+      modo = 'nova',
+      sessaoAlvoId = '',
+      portais = ['Distrimed', 'DPC', 'MG Med', 'Divimed', 'Oriente'],
+      maxPorTermo = 8,
+      usuario = 'Usuário'
+    } = payload || {};
+
+    const termos = parseLinhasTermos(texto, linhas);
+    if (termos.length === 0) {
+      throw new Error('Informe pelo menos 1 produto ou EAN (um por linha) para cotar.');
+    }
+
+    const portaisAlvo = (Array.isArray(portais) && portais.length > 0 ? portais : ['Distrimed', 'DPC', 'MG Med'])
+      .map(normalizarPortalExterna)
+      .filter((p) => ['Distrimed', 'DPC', 'MG Med', 'Divimed', 'Oriente'].includes(p));
+
+    if (portaisAlvo.length === 0) {
+      throw new Error('Selecione pelo menos 1 distribuidora válida para cotação.');
+    }
+
+    const jobId = `job-ext-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const portaisStatus = {};
+    for (const p of portaisAlvo) {
+      portaisStatus[p] = { status: 'aguardando', termosProcessados: 0, totalTermos: termos.length, ofertas: 0, erro: null };
+    }
+
+    const job = {
+      id: jobId,
+      status: 'em_andamento',
+      cancelado: false,
+      termos,
+      modo: modo === 'mesclar' && sessaoAlvoId ? 'mesclar' : 'nova',
+      sessaoAlvoId: String(sessaoAlvoId || ''),
+      titulo:
+        String(titulo || '').trim() ||
+        `Cotação Lista (${termos.length} itens) · ${new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`,
+      portaisStatus,
+      sessaoIdGerada: null,
+      totalItensEncontrados: 0,
+      erro: null,
+      criadoEm: now,
+      atualizadoEm: now
+    };
+    jobsCotacaoLista.set(jobId, job);
+
+    // Execução assíncrona em segundo plano (1 navegador por portal, sequencial nos termos)
+    (async () => {
+      const ofertasColetadas = [];
+      const limitPerTerm = Math.min(20, Math.max(1, parseInt(maxPorTerm, 10) || 8));
+
+      const executarPortal = async (portalName) => {
+        const st = job.portaisStatus[portalName];
+        st.status = 'buscando';
+        job.atualizadoEm = new Date().toISOString();
+
+        if (portalName === 'MG Med') {
+          const MgMedicamentosRobot = require('./belaped-robot-mgmedicamentos');
+          const r = new MgMedicamentosRobot();
+          try {
+            await r.iniciar();
+            for (let idx = 0; idx < termos.length; idx++) {
+              if (job.cancelado) break;
+              const termo = termos[idx];
+              const grupo = `${idx + 1}. ${termo}`;
+              const isEan = /^\d{8,14}$/.test(termo);
+              let encontrados = [];
+
+              if (isEan) {
+                const hit = r.catalogoPorEan.get(termo) || r.catalogoPorEan.get(termo.replace(/^0+/, ''));
+                if (hit) encontrados = [hit];
+              } else {
+                const tokens = termo
+                  .toLowerCase()
+                  .normalize('NFD')
+                  .replace(/[\u0300-\u036f]/g, '')
+                  .split(/\s+/)
+                  .filter((t) => t.length >= 2);
+                for (const item of r.catalogoPorEan.values()) {
+                  const temEst = item.ESTOQUE === 'SIM' || (item.SINALESTOQUE && item.SINALESTOQUE !== 'ZERADO');
+                  if (!temEst) continue;
+                  const descNorm = String(item.DESCRICAO || '')
+                    .toLowerCase()
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '');
+                  if (tokens.every((tk) => descNorm.includes(tk))) {
+                    encontrados.push(item);
+                  }
+                }
+              }
+
+              const norm = encontrados
+                .map((m) => ({
+                  ean: String(m.EAN13 || m.EAN || '').replace(/\D/g, ''),
+                  descricao: String(m.DESCRICAO || '').trim(),
+                  laboratorio: String(m.NOME_FORN || '').trim(),
+                  preco: Number(parseFloat(m.PRECO_LIQUIDO || m.VRLIQ || m.PRECO || 0).toFixed(2))
+                }))
+                .filter((x) => x.ean && x.preco > 0)
+                .sort((a, b) => a.preco - b.preco)
+                .slice(0, limitPerTerm);
+
+              for (const x of norm) {
+                ofertasColetadas.push({
+                  ean: x.ean,
+                  produto: x.descricao,
+                  grupo,
+                  laboratorio: x.laboratorio,
+                  distribuidora: 'MG Med',
+                  preco_cotado: x.preco,
+                  notaOrigem: `Cotado em lote (${new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`
+                });
+                st.ofertas++;
+              }
+              st.termosProcessados = idx + 1;
+              job.atualizadoEm = new Date().toISOString();
+            }
+            st.status = job.cancelado ? 'cancelado' : 'concluido';
+          } catch (err) {
+            st.status = 'erro';
+            st.erro = err.message;
+          } finally {
+            await Promise.resolve(r.fechar?.()).catch(() => {});
+          }
+          return;
+        }
+
+        if (portalName === 'Oriente') {
+          const puppeteer = require('puppeteer');
+          const browser = await puppeteer.launch({
+            headless: true,
+            executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+            args: ['--no-sandbox', '--disable-setuid-sandbox']
+          });
+          try {
+            const page = await browser.newPage();
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.setRequestInterception(true);
+            page.on('request', (req) => {
+              const t = req.resourceType();
+              if (t === 'image' || t === 'media' || t === 'font') req.abort();
+              else req.continue();
+            });
+            await page
+              .goto('https://pedidoweb.orientefarma.com.br/auth/login', { waitUntil: 'networkidle2', timeout: 45000 })
+              .catch(() => {});
+            await page.waitForSelector('input#email', { timeout: 20000 });
+            await page.type('input#email', process.env.ORIENTE_USER || 'belafarmasul@gmail.com', { delay: 10 });
+            await page.type('input#senha', process.env.ORIENTE_PASS || 'Bfs@882494', { delay: 10 });
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'Entrar');
+              if (btn) btn.click();
+            });
+            await new Promise((r) => setTimeout(r, 3500));
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+                (b.innerText || '').toLowerCase().includes('confirmar')
+              );
+              if (btn) btn.click();
+            });
+            await new Promise((r) => setTimeout(r, 2500));
+            await page.evaluate(() => {
+              const allEls = Array.from(document.querySelectorAll('div, label, li, button')).filter(
+                (el) => (el.innerText || '').trim().length > 0 && (el.innerText || '').trim().length < 90
+              );
+              const opt = allEls.find(
+                (d) => (d.innerText || '').includes('PE ORIENTE FARMA') && (d.innerText || '').includes('96')
+              );
+              if (opt) opt.click();
+            });
+            await new Promise((r) => setTimeout(r, 600));
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+                (b.innerText || '').toLowerCase().includes('confirmar')
+              );
+              if (btn) btn.click();
+            });
+            await new Promise((r) => setTimeout(r, 3000));
+            await page.goto('https://pedidoweb.orientefarma.com.br/pedidos', { waitUntil: 'networkidle2', timeout: 35000 }).catch(() => {});
+            await new Promise((r) => setTimeout(r, 1000));
+
+            for (let idx = 0; idx < termos.length; idx++) {
+              if (job.cancelado) break;
+              const termo = termos[idx];
+              const grupo = `${idx + 1}. ${termo}`;
+              try {
+                const brutos = await page.evaluate(async (q) => {
+                  const url = `/api/produtos/condicao/96?codigoCliente=299103&termo=${encodeURIComponent(
+                    q
+                  )}&pagina=1&tamanhoPagina=25&apenasComEstoque=true&ordenarPor=5&diasRetroativos=100`;
+                  const resp = await fetch(url, { credentials: 'include' });
+                  if (!resp.ok) return [];
+                  const data = await resp.json();
+                  return (data?.produtos || [])
+                    .filter((p) => {
+                      const estQ = p.estoque && typeof p.estoque.quantidade === 'number' ? p.estoque.quantidade : 1;
+                      const niv = String(p.nivelEstoque || '').toUpperCase();
+                      return p.ativo !== false && estQ > 0 && !niv.includes('INDISPON') && !niv.includes('ESGOTADO') && !niv.includes('ZERO');
+                    })
+                    .map((p) => {
+                      const pSemSt = Number(p.precoFinal || p.valor || 0);
+                      const pComSt = Number(p.precoComSt || 0) > 0 ? Number(p.precoComSt) : Number((pSemSt + Number(p.valorSt || 0)).toFixed(2));
+                      return {
+                        ean: String(p.codigoBarras || '').replace(/\D/g, ''),
+                        descricao: String(p.descricao || p.nome || '').trim(),
+                        laboratorio: String(p.nomeFantasiaFornecedor || '').trim(),
+                        preco: pComSt,
+                        preco_nf: pComSt,
+                        precoSemSt: pSemSt
+                      };
+                    });
+                }, termo);
+
+                const melhores = filtrarPorRelevanciaTermo(brutos, termo, limitPerTerm);
+                for (const x of melhores) {
+                  ofertasColetadas.push({
+                    ean: x.ean,
+                    produto: x.descricao,
+                    grupo,
+                    laboratorio: x.laboratorio,
+                    distribuidora: 'Oriente',
+                    preco_cotado: Number(x.preco),
+                    precoSemSt: Number(x.precoSemSt || x.preco),
+                    notaOrigem: `Cotado em lote (${new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`
+                  });
+                  st.ofertas++;
+                }
+              } catch (_) {}
+              st.termosProcessados = idx + 1;
+              job.atualizadoEm = new Date().toISOString();
+            }
+            st.status = job.cancelado ? 'cancelado' : 'concluido';
+          } catch (err) {
+            st.status = 'erro';
+            st.erro = err.message;
+          } finally {
+            await browser.close().catch(() => {});
+          }
+          return;
+        }
+
+        // Distrimed, DPC, Divimed (1 instância única para todos os termos)
+        let RobotCls = null;
+        if (portalName === 'Distrimed') RobotCls = require('./belaped-robot-distrimed').DistrimedRobot;
+        else if (portalName === 'DPC') RobotCls = require('./belaped-robot-dpc').DpcRobot;
+        else if (portalName === 'Divimed') RobotCls = require('./belaped-robot-divimed').DivimedRobot;
+
+        if (!RobotCls) {
+          st.status = 'erro';
+          st.erro = `Robô não disponível para ${portalName}`;
+          return;
+        }
+
+        const r = new RobotCls();
+        try {
+          await r.iniciar();
+          for (let idx = 0; idx < termos.length; idx++) {
+            if (job.cancelado) break;
+            const termo = termos[idx];
+            const grupo = `${idx + 1}. ${termo}`;
+            const isEan = /^\d{8,14}$/.test(termo);
+            try {
+              let brutos = [];
+              if (isEan) {
+                const hit = await r.cotarEAN(termo, termo);
+                if (hit && hit.disponivel && Number(hit.preco_nf || hit.preco || 0) > 0) {
+                  brutos = [
+                    {
+                      ean: termo,
+                      descricao: hit.descricao || hit.produto || `Produto ${termo}`,
+                      laboratorio: hit.laboratorio || '',
+                      preco: Number(hit.preco_nf || hit.preco),
+                      preco_nf: Number(hit.preco_nf || hit.preco),
+                      preco_liquido: Number(hit.preco_liquido || hit.preco_nf || hit.preco)
+                    }
+                  ];
+                }
+              } else if (typeof r.buscarTermo === 'function') {
+                brutos = (await r.buscarTermo(termo)) || [];
+              }
+
+              const melhores = isEan ? brutos : filtrarPorRelevanciaTermo(brutos, termo, limitPerTerm);
+              for (const x of melhores) {
+                const preco = Number(x?.preco_nf || x?.preco || x?.preco_liquido || 0);
+                const ean = String(x?.ean || '').replace(/\D/g, '');
+                if (!(preco > 0) || !x?.descricao) continue;
+                ofertasColetadas.push({
+                  ean: ean || '',
+                  produto: String(x.descricao).trim(),
+                  grupo,
+                  laboratorio: String(x.laboratorio || '').trim(),
+                  distribuidora: portalName,
+                  preco_cotado: Number(preco.toFixed(2)),
+                  precoSemSt: Number(Number(x.preco_liquido || preco).toFixed(2)),
+                  notaOrigem: `Cotado em lote (${new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`
+                });
+                st.ofertas++;
+              }
+            } catch (_) {}
+            st.termosProcessados = idx + 1;
+            job.atualizadoEm = new Date().toISOString();
+          }
+          st.status = job.cancelado ? 'cancelado' : 'concluido';
+        } catch (err) {
+          st.status = 'erro';
+          st.erro = err.message;
+        } finally {
+          await Promise.resolve(r.fechar?.()).catch(() => {});
+        }
+      };
+
+      try {
+        await Promise.allSettled(portaisAlvo.map((p) => executarPortal(p)));
+
+        if (job.cancelado) {
+          job.status = 'cancelada';
+          job.atualizadoEm = new Date().toISOString();
+          return;
+        }
+
+        if (ofertasColetadas.length === 0) {
+          job.status = 'concluida';
+          job.totalItensEncontrados = 0;
+          job.erro = 'Nenhum produto disponível encontrado nos portais selecionados para esta lista.';
+          job.atualizadoEm = new Date().toISOString();
+          return;
+        }
+
+        if (job.modo === 'mesclar' && job.sessaoAlvoId) {
+          const existente = obterSessao(job.sessaoAlvoId);
+          if (existente) {
+            const itensCombinados = [
+              ...existente.sessao.itens.map((it) => ({
+                ...it,
+                comprar: existente.decisoes[it.ean]?.comprar,
+                qtd: existente.decisoes[it.ean]?.qtd,
+                obs: existente.decisoes[it.ean]?.obs
+              })),
+              ...ofertasColetadas
+            ];
+            const salvo = salvarSessao({
+              id: existente.sessao.id,
+              titulo: existente.sessao.titulo,
+              origem: existente.sessao.origem,
+              descricao: existente.sessao.descricao,
+              itens: itensCombinados,
+              substituirDecisoes: false,
+              usuario
+            });
+            job.sessaoIdGerada = salvo.sessao.id;
+            job.totalItensEncontrados = salvo.sessao.itens.length;
+          }
+        }
+
+        if (!job.sessaoIdGerada) {
+          const salvo = salvarSessao({
+            titulo: job.titulo,
+            origem: 'Cotação em Lote',
+            descricao: `Lista cotada ao vivo com ${termos.length} termo(s): ${termos.slice(0, 5).join(', ')}${termos.length > 5 ? '...' : ''}`,
+            itens: ofertasColetadas,
+            substituirDecisoes: true,
+            usuario
+          });
+          job.sessaoIdGerada = salvo.sessao.id;
+          job.totalItensEncontrados = salvo.sessao.itens.length;
+        }
+
+        job.status = 'concluida';
+        job.atualizadoEm = new Date().toISOString();
+      } catch (err) {
+        job.status = 'erro';
+        job.erro = err.message;
+        job.atualizadoEm = new Date().toISOString();
+      }
+    })();
+
+    return job;
+  }
+
+  function obterStatusCotacaoLista(jobId) {
+    return jobsCotacaoLista.get(String(jobId || '')) || null;
+  }
+
+  function cancelarCotacaoLista(jobId) {
+    const job = jobsCotacaoLista.get(String(jobId || ''));
+    if (!job) return false;
+    job.cancelado = true;
+    job.status = 'cancelada';
+    job.atualizadoEm = new Date().toISOString();
+    return true;
+  }
+
   return {
     listarSessoes,
     obterSessao,
@@ -1018,7 +1474,10 @@ function createTriagemCotacaoExternaManager(db) {
     salvarDecisao,
     salvarDecisoesLote,
     excluirSessao,
-    recotarSessao
+    recotarSessao,
+    iniciarCotacaoLista,
+    obterStatusCotacaoLista,
+    cancelarCotacaoLista
   };
 }
 
