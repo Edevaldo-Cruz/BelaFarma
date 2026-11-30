@@ -690,13 +690,335 @@ function createTriagemCotacaoExternaManager(db) {
     return tx();
   }
 
+  async function recotarSessao(sessaoId, opcoes = {}) {
+    const idStr = String(sessaoId || '').trim();
+    const atual = obterSessao(idStr);
+    if (!atual) {
+      throw new Error('Lista de cotação não encontrada.');
+    }
+
+    const itens = atual.sessao.itens || [];
+    const decisoesAtuais = atual.decisoes || {};
+    const portaisAlvo =
+      Array.isArray(opcoes.portais) && opcoes.portais.length > 0
+        ? opcoes.portais.map(normalizarPortalExterna)
+        : ['Distrimed', 'DPC', 'MG Med', 'Divimed', 'Oriente'];
+
+    const quoteRobotByEan = async (portalName, RobotCls) => {
+      const r = new RobotCls();
+      const map = {};
+      const deadline = Date.now() + 100000;
+      try {
+        await r.iniciar();
+        for (const it of itens) {
+          if (Date.now() > deadline) break;
+          if (!it.ean || String(it.ean).startsWith('noean::')) continue;
+          try {
+            const resC = await r.cotarEAN(it.ean, it.produto);
+            const pNf = Number(resC?.preco_nf || resC?.preco || 0);
+            if (resC && resC.disponivel && pNf > 0) {
+              const pLiq = Number(resC.preco_liquido || pNf);
+              map[it.ean] = {
+                portal: portalName,
+                precoSemSt: Number(pLiq.toFixed(2)),
+                preco: Number(pNf.toFixed(2)),
+                lab: String(resC.laboratorio || '').trim()
+              };
+            }
+          } catch (_) {}
+        }
+        return { portal: portalName, ok: true, map };
+      } catch (err) {
+        return { portal: portalName, ok: false, map, erro: err.message };
+      } finally {
+        await Promise.resolve(r.fechar?.()).catch(() => {});
+      }
+    };
+
+    const quoteMGByEan = async () => {
+      const MgMedicamentosRobot = require('./belaped-robot-mgmedicamentos');
+      const r = new MgMedicamentosRobot();
+      const map = {};
+      try {
+        await r.iniciar();
+        for (const it of itens) {
+          if (!it.ean || String(it.ean).startsWith('noean::')) continue;
+          const hit = r.catalogoPorEan.get(it.ean) || r.catalogoPorEan.get(String(it.ean).replace(/^0+/, ''));
+          if (!hit) continue;
+          const temEst = hit.ESTOQUE === 'SIM' || (hit.SINALESTOQUE && hit.SINALESTOQUE !== 'ZERADO');
+          if (!temEst) continue;
+          const p = parseFloat(hit.PRECO_LIQUIDO || hit.VRLIQ || hit.PRECO || 0);
+          if (p > 0) {
+            map[it.ean] = {
+              portal: 'MG Med',
+              precoSemSt: Number(p.toFixed(2)),
+              preco: Number(p.toFixed(2)),
+              lab: String(hit.NOME_FORN || '').trim(),
+              val: String(hit.VALID_PROD || '').trim()
+            };
+          }
+        }
+        return { portal: 'MG Med', ok: true, map };
+      } catch (err) {
+        return { portal: 'MG Med', ok: false, map, erro: err.message };
+      } finally {
+        await Promise.resolve(r.fechar?.()).catch(() => {});
+      }
+    };
+
+    const quoteOrienteByEan = async () => {
+      const puppeteer = require('puppeteer');
+      const browser = await puppeteer.launch({
+        headless: true,
+        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+        args: ['--no-sandbox', '--disable-setuid-sandbox']
+      });
+      const map = {};
+      try {
+        const page = await browser.newPage();
+        await page.setViewport({ width: 1440, height: 900 });
+        await page.setRequestInterception(true);
+        page.on('request', (req) => {
+          const t = req.resourceType();
+          if (t === 'image' || t === 'media' || t === 'font') req.abort();
+          else req.continue();
+        });
+        await page
+          .goto('https://pedidoweb.orientefarma.com.br/auth/login', { waitUntil: 'networkidle2', timeout: 45000 })
+          .catch(() => {});
+        await page.waitForSelector('input#email', { timeout: 20000 });
+        await page.type('input#email', process.env.ORIENTE_USER || 'belafarmasul@gmail.com', { delay: 10 });
+        await page.type('input#senha', process.env.ORIENTE_PASS || 'Bfs@882494', { delay: 10 });
+        await page.evaluate(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.innerText || '').trim() === 'Entrar');
+          if (btn) btn.click();
+        });
+        await new Promise((r) => setTimeout(r, 3500));
+        await page.evaluate(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.innerText || '').toLowerCase().includes('confirmar')
+          );
+          if (btn) btn.click();
+        });
+        await new Promise((r) => setTimeout(r, 2500));
+        await page.evaluate(() => {
+          const allEls = Array.from(document.querySelectorAll('div, label, li, button')).filter(
+            (el) => (el.innerText || '').trim().length > 0 && (el.innerText || '').trim().length < 90
+          );
+          const opt = allEls.find(
+            (d) => (d.innerText || '').includes('PE ORIENTE FARMA') && (d.innerText || '').includes('96')
+          );
+          if (opt) opt.click();
+        });
+        await new Promise((r) => setTimeout(r, 600));
+        await page.evaluate(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+            (b.innerText || '').toLowerCase().includes('confirmar')
+          );
+          if (btn) btn.click();
+        });
+        await new Promise((r) => setTimeout(r, 3000));
+        await page.goto('https://pedidoweb.orientefarma.com.br/pedidos', { waitUntil: 'networkidle2', timeout: 35000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 1200));
+
+        const eansValidos = itens.map((x) => x.ean).filter((e) => e && !String(e).startsWith('noean::'));
+        const orienteMap = await page.evaluate(async (eans) => {
+          const out = {};
+          const BATCH = 10;
+          for (let i = 0; i < eans.length; i += BATCH) {
+            const slice = eans.slice(i, i + BATCH);
+            await Promise.all(
+              slice.map(async (ean) => {
+                try {
+                  const url = `/api/produtos/condicao/96?codigoCliente=299103&termo=${encodeURIComponent(
+                    ean
+                  )}&pagina=1&tamanhoPagina=10&apenasComEstoque=true&ordenarPor=5&diasRetroativos=100`;
+                  const resp = await fetch(url, { credentials: 'include' });
+                  if (!resp.ok) return;
+                  const data = await resp.json();
+                  const hit = (data?.produtos || []).find((p) => String(p.codigoBarras || '').trim() === ean);
+                  if (!hit) return;
+                  const estQ = hit.estoque && typeof hit.estoque.quantidade === 'number' ? hit.estoque.quantidade : 1;
+                  const niv = String(hit.nivelEstoque || '').toUpperCase();
+                  if (hit.ativo === false || estQ <= 0 || niv.includes('INDISPON') || niv.includes('ESGOTADO') || niv.includes('ZERO')) return;
+                  const pSemSt = Number(hit.precoFinal || hit.valor || 0);
+                  const pComSt =
+                    Number(hit.precoComSt || 0) > 0
+                      ? Number(hit.precoComSt)
+                      : Number((pSemSt + Number(hit.valorSt || 0)).toFixed(2));
+                  if (pComSt > 0) {
+                    out[ean] = {
+                      portal: 'Oriente',
+                      precoSemSt: Number(pSemSt.toFixed(2)),
+                      preco: Number(pComSt.toFixed(2)),
+                      lab: String(hit.nomeFantasiaFornecedor || '').trim(),
+                      val: String(hit.dataValidade || '').slice(0, 10)
+                    };
+                  }
+                } catch (_) {}
+              })
+            );
+          }
+          return out;
+        }, eansValidos);
+        return { portal: 'Oriente', ok: true, map: orienteMap };
+      } catch (err) {
+        return { portal: 'Oriente', ok: false, map, erro: err.message };
+      } finally {
+        await browser.close().catch(() => {});
+      }
+    };
+
+    const tasks = [];
+    if (portaisAlvo.includes('Distrimed')) {
+      const { DistrimedRobot } = require('./belaped-robot-distrimed');
+      tasks.push(quoteRobotByEan('Distrimed', DistrimedRobot));
+    }
+    if (portaisAlvo.includes('DPC')) {
+      const { DpcRobot } = require('./belaped-robot-dpc');
+      tasks.push(quoteRobotByEan('DPC', DpcRobot));
+    }
+    if (portaisAlvo.includes('MG Med')) {
+      tasks.push(quoteMGByEan());
+    }
+    if (portaisAlvo.includes('Divimed')) {
+      const { DivimedRobot } = require('./belaped-robot-divimed');
+      tasks.push(quoteRobotByEan('Divimed', DivimedRobot));
+    }
+    if (portaisAlvo.includes('Oriente')) {
+      tasks.push(quoteOrienteByEan());
+    }
+
+    const settled = await Promise.allSettled(tasks);
+    const portaisOk = [];
+    const portaisErro = [];
+    const mapasPorPortal = {};
+
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) {
+        if (s.value.ok) {
+          portaisOk.push(s.value.portal);
+          mapasPorPortal[s.value.portal] = s.value.map || {};
+        } else {
+          portaisErro.push({ portal: s.value.portal, erro: s.value.erro || 'Falha ao cotar' });
+        }
+      }
+    }
+
+    let itensAtualizados = 0;
+    let ofertasEncontradas = 0;
+    const portaisResumo = {};
+    const novosItensBase = [];
+    const ajustesDecisao = [];
+
+    for (const it of itens) {
+      const decAntiga = decisoesAtuais[it.ean];
+      const portalEscolhidoAntes =
+        decAntiga && Array.isArray(it.ofertas) && it.ofertas[decAntiga.portalIndex]
+          ? it.ofertas[decAntiga.portalIndex].portal
+          : null;
+
+      // Mantém ofertas de portais que não rodaram ou que falharam (ex: Cimed Direto)
+      const ofertasMap = new Map();
+      for (const o of Array.isArray(it.ofertas) ? it.ofertas : []) {
+        if (!portaisOk.includes(o.portal)) {
+          ofertasMap.set(o.portal, o);
+        }
+      }
+
+      // Aplica ofertas frescas dos portais que responderam com sucesso
+      let teveNovaOferta = false;
+      for (const portalName of portaisOk) {
+        const hit = mapasPorPortal[portalName]?.[it.ean];
+        if (hit && hit.preco > 0) {
+          const prev = (it.ofertas || []).find((x) => x.portal === portalName);
+          ofertasMap.set(portalName, {
+            ...(prev || {}),
+            ...hit
+          });
+          teveNovaOferta = true;
+          ofertasEncontradas++;
+        }
+      }
+
+      // Se um portal OK não retornou nada mas o item ficaria 100% sem ofertas, preserva a anterior como referência
+      const ofertasOrdenadas =
+        ofertasMap.size > 0
+          ? Array.from(ofertasMap.values()).sort((a, b) => a.preco - b.preco)
+          : Array.isArray(it.ofertas)
+          ? it.ofertas
+          : [];
+
+      if (teveNovaOferta) itensAtualizados++;
+
+      for (const o of ofertasOrdenadas) {
+        portaisResumo[o.portal] = (portaisResumo[o.portal] || 0) + 1;
+      }
+
+      novosItensBase.push({
+        ...it,
+        ofertas: ofertasOrdenadas
+      });
+
+      if (decAntiga && portalEscolhidoAntes) {
+        const novoIdx = ofertasOrdenadas.findIndex((o) => o.portal === portalEscolhidoAntes);
+        const idxFinal = novoIdx >= 0 ? novoIdx : 0;
+        if (idxFinal !== decAntiga.portalIndex) {
+          ajustesDecisao.push({
+            ean: it.ean,
+            comprar: decAntiga.comprar,
+            portalIndex: idxFinal,
+            qtd: decAntiga.qtd,
+            obs: decAntiga.obs
+          });
+        }
+      }
+    }
+
+    const itensEnriquecidos = reEnriquecerItensComSqlite(db, novosItensBase);
+    const now = new Date().toISOString();
+
+    const tx = db.transaction(() => {
+      db.prepare(`
+        UPDATE triagem_cotacao_externa_sessoes
+        SET atualizado_em = ?, portais_resumo = ?, itens_json = ?
+        WHERE id = ?
+      `).run(now, JSON.stringify(portaisResumo), JSON.stringify(itensEnriquecidos), idStr);
+
+      if (ajustesDecisao.length > 0) {
+        const stmtDec = db.prepare(`
+          UPDATE triagem_cotacao_externa_decisoes
+          SET portal_index = ?, atualizado_em = ?
+          WHERE sessao_id = ? AND ean = ?
+        `);
+        for (const d of ajustesDecisao) {
+          stmtDec.run(d.portalIndex, now, idStr, d.ean);
+        }
+      }
+    });
+    tx();
+
+    const atualizado = obterSessao(idStr);
+    return {
+      ...atualizado,
+      resumoRecotacao: {
+        portaisOk,
+        portaisErro,
+        itensAtualizados,
+        ofertasEncontradas,
+        atualizadoEm: now
+      }
+    };
+  }
+
   return {
     listarSessoes,
     obterSessao,
     salvarSessao,
     salvarDecisao,
     salvarDecisoesLote,
-    excluirSessao
+    excluirSessao,
+    recotarSessao
   };
 }
 

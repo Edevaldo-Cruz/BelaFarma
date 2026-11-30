@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   FileUp,
+  Globe,
   Layers,
   Loader2,
   RefreshCw,
@@ -93,6 +94,7 @@ interface Props {
   sessaoAtiva: CotacaoExternaSessaoDetalhe | null;
   decisoes: Record<string, CotacaoExternaDecisao>;
   loading: boolean;
+  recotando: boolean;
   approvedFaltasEanKeys: Set<string>;
   robotStates: Record<string, RobotCartState>;
   portalHasRobot: (portal: string) => boolean;
@@ -100,6 +102,7 @@ interface Props {
   onImportarSessao: (payload: any) => Promise<void>;
   onExcluirSessao: (id: string) => Promise<void>;
   onRecarregar: () => void;
+  onRecotarSessao: () => void;
   onUpdateDecisao: (ean: string, patch: Partial<CotacaoExternaDecisao>, debounceObs?: boolean) => void;
   onUpdateDecisoesLote: (nextMap: Record<string, CotacaoExternaDecisao>) => void;
   onRequestCartPortalExterna: (portal: string) => void;
@@ -148,6 +151,7 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
   sessaoAtiva,
   decisoes,
   loading,
+  recotando,
   approvedFaltasEanKeys,
   robotStates,
   portalHasRobot,
@@ -155,6 +159,7 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
   onImportarSessao,
   onExcluirSessao,
   onRecarregar,
+  onRecotarSessao,
   onUpdateDecisao,
   onUpdateDecisoesLote,
   onRequestCartPortalExterna,
@@ -418,13 +423,27 @@ export const TriagemCotacaoExternaTab: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {sessaoAtiva && (
+              <button
+                type="button"
+                disabled={recotando || loading}
+                onClick={onRecotarSessao}
+                title="Recotar ao vivo os preços desta lista na Distrimed, DPC, MG Med, Divimed e Oriente"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {recotando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                {recotando ? 'Recotando Portais...' : 'Atualizar Cotação (Portais)'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onRecarregar}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer"
+              disabled={recotando}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Atualizar
+              Recarregar
             </button>
 
             <button

@@ -2257,5 +2257,16 @@ module.exports = (db) => {
     }
   });
 
+  router.post('/triagem-faltas/externas/:id/recotar', async (req, res) => {
+    try {
+      const { portais, usuario } = req.body || {};
+      const result = await cotacaoExternaMgr.recotarSessao(req.params.id, { portais, usuario });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      const status = /não encontrada/i.test(err?.message || '') ? 404 : 500;
+      res.status(status).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 };

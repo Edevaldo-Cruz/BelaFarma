@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "c51136c",
-  "commitMessage": "feat(compras): adicionar aba de Conferencia de Cotacoes & Carrinho com comparativo de precos e envio direto aos robos BelaPed",
-  "buildTime": "29/11/2026, 12:11:33",
+  "commitHash": "fe5aa5b",
+  "commitMessage": "feat(triagem): substituir listas antigas pela cotacao limpa dos 20 grupos da conversa",
+  "buildTime": "30/11/2026, 08:12:38",
   "recentCommits": [
+    {
+      "hash": "fe5aa5b",
+      "date": "29/11/2026",
+      "message": "feat(triagem): substituir listas antigas pela cotacao limpa dos 20 grupos da conversa"
+    },
+    {
+      "hash": "75ef2a6",
+      "date": "29/11/2026",
+      "message": "feat(triagem): adicionar seed automatico versionado para Cotacao Externa no servidor"
+    },
+    {
+      "hash": "101531a",
+      "date": "29/11/2026",
+      "message": "feat(triagem): criar aba Cotacao Externa (Antigravity) em TriagemFaltasPage e remover aba indevida de Pedidos"
+    },
     {
       "hash": "c51136c",
       "date": "29/11/2026",
@@ -88,21 +103,6 @@
       "hash": "1ece136",
       "date": "27/11/2026",
       "message": "feat(pdv): adicionar seletor rapido de bairro/canal em Entregas e Painel Gerencial de Entregas"
-    },
-    {
-      "hash": "625fa6f",
-      "date": "27/11/2026",
-      "message": "feat(navigation): adicionar item direto Giro & Caixa Inteligente no menu lateral e superior"
-    },
-    {
-      "hash": "b0118cc",
-      "date": "27/11/2026",
-      "message": "feat(financeiro): adicionar termometro interativo de giro de caixa e necessidade de capital de giro no caixa inteligente"
-    },
-    {
-      "hash": "ab5cb00",
-      "date": "26/11/2026",
-      "message": "fix(ui): remove botao manual de atualizar saldo e exibe aviso de sincronizacao diaria MeuPluggy"
     }
   ]
 }

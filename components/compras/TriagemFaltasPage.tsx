@@ -285,6 +285,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
   const [externaAtiva, setExternaAtiva] = useState<CotacaoExternaSessaoDetalhe | null>(null);
   const [externaDecisoes, setExternaDecisoes] = useState<Record<string, CotacaoExternaDecisao>>({});
   const [loadingExterna, setLoadingExterna] = useState<boolean>(false);
+  const [recotandoExterna, setRecotandoExterna] = useState<boolean>(false);
 
   const [activeModalTab, setActiveModalTab] = useState<'aprovados' | 'excluidos'>('aprovados');
   const [modalInlineStatus, setModalInlineStatus] = useState<string>('');
@@ -632,6 +633,46 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
     },
     [carregarListaExternas, showToastSafe]
   );
+
+  const handleRecotarSessaoExterna = useCallback(async () => {
+    if (!externaAtiva?.id) return;
+    setRecotandoExterna(true);
+    showToastSafe(
+      'Atualizando preços ao vivo na Distrimed, DPC, MG Med, Divimed e Oriente (aguarde ~1 min)...',
+      'info',
+      8000
+    );
+    try {
+      const res = await fetch(
+        `/api/central-compras/triagem-faltas/externas/${encodeURIComponent(externaAtiva.id)}/recotar`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario: user?.name || 'Usuário' }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      if (data.sessao) {
+        setExternaAtiva(data.sessao);
+        setExternaDecisoes(data.decisoes || {});
+      }
+      const r = data.resumoRecotacao;
+      const portaisOkTxt = Array.isArray(r?.portaisOk) && r.portaisOk.length > 0 ? r.portaisOk.join(', ') : 'portais';
+      showToastSafe(
+        `Cotação atualizada! ${r?.itensAtualizados || 0} item(ns) recotados em ${portaisOkTxt}.`,
+        'success',
+        6500
+      );
+      carregarListaExternas(externaAtiva.id);
+    } catch (err: any) {
+      showToastSafe(`Falha ao recotar lista: ${err?.message || 'erro'}`, 'error', 6000);
+    } finally {
+      setRecotandoExterna(false);
+    }
+  }, [carregarListaExternas, externaAtiva?.id, showToastSafe, user?.name]);
 
   const persistExternaSingleDecision = useCallback(
     async (sessaoExternaId: string, ean: string, dec: CotacaoExternaDecisao) => {
@@ -2709,6 +2750,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           sessaoAtiva={externaAtiva}
           decisoes={externaDecisoes}
           loading={loadingExterna}
+          recotando={recotandoExterna}
           approvedFaltasEanKeys={approvedFaltasEanKeys}
           robotStates={robotStates}
           portalHasRobot={(portal) => Boolean(PORTAL_ROBOT_ENDPOINTS[portal])}
@@ -2716,6 +2758,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           onImportarSessao={handleImportarSessaoExterna}
           onExcluirSessao={handleExcluirSessaoExterna}
           onRecarregar={() => carregarListaExternas(externaAtiva?.id)}
+          onRecotarSessao={handleRecotarSessaoExterna}
           onUpdateDecisao={handleUpdateExternaDecisao}
           onUpdateDecisoesLote={handleUpdateExternaDecisoesLote}
           onRequestCartPortalExterna={(portal) => openCartConfirm({ scope: 'externa-portal', portal })}
