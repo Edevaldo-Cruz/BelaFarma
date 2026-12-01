@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "d90e089",
-  "commitMessage": "feat(fiscal): tela de contingencia NFC-e, notificacao discreta, rotina Belinha e fix EAN expresso",
-  "buildTime": "01/12/2026, 19:55:57",
+  "commitHash": "f1c4302",
+  "commitMessage": "fix(caderninho): focar imediatamente tela de recebimento e rolar modal para o topo ao clicar em Receber/Pagar",
+  "buildTime": "01/12/2026, 20:36:23",
   "recentCommits": [
+    {
+      "hash": "f1c4302",
+      "date": "01/12/2026",
+      "message": "fix(caderninho): focar imediatamente tela de recebimento e rolar modal para o topo ao clicar em Receber/Pagar"
+    },
     {
       "hash": "d90e089",
       "date": "01/12/2026",
@@ -98,11 +103,6 @@
       "hash": "b438af9",
       "date": "28/11/2026",
       "message": "feat(triagem): botoes para colocar selecionados da pesquisa nos carrinhos"
-    },
-    {
-      "hash": "c83e1fa",
-      "date": "28/11/2026",
-      "message": "feat(assistente-vendas): adicionar controle de quantidade solicitada nos cards e no orcamento"
     }
   ]
 }

@@ -472,6 +472,10 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
         return;
       }
     }
+    if (calculatedPayAmount <= 0) {
+      setPayError('O valor a receber precisa ser maior que R$ 0,00.');
+      return;
+    }
 
     setProcessingPay(true);
     try {
@@ -829,6 +833,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
         {/* Painel Embutido de Recebimento / Pagamento */}
         {payPerson && (
           <form
+            noValidate
             onSubmit={handleConfirmPay}
             className="rounded-2xl bg-emerald-950/35 border-2 border-emerald-500/60 p-4 space-y-4"
           >
@@ -1038,7 +1043,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
 
               <button
                 type="submit"
-                disabled={processingPay || calculatedPayAmount <= 0}
+                disabled={processingPay}
                 className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-sm flex items-center gap-2 cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
