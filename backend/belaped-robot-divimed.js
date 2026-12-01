@@ -131,11 +131,34 @@ class DivimedRobot {
   }
 
   /**
+   * Garante que a página está na tela de catálogo (#/comprar) com o campo de busca presente.
+   * Essencial após contarItensCarrinho() / limparCarrinho(), que navegam para #/carrinho.
+   */
+  async _garantirTelaComprar() {
+    if (!this.page) return;
+    const hasSearch = await this.page
+      .evaluate(() => Boolean(document.querySelector('input.filtro-search-input')))
+      .catch(() => false);
+    if (!hasSearch) {
+      await this.page
+        .goto('https://divimed.artpedidoweb.com.br/#/comprar', {
+          waitUntil: 'networkidle2',
+          timeout: 30000
+        })
+        .catch(() => {});
+      await this.page.waitForSelector('input.filtro-search-input', { timeout: 20000 });
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+
+  /**
    * Executa busca de produtos na API do catálogo da Divimed
    */
   async _buscarProdutosDivimed(termo) {
     if (!this.page || !termo) return [];
     try {
+      await this._garantirTelaComprar();
+
       const waitResponsePromise = this.page.waitForResponse(
         res => {
           if (!res.url().includes('/api/produto/comprar/all')) return false;

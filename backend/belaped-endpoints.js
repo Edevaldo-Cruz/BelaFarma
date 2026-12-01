@@ -6453,6 +6453,8 @@ function belapedEndpoints(db) {
           console.log(`[BelaPed Carrinho Divimed] Concluído: ${adicionados.length} adicionados, ${repassados.length} repassados p/ 2º colocado.`);
         } catch (botErr) {
           console.error('[BelaPed Carrinho Divimed] Erro crítico no robô:', botErr.message);
+          divimedCarrinhoStatus.erros = Math.max(1, divimedCarrinhoStatus.erros);
+          divimedCarrinhoStatus.ultimoItem = `Erro: ${botErr.message}`;
         } finally {
           if (robot) await robot.fechar().catch(() => {});
           divimedCarrinhoStatus.emAndamento = false;
