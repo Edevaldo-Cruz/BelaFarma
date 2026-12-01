@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "014aabb",
-  "commitMessage": "feat(triagem): adicionar espaco para colar lista de produtos e cotar de uma vez na aba Cotacao Externa",
-  "buildTime": "30/11/2026, 10:40:47",
+  "commitHash": "7a3ffd2",
+  "commitMessage": "fix(triagem): corrigir ReferenceError maxPorTerm em iniciarCotacaoLista e proteger IIFE com try/catch",
+  "buildTime": "01/12/2026, 11:21:03",
   "recentCommits": [
+    {
+      "hash": "7a3ffd2",
+      "date": "01/12/2026",
+      "message": "fix(triagem): corrigir ReferenceError maxPorTerm em iniciarCotacaoLista e proteger IIFE com try/catch"
+    },
+    {
+      "hash": "795163c",
+      "date": "30/11/2026",
+      "message": "docs(agents): autoriza deploy automatico no servidor 192.168.1.70 apos cada implementacao"
+    },
+    {
+      "hash": "7c4c8f0",
+      "date": "30/11/2026",
+      "message": "fix(caderninho): baixa robusta (reconcilia itens x valor cobrado) e erro visivel dentro da modal"
+    },
     {
       "hash": "014aabb",
       "date": "30/11/2026",
@@ -88,21 +103,6 @@
       "hash": "e64343e",
       "date": "28/11/2026",
       "message": "feat(financeiro): criar pagina Historico de Lancamentos e fixar Dashboard no topo do menu lateral"
-    },
-    {
-      "hash": "84862e0",
-      "date": "28/11/2026",
-      "message": "feat(navigation): exibir itens do menu lateral em ordem alfabetica sem grupos"
-    },
-    {
-      "hash": "071b710",
-      "date": "27/11/2026",
-      "message": "feat(compras): adicionar botoes clicaveis e montagem de carrinho por distribuidora cotada na Triagem de Faltas"
-    },
-    {
-      "hash": "ef2eec3",
-      "date": "27/11/2026",
-      "message": "fix(compras): mover seed da triagem para backend/seeds fora de .dockerignore e volume data"
     }
   ]
 }

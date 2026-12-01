@@ -2043,6 +2043,19 @@ app.post('/api/cash-closings', security.requireAdmin, (req, res) => {
       )
     `);
 
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const toLocalYmd = (dateInput) => {
+      if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+        return dateInput.trim();
+      }
+      const d = dateInput instanceof Date ? new Date(dateInput.getTime()) : new Date(dateInput);
+      if (isNaN(d.getTime())) {
+        const nowLocal = new Date();
+        return `${nowLocal.getFullYear()}-${pad2(nowLocal.getMonth() + 1)}-${pad2(nowLocal.getDate())}`;
+      }
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    };
+
     // Helper para próximo dia útil e detecção de fim de semana
     const calcNextBusinessDayInfo = (dateStr) => {
       const d = new Date(dateStr + 'T12:00:00');
@@ -2061,7 +2074,7 @@ app.post('/api/cash-closings', security.requireAdmin, (req, res) => {
         d.setDate(d.getDate() + 1);
       }
       return {
-        nextDate: d.toISOString().split('T')[0],
+        nextDate: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
         isWeekendAccumulated: isWeekendAcc
       };
     };
@@ -2079,7 +2092,7 @@ app.post('/api/cash-closings', security.requireAdmin, (req, res) => {
       });
 
       const transactionDate = new Date().toISOString();
-      const saleDate = closing.date ? closing.date.split('T')[0] : transactionDate.split('T')[0];
+      const saleDate = closing.date ? toLocalYmd(closing.date) : toLocalYmd(new Date());
       const busDayInfo = calcNextBusinessDayInfo(saleDate);
       
       // If there is a safe deposit, record it in the safe
@@ -2380,7 +2393,7 @@ app.post('/api/cash-closings', security.requireAdmin, (req, res) => {
               taskStmt.run({
                 id: taskId,
                 title: 'Realizar Depósito Bancário',
-                description: `Cofre acumulou R$ ${totalSafeDeposits.toFixed(2)} em depósitos dos fechamentos de caixa. Último depósito: R$ ${closing.safeDeposit.toFixed(2)} por ${closing.userName}. Realizar depósito no banco para segurança.`,
+                description: `Cofre acumulou R$ ${currentSafeBalance.toFixed(2)} em depósitos dos fechamentos de caixa. Último depósito: R$ ${closing.safeDeposit.toFixed(2)} por ${closing.userName}. Realizar depósito no banco para segurança.`,
                 assignedUser: adminUser.id,
                 creator: adminUser.id,
                 priority: 'Urgente',
@@ -2394,13 +2407,13 @@ app.post('/api/cash-closings', security.requireAdmin, (req, res) => {
                 hasAdminResponse: 0
               });
               
-              console.log(`[TASK AUTO] ✓ Task ${taskId} created successfully. Total safe deposits: R$ ${totalSafeDeposits.toFixed(2)}`);
+              console.log(`[TASK AUTO] ✓ Task ${taskId} created successfully. Total safe deposits: R$ ${currentSafeBalance.toFixed(2)}`);
             } else {
               console.warn('[TASK AUTO] No admin user found. Task not created.');
             }
           }
         } else {
-          console.log(`[TASK AUTO] Total (R$ ${totalSafeDeposits.toFixed(2)}) is below threshold (R$ 1000). No task created.`);
+          console.log(`[TASK AUTO] Total (R$ ${currentSafeBalance.toFixed(2)}) is below threshold (R$ 1000). No task created.`);
         }
       } catch (taskErr) {
         console.error('[TASK AUTO] ✗ Error in task automation:', taskErr);

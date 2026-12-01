@@ -86,34 +86,54 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
       throw new Error('Falha ao obter GEN_CAB_VENDAS do Firebird.');
     }
 
-    // 3. Decomposição de Formas de Pagamento
+    // 3. Decomposição de Formas de Pagamento (sem subtração dupla de troco quando amounts já vêm líquidos)
+    const totalVendaFinal = Math.round((parseFloat(total_value) || 0) * 100) / 100;
+    const sumAmounts = Math.round(payments.reduce((acc, p) => acc + (parseFloat(p.amount) || 0), 0) * 100) / 100;
+    const trocoTotalRaw = Math.round(payments.reduce((acc, p) => acc + (parseFloat(p.change_amount) || 0), 0) * 100) / 100;
+    const amountsAlreadyNet =
+      Math.abs(sumAmounts - totalVendaFinal) <= 0.05 ||
+      (trocoTotalRaw > 0 && Math.abs((sumAmounts - trocoTotalRaw) - totalVendaFinal) > 0.05 && sumAmounts <= totalVendaFinal + 0.05);
+
+    const calcNetPaymentAmount = (p) => {
+      const amt = parseFloat(p.amount) || 0;
+      const chg = parseFloat(p.change_amount) || 0;
+      const method = (p.payment_method || '').toUpperCase();
+      if (amountsAlreadyNet) {
+        return Math.round(amt * 100) / 100;
+      }
+      if (method === 'DINHEIRO') {
+        return Math.round(Math.max(0, amt - chg) * 100) / 100;
+      }
+      return Math.round(amt * 100) / 100;
+    };
+
     let valorDinheiro = 0;
     let valorCartao = 0;
     let valorCrediario = 0;
     let valorOutros = 0;
-    let trocoTotal = 0;
+    const trocoTotal = trocoTotalRaw;
 
     for (const p of payments) {
-      const amt = parseFloat(p.amount) || 0;
-      const chg = parseFloat(p.change_amount) || 0;
-      trocoTotal += chg;
-
+      const netAmt = calcNetPaymentAmount(p);
       const method = (p.payment_method || '').toUpperCase();
       if (method === 'DINHEIRO') {
-        valorDinheiro += Math.max(0, amt - chg);
-      } else if (method.includes('CARTAO')) {
-        valorCartao += amt;
-      } else if (method === 'CREDIARIO') {
-        valorCrediario += amt;
+        valorDinheiro += netAmt;
+      } else if (method.includes('CREDIARIO') || method.includes('CONVENIO') || method.includes('CONVÊNIO')) {
+        valorCrediario += netAmt;
+      } else if (method.includes('CARTAO') || method.includes('CARTÃO') || method.includes('DEBITO') || method.includes('CREDITO')) {
+        valorCartao += netAmt;
       } else {
         // PIX, Vale, etc.
-        valorOutros += amt;
+        valorOutros += netAmt;
       }
     }
 
-    const totalVendaFinal = Math.round(parseFloat(total_value) * 100) / 100;
+    valorDinheiro = Math.round(valorDinheiro * 100) / 100;
+    valorCartao = Math.round(valorCartao * 100) / 100;
+    valorCrediario = Math.round(valorCrediario * 100) / 100;
+    valorOutros = Math.round(valorOutros * 100) / 100;
     const totalRecebidoFinal = Math.round((valorDinheiro + valorCartao + valorCrediario + valorOutros) * 100) / 100;
-    const descontoFinal = Math.round(parseFloat(discount_value) * 100) / 100;
+    const descontoFinal = Math.round((parseFloat(discount_value) || 0) * 100) / 100;
 
     // 4. Inserir cabeçalho em CAB_VENDAS
     const insertCabSql = `
@@ -160,9 +180,7 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
     // TIPO_PAGAMENTO_ID: 1=Dinheiro, 2=Cheque, 3=ChequePré, 4=Cartão, 5=Crediário, 6=Parcelamento, 8=Pix
     for (let pIdx = 0; pIdx < payments.length; pIdx++) {
       const p = payments[pIdx];
-      const amt = parseFloat(p.amount) || 0;
-      const chg = parseFloat(p.change_amount) || 0;
-      const netAmt = Math.round(Math.max(0, amt - chg) * 100) / 100;
+      const netAmt = calcNetPaymentAmount(p);
       if (netAmt <= 0) continue;
 
       const method = (p.payment_method || '').toUpperCase();
@@ -853,11 +871,13 @@ async function estornarItemVendaDigifarma({
   quantidade = 1,
   valorItem = 0,
   digifarmaItemId = null
-}) {
+}, deps = {}) {
+  const queryFn = deps.queryDigifarmaFn || queryDigifarma;
+  const localDb = deps.db || (() => { try { return require('./erp-database').db; } catch (_) { return null; } })();
   const vId = parseInt(digifarmaVendaId, 10);
   const pId = parseInt(produtoId, 10);
   const qtd = parseFloat(quantidade) || 1;
-  const val = parseFloat(valorItem) || 0;
+  const val = Math.round((parseFloat(valorItem) || 0) * 100) / 100;
 
   if (isNaN(vId) || vId <= 0) {
     return { success: false, error: 'ID de venda Digifarma inválido.' };
@@ -878,7 +898,7 @@ async function estornarItemVendaDigifarma({
       params.push(pId);
     }
 
-    const itemRows = await queryDigifarma(`
+    const itemRows = await queryFn(`
       SELECT FIRST 1 ITEM_VENDA_ID, VENDA_NOTA_ID, PRODUTO_ID, ITEMVEND_QUANT, ITEMVEND_PRVENDA, CANCELADO
       FROM ITEM_VENDAS
       WHERE ${itemCondition}
@@ -886,61 +906,93 @@ async function estornarItemVendaDigifarma({
 
     if (itemRows && itemRows.length > 0) {
       const it = itemRows[0];
-      await queryDigifarma(`
+      await queryFn(`
         UPDATE ITEM_VENDAS
         SET CANCELADO = 'S'
         WHERE ITEM_VENDA_ID = ? AND VENDA_NOTA_ID = ?
       `, [it.ITEM_VENDA_ID, vId], 10000);
 
-      await queryDigifarma(`
+      await queryFn(`
         UPDATE PRODUTOS
         SET PROD_SALDO = COALESCE(PROD_SALDO, 0) + ?
         WHERE PRODUTO_ID = ?
       `, [qtd, it.PRODUTO_ID], 10000);
 
       try {
-        await queryDigifarma(
+        await queryFn(
           'DELETE FROM FICHARIO WHERE VENDA_NOTA_ID = ? AND ITEM_VENDA_ID = ?',
           [vId, it.ITEM_VENDA_ID],
           10000
         );
-        const { db: localDbItem } = require('./erp-database');
-        localDbItem
-          .prepare('DELETE FROM digifarma_crediario_cache WHERE venda_nota_id = ? AND produto_id = ?')
-          .run(String(vId), Number(it.PRODUTO_ID));
+        if (localDb) {
+          localDb
+            .prepare('DELETE FROM digifarma_crediario_cache WHERE venda_nota_id = ? AND produto_id = ?')
+            .run(String(vId), Number(it.PRODUTO_ID));
+        }
       } catch (_) {}
 
       console.log(`[Digifarma Estorno Item] ✅ Estoque do produto #${it.PRODUTO_ID} devolvido (+${qtd}) e item marcado como CANCELADO.`);
     } else if (pId > 0) {
-      await queryDigifarma(`
+      await queryFn(`
         UPDATE PRODUTOS
         SET PROD_SALDO = COALESCE(PROD_SALDO, 0) + ?
         WHERE PRODUTO_ID = ?
       `, [qtd, pId], 10000);
 
       try {
-        await queryDigifarma(
+        await queryFn(
           'DELETE FROM FICHARIO WHERE VENDA_NOTA_ID = ? AND PRODUTO_ID = ?',
           [vId, pId],
           10000
         );
-        const { db: localDbItem } = require('./erp-database');
-        localDbItem
-          .prepare('DELETE FROM digifarma_crediario_cache WHERE venda_nota_id = ? AND produto_id = ?')
-          .run(String(vId), pId);
+        if (localDb) {
+          localDb
+            .prepare('DELETE FROM digifarma_crediario_cache WHERE venda_nota_id = ? AND produto_id = ?')
+            .run(String(vId), pId);
+        }
       } catch (_) {}
     }
 
     // 2. Atualiza CAB_VENDAS (VALOR_DEVOLUCAO)
-    await queryDigifarma(`
+    await queryFn(`
       UPDATE CAB_VENDAS
       SET VALOR_DEVOLUCAO = COALESCE(VALOR_DEVOLUCAO, 0) + ?,
           LASTUPDATE = CURRENT_TIMESTAMP
       WHERE VENDA_NOTA_ID = ?
     `, [val, vId], 10000);
 
+    // 2.1 Atualiza CAB_VENDAS_FPAGTOS.VALOR_CANCELADO sequencialmente até cobrir val (Bug #7)
+    if (val > 0) {
+      try {
+        const fpRows = await queryFn(`
+          SELECT CAB_VENDAS_FPAGTO_ID, VALOR, COALESCE(VALOR_CANCELADO, 0) AS VALOR_CANCELADO
+          FROM CAB_VENDAS_FPAGTOS
+          WHERE VENDA_NOTA_ID = ?
+          ORDER BY ORDEM_ID ASC, CAB_VENDAS_FPAGTO_ID ASC
+        `, [vId], 10000);
+
+        let restante = val;
+        for (const fp of (fpRows || [])) {
+          if (restante <= 0) break;
+          const fpValor = Math.round((parseFloat(fp.VALOR) || 0) * 100) / 100;
+          const fpCancelado = Math.round((parseFloat(fp.VALOR_CANCELADO) || 0) * 100) / 100;
+          const disponivel = Math.round(Math.max(0, fpValor - fpCancelado) * 100) / 100;
+          if (disponivel <= 0) continue;
+          const abater = Math.round(Math.min(disponivel, restante) * 100) / 100;
+          await queryFn(`
+            UPDATE CAB_VENDAS_FPAGTOS
+            SET VALOR_CANCELADO = COALESCE(VALOR_CANCELADO, 0) + ?
+            WHERE CAB_VENDAS_FPAGTO_ID = ?
+          `, [abater, fp.CAB_VENDAS_FPAGTO_ID], 10000);
+          restante = Math.round((restante - abater) * 100) / 100;
+        }
+      } catch (fpErr) {
+        console.warn(`[Digifarma Estorno Item] ⚠️ Falha ao atualizar VALOR_CANCELADO em CAB_VENDAS_FPAGTOS (Venda #${vId}):`, fpErr.message);
+      }
+    }
+
     // 3. Verifica se todos os itens da venda foram cancelados
-    const ativosRestantes = await queryDigifarma(`
+    const ativosRestantes = await queryFn(`
       SELECT COUNT(*) AS ATIVOS
       FROM ITEM_VENDAS
       WHERE VENDA_NOTA_ID = ? AND (CANCELADO IS NULL OR CANCELADO <> 'S')
@@ -948,7 +1000,7 @@ async function estornarItemVendaDigifarma({
 
     let vendaInteiraCancelada = false;
     if (ativosRestantes && ativosRestantes[0] && parseInt(ativosRestantes[0].ATIVOS, 10) === 0) {
-      await queryDigifarma(`
+      await queryFn(`
         UPDATE CAB_VENDAS
         SET CANCELADO = 'S'
         WHERE VENDA_NOTA_ID = ?

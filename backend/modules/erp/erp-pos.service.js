@@ -126,8 +126,9 @@ function registrarVenda(payload) {
   }
 
   const now = new Date();
-  const dateStr = now.toISOString().split('T')[0];
-  const timeStr = now.toTimeString().split(' ')[0];
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const dateStr = toLocalDateYMD(now);
+  const timeStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
   const saleId = `VND-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
   const cleanBuyerName = String(buyer_name || '').trim().toUpperCase();
@@ -553,6 +554,14 @@ async function cancelarItemVenda(saleId, itemId, { user_name = 'Caixa', reason =
     }
   }
 
+  // Garante coluna updated_at caso o banco tenha sido criado sem ela
+  try {
+    const sCols = db.pragma('table_info(sales)').map(c => c.name);
+    if (!sCols.includes('updated_at')) {
+      db.prepare('ALTER TABLE sales ADD COLUMN updated_at TEXT').run();
+    }
+  } catch (_) {}
+
   // 2. Transação atômica no SQLite local
   let vendaTodaCancelada = false;
   const tx = db.transaction(() => {
@@ -581,6 +590,33 @@ async function cancelarItemVenda(saleId, itemId, { user_name = 'Caixa', reason =
           updated_at = datetime('now', 'localtime')
       WHERE id = ?
     `).run(valorItem, valorItem, saleId);
+
+    // C.1 Abate valorItem dos registros de sale_payments da venda sequencialmente
+    let restanteEstorno = Math.round(valorItem * 100) / 100;
+    if (restanteEstorno > 0) {
+      const payRows = db.prepare(`
+        SELECT id, amount
+        FROM sale_payments
+        WHERE sale_id = ?
+        ORDER BY rowid ASC
+      `).all(saleId);
+
+      const updatePayStmt = db.prepare(`
+        UPDATE sale_payments
+        SET amount = ?
+        WHERE id = ?
+      `);
+
+      for (const pay of payRows) {
+        if (restanteEstorno <= 0) break;
+        const payAmt = Math.round((Number(pay.amount) || 0) * 100) / 100;
+        if (payAmt <= 0) continue;
+        const abater = Math.round(Math.min(payAmt, restanteEstorno) * 100) / 100;
+        const novoValor = Math.round(Math.max(0, payAmt - abater) * 100) / 100;
+        updatePayStmt.run(novoValor, pay.id);
+        restanteEstorno = Math.round((restanteEstorno - abater) * 100) / 100;
+      }
+    }
 
     // D. Verifica se ainda restam itens ativos
     const itensAtivos = db.prepare(`
@@ -655,12 +691,35 @@ function registrarMovimentacaoCaixa({ movement_type, amount, reason = '', user_n
  * Lista as movimentações de caixa do dia
  */
 function listarMovimentacoesCaixa(dateRef = null) {
-  const dateStr = dateRef || new Date().toISOString().split('T')[0];
-  const rows = db.prepare(`
-    SELECT * FROM cash_movements 
-    WHERE date(created_at) = date(?)
-    ORDER BY created_at DESC
-  `).all(dateStr);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  let dateStr = dateRef ? String(dateRef).trim().slice(0, 10) : '';
+  if (!dateStr) {
+    const refNow = new Date();
+    if (refNow.getHours() < 3) {
+      refNow.setDate(refNow.getDate() - 1);
+    }
+    dateStr = `${refNow.getFullYear()}-${pad2(refNow.getMonth() + 1)}-${pad2(refNow.getDate())}`;
+  }
+
+  const parts = dateStr.split('-').map(Number);
+  let rows;
+  if (parts.length === 3 && !parts.some(Number.isNaN)) {
+    const startDt = `${dateStr} 03:00:00`;
+    const nextDateObj = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+    const nextDateStr = `${nextDateObj.getFullYear()}-${pad2(nextDateObj.getMonth() + 1)}-${pad2(nextDateObj.getDate())}`;
+    const endDt = `${nextDateStr} 03:00:00`;
+    rows = db.prepare(`
+      SELECT * FROM cash_movements
+      WHERE datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)
+      ORDER BY created_at DESC
+    `).all(startDt, endDt);
+  } else {
+    rows = db.prepare(`
+      SELECT * FROM cash_movements 
+      WHERE date(created_at) = date(?)
+      ORDER BY created_at DESC
+    `).all(dateStr);
+  }
 
   const totais = {
     total_sangria: 0,

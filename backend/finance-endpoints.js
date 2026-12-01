@@ -7,6 +7,7 @@ const {
 } = require('./services/finance-agent.service');
 const { queryDigifarma } = require('./services/digifarma.service');
 const { calcularPorcentagensProduto } = require('./services/pricing-customizations.service');
+const { getLiveClosingData, getBusinessDayInfo } = require('./services/cash-closing-live.service');
 
 // Configuração de upload recebendo via memória/disco
 // Para preservar a leitura segura por FS, salvar numa temp dir segura
@@ -35,7 +36,11 @@ const handleDigifarmaError = (err, res, route, mockFallback) => {
     if (route === '/live-closing') {
       return res.json({
         totalSales: 0, dinheiro: 0, credit: 0, debit: 0, pix: 0, crediario: 0, outros: 0, qtdVendas: 0, fundoCaixa: 0,
-        isOffline: true
+        crediarioList: [],
+        crediarioReceipts: { cash: 0, debit: 0, credit: 0, pix: 0, outros: 0, total: 0, items: [] },
+        digifarmaOffline: true,
+        isOffline: true,
+        belinhaSalesCount: 0
       });
     } else if (route === '/monthly-payments') {
       return res.json({ isOffline: true, payments: [] });
@@ -145,192 +150,31 @@ module.exports = function (db) {
   let liveClosingCacheTime = 0;
   const CACHE_TTL_MS = 15000; // 15 segundos de cache para respostas quase em tempo real sem sobrecarga
 
-  // 5. Fechamento de Caixa em Tempo Real (Direto do Digifarma)
-  // Fonte da Verdade: CAB_VENDAS (vendas oficiais consolidadas) + CAB_VENDAS_FPAGTOS (detalhamento de cartões e pix)
+  // 5. Fechamento de Caixa em Tempo Real (Híbrido: Digifarma + Belinha PDV + Crediário)
   router.get('/live-closing', async (req, res) => {
     try {
       const forceRefresh = req.query.refresh === 'true';
       const nowMs = Date.now();
-      if (!forceRefresh && liveClosingCache && (nowMs - liveClosingCacheTime < CACHE_TTL_MS)) {
+      const currentBusinessDateYmd = getBusinessDayInfo(new Date(nowMs)).businessDateYmd;
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      if (
+        !forceRefresh &&
+        liveClosingCache &&
+        liveClosingCache.businessDateYmd === currentBusinessDateYmd &&
+        (nowMs - liveClosingCacheTime < CACHE_TTL_MS)
+      ) {
         return res.json(liveClosingCache);
       }
 
-      // Calcula o início do dia comercial atual (início às 03:00)
-      const getBusinessDayStartStr = () => {
-        const now = new Date();
-        if (now.getHours() < 3) {
-          now.setDate(now.getDate() - 1);
-        }
-        const pad = (num) => String(num).padStart(2, '0');
-        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} 03:00:00`;
-      };
-      const businessDayStart = getBusinessDayStartStr();
-
-      // Estatísticas Oficiais do Digifarma (Cálculo Oficial: Por Pagamento - CAB_VENDAS_FPAGTOS)
-      // Exclui vendas canceladas e sessões não-operantes do dia (ex: Nayane / id 9)
-      const sqlPagamentos = `
-        SELECT 
-          fp.TIPO_PAGAMENTO_ID,
-          fp.BANDEIRA,
-          COUNT(*) as QTD,
-          COALESCE(SUM(fp.VALOR - COALESCE(fp.VALOR_CANCELADO, 0)), 0) as TOTAL
-        FROM CAB_VENDAS_FPAGTOS fp
-        JOIN CAB_VENDAS v ON fp.VENDA_NOTA_ID = v.VENDA_NOTA_ID
-        WHERE v.VENDA_DATA_HORA >= CURRENT_DATE AND v.VENDA_DATA_HORA < CURRENT_DATE + 1
-          AND v.CANCELADO <> 'S'
-        GROUP BY fp.TIPO_PAGAMENTO_ID, fp.BANDEIRA
-      `;
-
-      // Fundo de Caixa: Pegar o valor do último caixa aberto
-      const sqlFundoCaixa = `
-        SELECT FIRST 1 VALOR_ABERTURA 
-        FROM CAIXA 
-        ORDER BY ABERTURA DESC
-      `;
-
-      let digiVendas = 0;
-      let digiTotalVendas = 0;
-      let digiFundoCaixa = 0;
-      let digiDinheiro = 0, digiCredit = 0, digiDebit = 0, digiPix = 0, digiCrediario = 0, digiOutros = 0;
-      let digiCrediarioList = [];
-      let digiOffline = false;
-
-      try {
-        const pagResult = await queryDigifarma(sqlPagamentos, [], 10000);
-        const fundoCaixaResult = await queryDigifarma(sqlFundoCaixa, [], 5000);
-
-        if (fundoCaixaResult && fundoCaixaResult.length > 0) {
-          digiFundoCaixa = parseFloat(fundoCaixaResult[0].VALOR_ABERTURA || 0);
-        }
-
-        // Consolidação exata 100% idêntica à tela de Estatísticas Digifarma (Por Pagamento)
-        if (pagResult && pagResult.length > 0) {
-          for (const row of pagResult) {
-            const tipo = row.TIPO_PAGAMENTO_ID;
-            const bandeira = (row.BANDEIRA || '').toUpperCase();
-            const valor = parseFloat(row.TOTAL || 0);
-            const qtd = parseInt(row.QTD || 0, 10);
-            if (valor <= 0) continue;
-
-            digiVendas += qtd;
-
-            if (tipo === 1) { // DINHEIRO
-              digiDinheiro += valor;
-            } else if (tipo === 8 || tipo === 15 || bandeira.includes('PIX')) { // PIX
-              digiPix += valor;
-            } else if (tipo === 4) { // CARTÕES
-              if (bandeira.includes('DEBITO') || bandeira.includes('DÉBITO')) {
-                digiDebit += valor;
-              } else {
-                digiCredit += valor;
-              }
-            } else if (tipo === 5) { // CREDIÁRIO
-              digiCrediario += valor;
-            } else if (tipo === 14) { // ECOMMERCE
-              digiOutros += valor;
-            } else {
-              digiOutros += valor;
-            }
-          }
-        }
-
-        digiDinheiro = Math.round(digiDinheiro * 100) / 100;
-        digiPix = Math.round(digiPix * 100) / 100;
-        digiDebit = Math.round(digiDebit * 100) / 100;
-        digiCredit = Math.round(digiCredit * 100) / 100;
-        digiCrediario = Math.round(digiCrediario * 100) / 100;
-        digiOutros = Math.round(digiOutros * 100) / 100;
-        digiTotalVendas = Math.round((digiDinheiro + digiPix + digiDebit + digiCredit + digiCrediario + digiOutros) * 100) / 100;
-
-        // Buscar lista descritiva de crediários do dia no Digifarma
-        try {
-          const { listarCrediarioDoDia } = require('./services/crediario.service');
-          digiCrediarioList = await listarCrediarioDoDia(businessDayStart);
-        } catch (cErr) {
-          console.warn('[Finance] Erro ao buscar crediários do dia no Digifarma:', cErr.message);
-        }
-
-        if (digiCrediario === 0 && digiCrediarioList.length > 0) {
-          digiCrediario = digiCrediarioList.reduce((acc, item) => acc + (item.val || 0), 0);
-        }
-      } catch (fbErr) {
-        console.warn('[Finance] Digifarma offline ou inacessível no live-closing:', fbErr.message);
-        digiOffline = true;
-      }
-
-      // FONTE DA VERDADE 100% EXCLUSIVA DO DIGIFARMA
-      // Conforme solicitado pelo usuário, desconsiderar totalmente vendas de PDV ou outras origens.
-      let totalSales = 0;
-      let dinheiro = 0;
-      let credit = 0;
-      let debit = 0;
-      let pix = 0;
-      let crediario = 0;
-      let outros = 0;
-      let qtdVendas = 0;
-      let crediarioList = [];
-
-      if (!digiOffline && (digiTotalVendas > 0 || digiVendas > 0)) {
-        // Digifarma online: FONTE DA VERDADE ABSOLUTA (Exatamente igual ao relatório oficial do Digifarma)
-        totalSales = digiTotalVendas;
-        dinheiro = Math.round(digiDinheiro * 100) / 100;
-        credit = Math.round(digiCredit * 100) / 100;
-        debit = Math.round(digiDebit * 100) / 100;
-        pix = Math.round(digiPix * 100) / 100;
-        crediario = Math.round(digiCrediario * 100) / 100;
-        outros = Math.round(digiOutros * 100) / 100;
-        qtdVendas = digiVendas;
-        crediarioList = digiCrediarioList;
-      } else {
-        // Fallback seguro: se a conexão com o Firebird oscilar, busca EXCLUSIVAMENTE no cache das vendas de HOJE
-        try {
-          // 1. Limpa registros residuais de dias anteriores para evitar puxar vendas de ontem na abertura da loja
-          db.prepare(`
-            DELETE FROM digifarma_vendas_hoje_cache
-            WHERE date(atualizado_em) < date('now', 'localtime')
-          `).run();
-
-          // 2. Só computa se houver vendas sincronizadas estritamente no dia de HOJE
-          const cacheRow = db.prepare(`
-            SELECT 
-              COUNT(*) as qtd,
-              COALESCE(SUM(valor_total), 0) as total
-            FROM digifarma_vendas_hoje_cache
-            WHERE cancelado <> 'S'
-              AND date(atualizado_em) = date('now', 'localtime')
-          `).get();
-          if (cacheRow && cacheRow.total > 0) {
-            totalSales = Math.round(cacheRow.total * 100) / 100;
-            qtdVendas = cacheRow.qtd || 0;
-          }
-        } catch (cErr) {
-          console.warn('[Finance] Erro ao ler cache de vendas do Digifarma:', cErr.message);
-        }
-      }
-
-      const fundoCaixa = digiFundoCaixa;
-
-      const payload = {
-        totalSales: Math.round(totalSales * 100) / 100,
-        dinheiro,
-        credit,
-        debit,
-        pix,
-        crediario,
-        crediarioList,
-        outros,
-        qtdVendas,
-        fundoCaixa,
-        digifarmaOffline: digiOffline,
-        isOffline: digiOffline,
-        belinhaSalesCount: 0
-      };
+      const payload = await getLiveClosingData({
+        db,
+        queryDigifarmaFn: queryDigifarma
+      });
 
       // Atualiza o cache e o timestamp do cache
       liveClosingCache = payload;
       liveClosingCacheTime = Date.now();
 
-      res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.json(payload);
     } catch (err) {
       console.error('[Finance] Erro fatal no live-closing:', err);

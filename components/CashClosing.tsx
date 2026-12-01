@@ -10,7 +10,15 @@ import {
 } from 'lucide-react';
 import { useToast } from './ToastContext';
 import { User, SafeEntry, CashClosingRecord, DailyRecordEntry, CardBrand, CardMachineGridState } from '../types';
-import { calculateGlobalClosing, round2 } from '../utils/closingCalculations';
+import {
+  calculateGlobalClosing,
+  round2,
+  resolveInitialCash,
+  filterActiveDailyRecordsForClosing,
+  mergeCashMovements,
+  mergeCrediarioReceipts,
+  suggestMachinePix
+} from '../utils/closingCalculations';
 
 interface CashClosingProps {
   user: User;
@@ -80,8 +88,16 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
   const [debit, setDebit] = useState(0);
   const [pix, setPix] = useState(0);
   const [erpPix, setErpPix] = useState(0);
+  const [erpOthers, setErpOthers] = useState(0);
   const [pixDirect, setPixDirect] = useState(0);
   const [others, setOthers] = useState(0);
+  const [crediarioReceiptsDigital, setCrediarioReceiptsDigital] = useState<{
+    debit: number;
+    credit: number;
+    pix: number;
+    others: number;
+  }>({ debit: 0, credit: 0, pix: 0, others: 0 });
+  const [hasLiveSync, setHasLiveSync] = useState(false);
 
   const [history, setHistory] = useState<CashClosingRecord[]>([]);
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth() + 1);
@@ -93,14 +109,29 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
   const [ifoodList, setIfoodList] = useState<Array<{ id: string, desc: string, val: number }>>([]);
   const [pixDiretoList, setPixDiretoList] = useState<Array<{ id: string, desc: string, val: number }>>([]);
   const [crediarioList, setCrediarioList] = useState<Array<{ id: string, client: string, val: number }>>([]);
-  const [creditReceiptsList, setCreditReceiptsList] = useState<Array<{ id: string, date: string, customer: string, val: number, description?: string }>>([]);
+  const [creditReceiptsList, setCreditReceiptsList] = useState<Array<{ id: string, date: string, customer: string, val: number, description?: string, paymentMethod?: string }>>([]);
+  const [digitalCreditReceiptsList, setDigitalCreditReceiptsList] = useState<Array<{ id: string, date: string, customer: string, val: number, description?: string, paymentMethod?: string }>>([]);
   const [sangriaList, setSangriaList] = useState<Array<{ id: string, desc: string, val: number }>>([]);
   const [suprimentoList, setSuprimentoList] = useState<Array<{ id: string, desc: string, val: number }>>([]);
 
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const pixDirectRef = useRef<number>(0);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const fetchLiveClosing = async (silent = false) => {
+  useEffect(() => {
+    pixDirectRef.current = pixDirect;
+  }, [pixDirect]);
+
+  const getLocalBusinessDateYmd = () => {
+    const d = new Date();
+    if (d.getHours() < 3) {
+      d.setDate(d.getDate() - 1);
+    }
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const fetchLiveClosing = async (silent = false, overridePixDirect?: number) => {
     if (!silent) setIsSyncing(true);
     try {
       const response = await fetch(`/api/finance-agent/live-closing?t=${Date.now()}&refresh=true`, {
@@ -108,40 +139,109 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
       });
       if (response.status === 503) {
         if (!silent) addToast('O Servidor do Digifarma está Offline.', 'error');
-        return;
+        return null;
       }
       if (!response.ok) throw new Error('Erro na API');
       const data = await response.json();
-      if (data && data.isOffline) {
+      const hasHybridData =
+        (data?.totalSales || 0) > 0 ||
+        (data?.qtdVendas || 0) > 0 ||
+        (data?.belinhaSalesCount || 0) > 0 ||
+        (data?.crediarioReceipts?.total || 0) > 0;
+
+      if (data && data.isOffline && !hasHybridData) {
         if (!silent) addToast('O Servidor do Digifarma está Offline.', 'error');
-        return;
+        return data;
       }
-      
+
+      setHasLiveSync(true);
       setTotalSales(data.totalSales || 0);
       setCashSales(data.dinheiro || 0);
       setCredit(data.credit || 0);
       setDebit(data.debit || 0);
       setErpPix(data.pix || 0);
+      setErpOthers(data.outros || 0);
 
-      // Pix da Maquininha: data.pix é o Pix TOTAL do Digifarma (inclui Maquininha + Pix Direto).
-      // Se houver Pix Direto vindo do banco/robô, sugere o valor da maquininha deduzindo o Pix direto:
-      const currentPixDireto = pixDiretoList.reduce((acc, curr) => acc + (curr.val || 0), 0) || pixDirect;
-      const suggestedMachinePix = Math.max(0, round2((data.pix || 0) - currentPixDireto));
+      const rec = data.crediarioReceipts || {
+        cash: 0,
+        debit: 0,
+        credit: 0,
+        pix: 0,
+        outros: 0,
+        total: 0,
+        items: []
+      };
+      const recDigital = {
+        debit: Number(rec.debit || 0),
+        credit: Number(rec.credit || 0),
+        pix: Number(rec.pix || 0),
+        others: Number(rec.outros || 0)
+      };
+      setCrediarioReceiptsDigital(recDigital);
+
+      const allRecItems = Array.isArray(rec.items) ? rec.items : [];
+      const cashRecItems = allRecItems.filter(
+        (it: any) => !it.paymentMethod || it.paymentMethod === 'cash' || String(it.paymentMethod).toUpperCase() === 'DINHEIRO'
+      );
+      const digitalRecItems = allRecItems.filter(
+        (it: any) => it.paymentMethod && it.paymentMethod !== 'cash' && String(it.paymentMethod).toUpperCase() !== 'DINHEIRO'
+      );
+      setCreditReceiptsList((prev) => {
+        const manualAndDailyOnly = prev.filter(
+          (it) => !String(it.id || '').startsWith('CARDPAY-') && !String(it.id || '').startsWith('CONTREC-')
+        );
+        return mergeCrediarioReceipts(manualAndDailyOnly, cashRecItems);
+      });
+      setDigitalCreditReceiptsList(digitalRecItems);
+
+      // Pix da Maquininha: deduz o Pix Direto atual (via ref ou override) do total de Pix esperado (Vendas + Rec. Crediário)
+      const effectivePixDirect = overridePixDirect !== undefined ? overridePixDirect : pixDirectRef.current;
+      const suggestedMachinePix = suggestMachinePix(data.pix || 0, recDigital.pix, effectivePixDirect);
       setPix(suggestedMachinePix);
 
-      // Preenche a lista de crediários do dia vindos do Digifarma (se houver)
+      // Mescla lista de crediários do dia sem apagar lançamentos manuais e sem duplicar por ID ou (cliente, valor)
+      const normalizeCredClient = (s: string) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toUpperCase()
+          .replace(/\s+/g, ' ');
+
       if (Array.isArray(data.crediarioList) && data.crediarioList.length > 0) {
-        setCrediarioList(data.crediarioList);
+        setCrediarioList((prev) => {
+          const existingIds = new Set(prev.map((item) => String(item.id)));
+          const existingKeyCounts = new Map<string, number>();
+          for (const item of prev) {
+            const k = `${normalizeCredClient(item.client)}|${round2(item.val || 0).toFixed(2)}`;
+            existingKeyCounts.set(k, (existingKeyCounts.get(k) || 0) + 1);
+          }
+          const newItems = data.crediarioList.filter((item: any) => {
+            const idStr = String(item.id);
+            if (existingIds.has(idStr)) return false;
+            const k = `${normalizeCredClient(item.client)}|${round2(item.val || 0).toFixed(2)}`;
+            const count = existingKeyCounts.get(k) || 0;
+            if (count > 0) {
+              existingKeyCounts.set(k, count - 1);
+              return false;
+            }
+            return true;
+          });
+          return newItems.length > 0 ? [...prev, ...newItems] : prev;
+        });
       }
 
-      // Preenche o fundo de caixa com o valor do Digifarma (se existir)
-      if (data.fundoCaixa !== undefined) {
-        setInitialCash(data.fundoCaixa);
+      if (!silent) {
+        if (data.digifarmaOffline) {
+          addToast('Digifarma offline — exibindo cache local e vendas Belinha PDV.', 'warning');
+        } else {
+          addToast('Valores sincronizados com o Digifarma!', 'success');
+        }
       }
-      
-      if (!silent) addToast('Valores sincronizados com o Digifarma!', 'success');
-    } catch(err) {
+      return data;
+    } catch (err) {
       if (!silent) addToast('Falha ao buscar do Digifarma.', 'error');
+      return null;
     } finally {
       if (!silent) setIsSyncing(false);
     }
@@ -161,150 +261,143 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
   };
 
   useEffect(() => {
-    const fetchHistoryAndInitial = async () => {
+    let cancelled = false;
+
+    const initializeClosing = async () => {
+      const savedFormStateRaw = localStorage.getItem('belinha_closing_form_state');
+      const savedNextInitialRaw = localStorage.getItem('belinha_next_initial_balance');
+
+      let parsedFormState: any = null;
+      let parsedNextInitial: any = null;
+      try {
+        if (savedFormStateRaw) parsedFormState = JSON.parse(savedFormStateRaw);
+      } catch (_) {}
+      try {
+        if (savedNextInitialRaw) parsedNextInitial = JSON.parse(savedNextInitialRaw);
+      } catch (_) {}
+
+      let historyData: CashClosingRecord[] = [];
       try {
         const response = await fetch('/api/cash-closings');
-        const data = await response.json();
-        setHistory(data);
-        
-        // Se for um fechamento totalmente novo (sem estado de formulário nem troco no localStorage),
-        // inicializa o saldo inicial a partir do fechamento de caixa mais recente no banco
-        const savedFormState = localStorage.getItem('belinha_closing_form_state');
-        const savedNextInitial = localStorage.getItem('belinha_next_initial_balance');
-        if (!savedFormState && !savedNextInitial) {
-          if (data && data.length > 0) {
-            const lastClosing = data[0];
-            const calculatedInitial = (lastClosing.totalInDrawer || 0) - (lastClosing.safeDeposit || 0);
-            setInitialCash(Number(calculatedInitial.toFixed(2)));
-          }
+        if (response.ok) {
+          const data = await response.json();
+          if (Array.isArray(data)) historyData = data;
         }
       } catch (error) {
         console.error('Failed to fetch cash closing history:', error);
       }
-    };
 
-    fetchHistoryAndInitial();
+      if (cancelled) return;
+      setHistory(historyData);
 
-    const savedNextInitial = localStorage.getItem('belinha_next_initial_balance');
-    if (savedNextInitial) {
-      setInitialCash(JSON.parse(savedNextInitial));
-    }
+      // Filtra registros diários pendentes (!r.lancado) na janela do dia comercial (hoje, ou ontem se < 06:00 sem fechamento)
+      const todaysRecordEntries = filterActiveDailyRecordsForClosing(dailyRecords, historyData);
 
-    // Carregar registros diários (sangrias, despesas, etc.) que ainda não foram processados.
-    // REMOVIDO: Filtro por 'hoje' (todayStr) para evitar problemas em fechamentos após a meia-noite.
-    const todaysRecordEntries = dailyRecords.filter(r => !r.lancado);
+      let combinedExpenses: Array<{ id: string, desc: string, val: number }> = [];
+      let combinedNonRegistered: Array<{ id: string, desc: string, val: number }> = [];
+      let combinedIfood: Array<{ id: string, desc: string, val: number }> = [];
+      let combinedPixDireto: Array<{ id: string, desc: string, val: number }> = [];
+      let combinedCrediario: Array<{ id: string, client: string, val: number }> = [];
+      let combinedCreditReceipts: Array<{ id: string, date: string, customer: string, val: number, description?: string }> = [];
+      let combinedSangria: Array<{ id: string, desc: string, val: number }> = [];
 
-    let combinedExpenses: Array<{ id: string, desc: string, val: number }> = [];
-    let combinedNonRegistered: Array<{ id: string, desc: string, val: number }> = [];
-    let combinedIfood: Array<{ id: string, desc: string, val: number }> = []; // Added declaration
-    let combinedPixDireto: Array<{ id: string, desc: string, val: number }> = [];
-    let combinedCrediario: Array<{ id: string, client: string, val: number }> = [];
-    let combinedCreditReceipts: Array<{ id: string, date: string, customer: string, val: number, description?: string }> = [];
-    let combinedSangria: Array<{ id: string, desc: string, val: number }> = [];
+      todaysRecordEntries.forEach((entry) => {
+        combinedExpenses = combinedExpenses.concat(entry.expenses || []);
 
-    todaysRecordEntries.forEach(entry => {
-      combinedExpenses = combinedExpenses.concat(entry.expenses);
-      
-      // Separate iFood items from Non-Registered to Expenses
-      // Because iFood sales are included in Gross Sales but the money is not in the drawer.
-      const normalNonRegistered: Array<{ id: string, desc: string, val: number }> = [];
-      const ifoodItems: Array<{ id: string, desc: string, val: number }> = [];
+        const normalNonRegistered: Array<{ id: string, desc: string, val: number }> = [];
+        const ifoodItems: Array<{ id: string, desc: string, val: number }> = [];
 
-      entry.nonRegistered.forEach(item => {
-        if (item.desc.toLowerCase().startsWith('ifood')) {
-           ifoodItems.push(item);
-        } else {
-           normalNonRegistered.push(item);
-        }
+        (entry.nonRegistered || []).forEach((item) => {
+          if (item.desc.toLowerCase().startsWith('ifood')) {
+            ifoodItems.push(item);
+          } else {
+            normalNonRegistered.push(item);
+          }
+        });
+
+        combinedNonRegistered = combinedNonRegistered.concat(normalNonRegistered);
+        combinedIfood = combinedIfood.concat(ifoodItems);
+
+        combinedPixDireto = combinedPixDireto.concat(entry.pixDiretoList || []);
+        combinedCrediario = combinedCrediario.concat(entry.crediarioList || []);
+        combinedCreditReceipts = combinedCreditReceipts.concat(entry.creditReceipts || []);
+        combinedSangria = combinedSangria.concat(entry.sangrias || []);
       });
 
-      combinedNonRegistered = combinedNonRegistered.concat(normalNonRegistered);
-      // combinedExpenses = combinedExpenses.concat(ifoodItems); // Removed: we will track them separately
-      combinedIfood = combinedIfood.concat(ifoodItems);
+      setExpensesList(combinedExpenses);
+      setNonRegisteredList(combinedNonRegistered);
+      setIfoodList(combinedIfood);
+      setPixDiretoList(combinedPixDireto);
+      setCrediarioList(combinedCrediario);
+      setCreditReceiptsList(combinedCreditReceipts);
 
-      combinedPixDireto = combinedPixDireto.concat(entry.pixDiretoList || []);
-      combinedCrediario = combinedCrediario.concat(entry.crediarioList || []);
-      combinedCreditReceipts = combinedCreditReceipts.concat(entry.creditReceipts || []);
-      combinedSangria = combinedSangria.concat(entry.sangrias || []);
-    });
+      // Resolve Saldo Inicial (sem sobrescrever por Digifarma e sem remover belinha_next_initial_balance antes de salvar)
+      const resolvedInitial = resolveInitialCash({
+        savedFormState: parsedFormState,
+        savedNextInitial: parsedNextInitial,
+        history: historyData,
+      });
+      setInitialCash(resolvedInitial);
 
-    setExpensesList(combinedExpenses);
-    setNonRegisteredList(combinedNonRegistered);
-    setIfoodList(combinedIfood);
-    setPixDiretoList(combinedPixDireto);
-    setCrediarioList(combinedCrediario);
-    setCreditReceiptsList(combinedCreditReceipts);
-    setSangriaList(combinedSangria);
+      // Resolve pixDirect inicial antes do fetchLiveClosing para evitar closure obsoleta
+      const initialPixDirect =
+        combinedPixDireto.length > 0
+          ? combinedPixDireto.reduce((acc, curr) => acc + (curr.val || 0), 0)
+          : Number(parsedFormState?.pixDirect || 0);
+      pixDirectRef.current = initialPixDirect;
+      setPixDirect(initialPixDirect);
 
-    // Busca Suprimentos (Reforço de Caixa) registrados hoje pelo PDV [F4] para somar no saldo esperado da gaveta
-    // e impedir que o reforço de troco apareça como "sobra de caixa" no fechamento.
-    const fetchSuprimentosDoDia = async () => {
-      try {
-        const res = await fetch('/api/erp/pos/cash-movements');
-        if (!res.ok) return;
-        const data = await res.json();
-        const rows = Array.isArray(data?.movements) ? data.movements : [];
-        const hojeYmd = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
-        const sups = rows
-          .filter((m: any) =>
-            String(m.movement_type || '').toUpperCase() === 'SUPRIMENTO' &&
-            String(m.created_at || '').slice(0, 10) === hojeYmd
-          )
-          .map((m: any) => ({
-            id: String(m.id),
-            desc: String(m.reason || 'Suprimento / Reforço de Caixa'),
-            val: Number(m.amount || 0)
-          }))
-          .filter((m: any) => m.val > 0);
-        setSuprimentoList(sups);
-      } catch (_) {}
-    };
-    fetchSuprimentosDoDia();
-    
-    // Sum up pixDireto for display
-    if (combinedPixDireto.length > 0) {
-      const totalPix = combinedPixDireto.reduce((acc: number, curr: { val: number }) => acc + curr.val, 0);
-      setPixDirect(totalPix);
-    }
-
-
-    // Load saved form state
-    const savedFormState = localStorage.getItem('belinha_closing_form_state');
-    if (savedFormState) {
-      const state = JSON.parse(savedFormState);
-      // Restaura apenas campos que NÃO são digitais (esses serão sobrescritos pelo Digifarma)
-      setReceivedExtra(state.receivedExtra || 0);
-      if (!savedNextInitial) { // Only use saved initial cash if there's no "next day" value
-        setInitialCash(state.initialCash || 0);
-      }
-      setCurrencyCount(state.currencyCount || denominations.reduce((acc, d) => ({ ...acc, [d.key]: 0 }), {}));
-      if (state.cardGrid) {
-        setCardGrid(state.cardGrid);
-      }
-      setCreditInstallments(state.creditInstallments || 0);
-      // Only set pixDirect from saved state if it wasn't populated from daily records
-      if (combinedPixDireto.length === 0) { // If no current pix direto entries from daily records, use saved state
-        setPixDirect(state.pixDirect || 0);
-      }
-      setOthers(state.others || 0);
-      setSafeDepositValue(state.safeDepositValue || 0);
-      setCurrentStep(state.currentStep || 'sales');
-      // Set activeTab to 'closing' if a state was loaded
-      setActiveTab('closing');
-    } else {
-      // If no form state, but there are daily records, start a new closing
-      if (todaysRecordEntries.length > 0) {
+      if (parsedFormState) {
+        setReceivedExtra(parsedFormState.receivedExtra || 0);
+        setCurrencyCount(
+          parsedFormState.currencyCount ||
+            denominations.reduce((acc, d) => ({ ...acc, [d.key]: 0 }), {})
+        );
+        if (parsedFormState.cardGrid) {
+          setCardGrid(parsedFormState.cardGrid);
+        }
+        setCreditInstallments(parsedFormState.creditInstallments || 0);
+        setOthers(parsedFormState.others || 0);
+        setSafeDepositValue(parsedFormState.safeDepositValue || 0);
+        setCurrentStep(parsedFormState.currentStep || 'sales');
+        setActiveTab('closing');
+      } else if (todaysRecordEntries.length > 0) {
         setActiveTab('closing');
       }
-    }
 
-    // Sempre buscar dados ao vivo do Digifarma (vendas, crédito, débito, pix) ao montar o componente
-    fetchLiveClosing(true);
+      // Busca ao vivo do Digifarma/Belinha e movimentações [F4] da data comercial
+      const liveData = await fetchLiveClosing(true, initialPixDirect);
+      if (cancelled) return;
 
-    if (savedNextInitial) {
-      localStorage.removeItem('belinha_next_initial_balance');
-      localStorage.removeItem('belafarma_next_initial_balance');
-    }
+      const businessDateYmd = liveData?.businessDateYmd || getLocalBusinessDateYmd();
+      try {
+        const resMov = await fetch(`/api/erp/pos/cash-movements?date=${encodeURIComponent(businessDateYmd)}`);
+        if (resMov.ok && !cancelled) {
+          const movData = await resMov.json();
+          const rows = Array.isArray(movData?.data?.movements)
+            ? movData.data.movements
+            : Array.isArray(movData?.movements)
+              ? movData.movements
+              : [];
+          const { sangrias: mergedSangrias, suprimentos: pdvSuprimentos } = mergeCashMovements(
+            combinedSangria,
+            rows
+          );
+          setSangriaList(mergedSangrias);
+          setSuprimentoList(pdvSuprimentos);
+        } else {
+          setSangriaList(mergeCashMovements(combinedSangria, []).sangrias);
+        }
+      } catch (_) {
+        setSangriaList(mergeCashMovements(combinedSangria, []).sangrias);
+      }
+    };
+
+    initializeClosing();
+
+    return () => {
+      cancelled = true;
+    };
   }, [dailyRecords]);
 
   // Foco automático ao mudar de passo
@@ -359,11 +452,13 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
   }, [cardGrid]);
 
   useEffect(() => {
-    // Save form state to localStorage
+    if (activeTab !== 'closing') return;
+    // Save form state to localStorage apenas durante um fechamento ativo
     const formState = {
       totalSales,
       cashSales,
       erpPix,
+      erpOthers,
       receivedExtra,
       initialCash,
       currencyCount,
@@ -378,7 +473,7 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
       currentStep,
     };
     localStorage.setItem('belinha_closing_form_state', JSON.stringify(formState));
-  }, [totalSales, cashSales, erpPix, receivedExtra, initialCash, currencyCount, cardGrid, gridTotals, pix, pixDirect, others, safeDepositValue, currentStep]);
+  }, [activeTab, totalSales, cashSales, erpPix, erpOthers, receivedExtra, initialCash, currencyCount, cardGrid, gridTotals, pix, pixDirect, others, safeDepositValue, currentStep]);
 
   const totalExpenses = useMemo(() => expensesList.reduce((acc, curr) => acc + curr.val, 0), [expensesList]);
   const totalIfood = useMemo(() => ifoodList.reduce((acc, curr) => acc + curr.val, 0), [ifoodList]);
@@ -401,11 +496,11 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
 
   // Vendas em dinheiro do Digifarma (calculadas ou vindas do live closing)
   const cashSalesCalculated = useMemo(() => {
-    if (cashSales > 0) return cashSales;
-    // Fallback caso ainda não tenha sincronizado com o Digifarma: totalSales - (cartões + pix + crediário)
-    const digitalAndCred = gridTotals.totalCards + pix + totalCrediario;
+    if (hasLiveSync || cashSales > 0) return cashSales;
+    // Fallback caso ainda não tenha sincronizado com o Digifarma: totalSales - (cartões + pix + pixDirect + outros + crediário)
+    const digitalAndCred = gridTotals.totalCards + pix + pixDirect + others + totalCrediario;
     return Math.max(0, round2(totalSales - digitalAndCred));
-  }, [cashSales, totalSales, gridTotals.totalCards, pix, totalCrediario]);
+  }, [hasLiveSync, cashSales, totalSales, gridTotals.totalCards, pix, pixDirect, others, totalCrediario]);
 
   // Reconciliação completa com segregação de Gaveta (Dinheiro) e Digital (Cartões & Pix)
   const closingCalcs = useMemo(() => {
@@ -436,8 +531,12 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
         erpDebit: debit,
         erpCredit: credit,
         erpInstallments: creditInstallments,
-        erpPix: erpPix || (pix + pixDirect),
-        erpOthers: others
+        erpPix: hasLiveSync ? erpPix : (erpPix || Math.max(0, round2((pix + pixDirect) - crediarioReceiptsDigital.pix))),
+        erpOthers,
+        creditReceiptsDebit: crediarioReceiptsDigital.debit,
+        creditReceiptsCredit: crediarioReceiptsDigital.credit,
+        creditReceiptsPix: crediarioReceiptsDigital.pix,
+        creditReceiptsOthers: crediarioReceiptsDigital.others,
       },
       totalSales,
       totalCrediario
@@ -460,6 +559,9 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
     credit,
     creditInstallments,
     erpPix,
+    erpOthers,
+    crediarioReceiptsDigital,
+    hasLiveSync,
     totalSales,
     totalCrediario
   ]);
@@ -499,11 +601,12 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
     // Opções de datas para venda retroativa (organizadas da mais recente para a mais antiga)
     const availablePrevDates = useMemo(() => {
       const options = [];
+      const pad = (n: number) => String(n).padStart(2, '0');
       // Verificar últimos 60 dias
       for (let i = 1; i <= 60; i++) {
         const d = new Date();
         d.setDate(d.getDate() - i);
-        const dateStr = d.toISOString().split('T')[0];
+        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         
         // Pular Domingos (0)
         if (d.getDay() === 0) continue;
@@ -631,29 +734,10 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
             return;
           }
 
-          // Filter daily records: only get today's records that haven't been processed yet (lancado = false)
-          const dailyRecordIdsToProcess = dailyRecords.filter(
-
-  
-
-            dr => {
-              // Pegar todos os registros pendentes (sem filtro de data para não quebrar após a meia-noite)
-              const isPending = !dr.lancado;
-              
-              console.log('CashClosing - checking record:', {
-                id: dr.id,
-                date: dr.date,
-                lancado: dr.lancado,
-                isPending,
-                willProcess: isPending
-              });
-              
-              return isPending;
-            }
-
-  
-
-          ).map(dr => dr.id);
+          // Filter daily records: apenas registros pendentes na janela do dia comercial
+          const dailyRecordIdsToProcess = filterActiveDailyRecordsForClosing(dailyRecords, history).map(
+            (dr) => dr.id
+          );
 
   
 
@@ -713,9 +797,10 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
 
   
 
-            const nextInitialBalance = totalInDrawer - safeDepositValue;
+            localStorage.removeItem('belinha_next_initial_balance');
+            localStorage.removeItem('belafarma_next_initial_balance');
 
-  
+            const nextInitialBalance = round2(totalInDrawer - safeDepositValue);
 
             localStorage.setItem('belinha_next_initial_balance', JSON.stringify(nextInitialBalance));
 
@@ -873,47 +958,45 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
               <button onClick={() => setActiveTab('history')} className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === 'history' ? 'bg-red-600 text-white shadow-lg' : 'text-slate-400 dark:text-slate-500'}`}>Histórico</button>
 
             <button onClick={() => {
-
               // Reset all fields to start a fresh closing
-
               localStorage.removeItem('belinha_closing_form_state');
 
               setTotalSales(0);
-
+              setCashSales(0);
               setReceivedExtra(0);
+              setHasLiveSync(false);
 
-              // Check for a carried-over initial balance
+              let parsedNextInitial: any = null;
+              try {
+                const rawNext = localStorage.getItem('belinha_next_initial_balance');
+                if (rawNext) parsedNextInitial = JSON.parse(rawNext);
+              } catch (_) {}
 
-              const savedNextInitial = localStorage.getItem('belinha_next_initial_balance');
-
-              if (savedNextInitial) {
-
-                setInitialCash(JSON.parse(savedNextInitial));
-
-                localStorage.removeItem('belinha_next_initial_balance');
-
-              } else {
-
-                setInitialCash(0);
-
-              }
+              setInitialCash(
+                resolveInitialCash({
+                  savedFormState: null,
+                  savedNextInitial: parsedNextInitial,
+                  history,
+                })
+              );
 
               setCurrencyCount(denominations.reduce((acc, d) => ({ ...acc, [d.key]: 0 }), {}));
               setCardGrid(initialCardGrid);
               setCredit(0);
-
               setCreditInstallments(0);
-
               setDebit(0);
-
               setPix(0);
-
+              setErpPix(0);
+              setErpOthers(0);
+              setCrediarioReceiptsDigital({ debit: 0, credit: 0, pix: 0, others: 0 });
+              setDigitalCreditReceiptsList([]);
               setPixDirect(0);
-
+              pixDirectRef.current = 0;
               setOthers(0);
               setSafeDepositValue(0);
               setCurrentStep('sales');
-                setActiveTab('closing');
+              setActiveTab('closing');
+              fetchLiveClosing(true, 0);
             }} className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === 'closing' ? 'bg-red-600 text-white shadow-lg' : 'text-slate-400 dark:text-slate-500'}`}>Novo</button>
           </div>
         </div>
@@ -959,7 +1042,7 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                         <div className="flex items-center justify-between">
                           <label className="text-[10px] font-black text-slate-400 uppercase ml-2">Venda Bruta do Dia*</label>
                           <button 
-                            onClick={fetchLiveClosing}
+                            onClick={() => fetchLiveClosing(false)}
                             disabled={isSyncing}
                             className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:underline"
                           >
@@ -970,7 +1053,11 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                         <input 
                           type="text" step="0.01" 
                           value={formatCurrency(totalSales)} 
-                          onChange={(e) => setTotalSales(parseCurrency(e.target.value))} 
+                          onChange={(e) => {
+                            setTotalSales(parseCurrency(e.target.value));
+                            setHasLiveSync(false);
+                            setCashSales(0);
+                          }} 
                           className="w-full px-8 py-8 bg-slate-50 dark:bg-slate-800/50 rounded-[2.5rem] font-black text-4xl text-slate-900 dark:text-slate-100 border-2 border-transparent focus:border-slate-200 dark:focus:border-slate-700 outline-none" 
                         />
 
@@ -1300,7 +1387,11 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                             type="text" 
                             className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-2xl font-black text-lg text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500 transition-all"
                             value={formatCurrency(pixDirect)}
-                            onChange={(e) => setPixDirect(parseCurrency(e.target.value))}
+                            onChange={(e) => {
+                              const v = parseCurrency(e.target.value);
+                              pixDirectRef.current = v;
+                              setPixDirect(v);
+                            }}
                           />
                         </div>
                       </div>
@@ -1454,14 +1545,22 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                               <span>Cartões Débito (M1+M2):</span>
                               <div className="text-right">
                                 <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(closingCalcs.digital.totalDebitCounted)}</span>
-                                {debit > 0 && <span className="text-[10px] opacity-70 ml-1.5">(ERP: {formatCurrency(debit)})</span>}
+                                {(debit + crediarioReceiptsDigital.debit) > 0 && (
+                                  <span className="text-[10px] opacity-70 ml-1.5">
+                                    (ERP: {formatCurrency(debit + crediarioReceiptsDigital.debit)})
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <div className="flex justify-between items-center">
                               <span>Cartões Crédito (M1+M2):</span>
                               <div className="text-right">
                                 <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(closingCalcs.digital.totalCreditCounted + closingCalcs.digital.totalInstallmentsCounted)}</span>
-                                {credit > 0 && <span className="text-[10px] opacity-70 ml-1.5">(ERP: {formatCurrency(credit + creditInstallments)})</span>}
+                                {(credit + creditInstallments + crediarioReceiptsDigital.credit) > 0 && (
+                                  <span className="text-[10px] opacity-70 ml-1.5">
+                                    (ERP: {formatCurrency(credit + creditInstallments + crediarioReceiptsDigital.credit)})
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <div className="flex justify-between items-center">
@@ -1476,9 +1575,32 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                               <span>= Total Pix (Máq + Conta):</span>
                               <div className="text-right">
                                 <span>{formatCurrency(closingCalcs.digital.totalPixCounted)}</span>
-                                {erpPix > 0 && <span className="text-[10px] font-normal opacity-70 ml-1.5">(ERP: {formatCurrency(erpPix)})</span>}
+                                {(erpPix + crediarioReceiptsDigital.pix) > 0 && (
+                                  <span className="text-[10px] font-normal opacity-70 ml-1.5">
+                                    (ERP: {formatCurrency(erpPix + crediarioReceiptsDigital.pix)})
+                                  </span>
+                                )}
                               </div>
                             </div>
+                            {(others > 0 || erpOthers > 0 || crediarioReceiptsDigital.others > 0) && (
+                              <div className="flex justify-between items-center">
+                                <span>Outros Digitais:</span>
+                                <div className="text-right">
+                                  <span className="font-bold text-slate-800 dark:text-slate-200">{formatCurrency(others)}</span>
+                                  {(erpOthers + crediarioReceiptsDigital.others) > 0 && (
+                                    <span className="text-[10px] opacity-70 ml-1.5">
+                                      (ERP: {formatCurrency(erpOthers + crediarioReceiptsDigital.others)})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                            {closingCalcs.digital.totalDigitalCrediarioReceipts > 0 && (
+                              <div className="flex justify-between items-center text-emerald-700 dark:text-emerald-400 font-bold pt-1">
+                                <span>+ Receb. Crediário Digital (Cartão/Pix):</span>
+                                <span>{formatCurrency(closingCalcs.digital.totalDigitalCrediarioReceipts)}</span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="border-t border-slate-200 dark:border-slate-700 pt-2.5 flex justify-between items-center">
@@ -1543,7 +1665,7 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                       </button>
                     </div>
 
-                    {(totalExpenses > 0 || totalNonRegistered > 0 || totalCrediario > 0 || creditReceiptsList.length > 0 || sangriaList.length > 0) && (
+                    {(totalExpenses > 0 || totalNonRegistered > 0 || totalCrediario > 0 || creditReceiptsList.length > 0 || digitalCreditReceiptsList.length > 0 || sangriaList.length > 0 || suprimentoList.length > 0 || ifoodList.length > 0) && (
                       <div className="mt-8 p-6 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800 text-left space-y-4">
                         <h4 className="text-[10px] font-black uppercase text-slate-400 flex items-center gap-2">
                           <ShoppingBag className="w-3.5 h-3.5" /> Lançamentos Registrados do Dia
@@ -1579,6 +1701,17 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                             ))}
                           </ul>
                         )}
+                        {suprimentoList.length > 0 && (
+                          <ul className="space-y-1 mt-2">
+                            <h5 className="text-[10px] font-black uppercase text-emerald-600">Suprimentos / Reforço de Caixa (PDV)</h5>
+                            {suprimentoList.map((item, idx) => (
+                              <li key={item.id || idx} className="flex justify-between text-sm font-bold text-slate-700 dark:text-slate-300">
+                                <span>{item.desc}</span>
+                                <span className="text-emerald-600">+ {formatCurrency(item.val)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         {creditReceiptsList.length > 0 && (
                           <ul className="space-y-1 mt-2">
                             <h5 className="text-[10px] font-black uppercase text-emerald-500">Recebimento Crediário (Entrou na Gaveta)</h5>
@@ -1586,6 +1719,17 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
                               <li key={item.id || idx} className="flex justify-between text-sm font-bold text-slate-700 dark:text-slate-300">
                                 <span>{item.customer}</span>
                                 <span className="text-emerald-600">+ {formatCurrency(item.val)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {digitalCreditReceiptsList.length > 0 && (
+                          <ul className="space-y-1 mt-2">
+                            <h5 className="text-[10px] font-black uppercase text-indigo-500">Recebimento Crediário Digital (Cartão/Pix)</h5>
+                            {digitalCreditReceiptsList.map((item, idx) => (
+                              <li key={item.id || idx} className="flex justify-between text-sm font-bold text-slate-700 dark:text-slate-300">
+                                <span>{item.customer} ({String(item.paymentMethod || 'digital').toUpperCase()})</span>
+                                <span className="text-indigo-600">+ {formatCurrency(item.val)}</span>
                               </li>
                             ))}
                           </ul>

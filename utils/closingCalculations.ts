@@ -66,6 +66,10 @@ export interface DigitalReconciliationInput {
   erpInstallments?: number;  // Vendas Crédito Parcelado no Digifarma
   erpPix: number;            // Total Pix registrado no Digifarma
   erpOthers?: number;        // Outras modalidades digitais no Digifarma
+  creditReceiptsDebit?: number;   // Recebimentos de crediário no Débito
+  creditReceiptsCredit?: number;  // Recebimentos de crediário no Crédito
+  creditReceiptsPix?: number;     // Recebimentos de crediário no Pix
+  creditReceiptsOthers?: number;  // Recebimentos de crediário em Outras formas digitais
 }
 
 export interface DigitalReconciliationResult {
@@ -75,6 +79,7 @@ export interface DigitalReconciliationResult {
   totalCardsCounted: number;
   totalPixCounted: number;
   totalDigitalCounted: number;
+  totalDigitalCrediarioReceipts: number;
   erpDigitalExpected: number;
   digitalDifference: number; // totalDigitalCounted - erpDigitalExpected
   debitDifference: number;
@@ -160,12 +165,26 @@ export function calculateDigitalReconciliation(input: DigitalReconciliationInput
   const erpPix = round2(input.erpPix || 0);
   const erpOthers = round2(input.erpOthers || 0);
 
-  const erpDigitalExpected = round2(erpDebit + erpCredit + erpInstallments + erpPix + erpOthers);
+  const creditReceiptsDebit = round2(input.creditReceiptsDebit || 0);
+  const creditReceiptsCredit = round2(input.creditReceiptsCredit || 0);
+  const creditReceiptsPix = round2(input.creditReceiptsPix || 0);
+  const creditReceiptsOthers = round2(input.creditReceiptsOthers || 0);
+
+  const totalDigitalCrediarioReceipts = round2(
+    creditReceiptsDebit + creditReceiptsCredit + creditReceiptsPix + creditReceiptsOthers
+  );
+
+  const expectedDebit = round2(erpDebit + creditReceiptsDebit);
+  const expectedCredit = round2(erpCredit + erpInstallments + creditReceiptsCredit);
+  const expectedPix = round2(erpPix + creditReceiptsPix);
+  const expectedOthers = round2(erpOthers + creditReceiptsOthers);
+
+  const erpDigitalExpected = round2(expectedDebit + expectedCredit + expectedPix + expectedOthers);
   const digitalDifference = round2(totalDigitalCounted - erpDigitalExpected);
 
-  const debitDifference = round2(totalDebitCounted - erpDebit);
-  const creditDifference = round2((totalCreditCounted + totalInstallmentsCounted) - (erpCredit + erpInstallments));
-  const pixDifference = round2(totalPixCounted - erpPix);
+  const debitDifference = round2(totalDebitCounted - expectedDebit);
+  const creditDifference = round2((totalCreditCounted + totalInstallmentsCounted) - expectedCredit);
+  const pixDifference = round2(totalPixCounted - expectedPix);
 
   return {
     totalDebitCounted,
@@ -174,6 +193,7 @@ export function calculateDigitalReconciliation(input: DigitalReconciliationInput
     totalCardsCounted,
     totalPixCounted,
     totalDigitalCounted,
+    totalDigitalCrediarioReceipts,
     erpDigitalExpected,
     digitalDifference,
     debitDifference,
@@ -196,17 +216,26 @@ export function calculateGlobalClosing(input: GlobalClosingInput): GlobalClosing
   const totalConferido = round2(cashRes.totalCashHandled + digitalRes.totalDigitalCounted);
 
   // Saldo esperado global:
-  // Vendas totais do Digifarma líquidas de fiado novo + Saldo Inicial + Recebimentos de Fiado + Extras + Não cadastrados - Despesas
+  // Vendas totais líquidas de fiado novo + Saldo Inicial + Recebimentos de Fiado (dinheiro + digitais) + Extras + Suprimentos + Não cadastrados - Despesas
   const totalSales = round2(input.totalSales || 0);
   const totalCrediario = round2(input.totalCrediario || 0);
   const initialCash = round2(input.cash.initialCash || 0);
-  const creditReceipts = round2(input.cash.creditReceipts || 0);
+  const creditReceiptsCash = round2(input.cash.creditReceipts || 0);
+  const totalDigitalCrediarioReceipts = round2(digitalRes.totalDigitalCrediarioReceipts || 0);
   const receivedExtra = round2(input.cash.receivedExtra || 0);
+  const suprimentos = round2(input.cash.suprimentos || 0);
   const nonRegistered = round2(input.cash.nonRegistered || 0);
   const expenses = round2(input.cash.expenses || 0);
 
   const subtotalSoma = round2(
-    (totalSales - totalCrediario) + initialCash + creditReceipts + receivedExtra + nonRegistered - expenses
+    (totalSales - totalCrediario) +
+      initialCash +
+      creditReceiptsCash +
+      totalDigitalCrediarioReceipts +
+      receivedExtra +
+      suprimentos +
+      nonRegistered -
+      expenses
   );
 
   return {
@@ -217,4 +246,280 @@ export function calculateGlobalClosing(input: GlobalClosingInput): GlobalClosing
     subtotalSoma,
     isBalanced: Math.abs(globalDifference) < 0.05,
   };
+}
+
+export interface ResolveInitialCashInput {
+  savedFormState?: { initialCash?: number | string | null } | null;
+  savedNextInitial?: number | string | null;
+  history?: Array<{
+    id?: string;
+    date?: string;
+    totalInDrawer?: number;
+    safeDeposit?: number;
+  }> | null;
+}
+
+/**
+ * Resolve o Saldo Inicial (Troco) priorizando estado salvo válido > troco salvo do último fechamento > último fechamento físico (ignorando PREV*).
+ */
+export function resolveInitialCash({
+  savedFormState,
+  savedNextInitial,
+  history,
+}: ResolveInitialCashInput): number {
+  if (savedFormState && savedFormState.initialCash !== undefined && savedFormState.initialCash !== null) {
+    const formVal = Number(savedFormState.initialCash);
+    if (Number.isFinite(formVal) && formVal > 0) {
+      return round2(formVal);
+    }
+  }
+
+  if (savedNextInitial !== undefined && savedNextInitial !== null && savedNextInitial !== '') {
+    const nextVal = Number(savedNextInitial);
+    if (Number.isFinite(nextVal) && nextVal >= 0) {
+      return round2(nextVal);
+    }
+  }
+
+  const physicalClosings = (history || []).filter(
+    (h) => h && !String(h.id || '').toUpperCase().startsWith('PREV')
+  );
+  if (physicalClosings.length > 0) {
+    const sorted = [...physicalClosings].sort((a, b) => {
+      const ta = a.date ? new Date(a.date).getTime() : 0;
+      const tb = b.date ? new Date(b.date).getTime() : 0;
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+    const last = sorted[0];
+    const diff = round2((Number(last.totalInDrawer) || 0) - (Number(last.safeDeposit) || 0));
+    return diff >= 0 ? diff : 0;
+  }
+
+  return 0;
+}
+
+function toLocalYmdHelper(dateInput: string | Date): string {
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    return dateInput.trim();
+  }
+  const d = dateInput instanceof Date ? new Date(dateInput.getTime()) : new Date(dateInput);
+  if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export interface DailyRecordLike {
+  id: string;
+  date: string;
+  lancado?: boolean;
+  [key: string]: any;
+}
+
+export interface ClosingHistoryLike {
+  id?: string;
+  date?: string;
+  [key: string]: any;
+}
+
+/**
+ * Filtra os registros diários pendentes (!r.lancado) dentro da janela do dia comercial:
+ * hoje, ou ontem também se agora < 06:00 e ontem ainda não possuir fechamento no histórico.
+ */
+export function filterActiveDailyRecordsForClosing<T extends DailyRecordLike>(
+  dailyRecords: T[],
+  history: ClosingHistoryLike[],
+  now: Date = new Date()
+): T[] {
+  const refNow = new Date(now.getTime());
+  const todayYmd = toLocalYmdHelper(refNow);
+  const yesterdayDate = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - 1);
+  const yesterdayYmd = toLocalYmdHelper(yesterdayDate);
+
+  const yesterdayClosed = (history || []).some(
+    (h) => h && !String(h.id || '').toUpperCase().startsWith('PREV') && h.date && toLocalYmdHelper(h.date) === yesterdayYmd
+  );
+
+  const allowedDates = new Set<string>([todayYmd]);
+  if (refNow.getHours() < 6 && !yesterdayClosed) {
+    allowedDates.add(yesterdayYmd);
+  }
+
+  return (dailyRecords || []).filter((r) => {
+    if (!r || r.lancado) return false;
+    if (!r.date) return false;
+    const recYmd = toLocalYmdHelper(r.date);
+    return allowedDates.has(recYmd);
+  });
+}
+
+export interface CashMovementItem {
+  id: string;
+  desc: string;
+  val: number;
+}
+
+export interface PdvCashMovementInput {
+  id?: string;
+  movement_type?: string;
+  amount?: number;
+  val?: number;
+  reason?: string;
+  desc?: string;
+}
+
+function normalizeMovementDesc(text: string): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Mescla SANGRIA do DailyRecords com movimentações [F4] (deduplicando entradas idênticas)
+ * e separa SUPRIMENTO do [F4].
+ */
+export function mergeCashMovements(
+  dailySangrias: Array<{ id?: string; desc?: string; val?: number }> = [],
+  pdvMovements: PdvCashMovementInput[] = []
+): { sangrias: CashMovementItem[]; suprimentos: CashMovementItem[] } {
+  const sangrias: CashMovementItem[] = [];
+  const suprimentos: CashMovementItem[] = [];
+  const seenSangriaIds = new Set<string>();
+  const seenSuprimentoIds = new Set<string>();
+  const dailyKeyCounts = new Map<string, number>();
+
+  for (const s of dailySangrias || []) {
+    if (!s) continue;
+    const val = round2(Number(s.val) || 0);
+    if (val <= 0) continue;
+    const id = String(s.id || `daily-sangria-${sangrias.length + 1}`);
+    if (seenSangriaIds.has(id)) continue;
+    const desc = String(s.desc || 'Sangria de Caixa').trim();
+    seenSangriaIds.add(id);
+    sangrias.push({ id, desc, val });
+
+    const key = `${normalizeMovementDesc(desc)}|${val.toFixed(2)}`;
+    dailyKeyCounts.set(key, (dailyKeyCounts.get(key) || 0) + 1);
+  }
+
+  for (const m of pdvMovements || []) {
+    if (!m) continue;
+    const tipo = String(m.movement_type || '').toUpperCase().trim();
+    const val = round2(Number(m.amount ?? m.val) || 0);
+    if (val <= 0) continue;
+
+    if (tipo === 'SANGRIA') {
+      const id = String(m.id || `pdv-sangria-${sangrias.length + 1}`);
+      if (seenSangriaIds.has(id)) continue;
+      const desc = String(m.reason || m.desc || 'Sangria de Caixa').trim();
+      const key = `${normalizeMovementDesc(desc)}|${val.toFixed(2)}`;
+      const availableMatches = dailyKeyCounts.get(key) || 0;
+      if (availableMatches > 0) {
+        dailyKeyCounts.set(key, availableMatches - 1);
+        continue;
+      }
+      seenSangriaIds.add(id);
+      sangrias.push({ id, desc, val });
+    } else if (tipo === 'SUPRIMENTO') {
+      const id = String(m.id || `pdv-suprimento-${suprimentos.length + 1}`);
+      if (seenSuprimentoIds.has(id)) continue;
+      const desc = String(m.reason || m.desc || 'Suprimento / Reforço de Caixa').trim();
+      seenSuprimentoIds.add(id);
+      suprimentos.push({ id, desc, val });
+    }
+  }
+
+  return { sangrias, suprimentos };
+}
+
+export interface CreditReceiptEntry {
+  id: string;
+  date: string;
+  customer: string;
+  val: number;
+  description?: string;
+  paymentMethod?: string;
+}
+
+/**
+ * Mescla recebimentos de crediário em dinheiro legados (DailyRecords)
+ * com os recebimentos em dinheiro vindos de card_payments / CONTAS_RECEBIDAS,
+ * deduplicando por ID ou (cliente_normalizado, val).
+ */
+export function mergeCrediarioReceipts(
+  dailyCreditReceipts: CreditReceiptEntry[] = [],
+  liveCrediarioCashItems: CreditReceiptEntry[] = []
+): CreditReceiptEntry[] {
+  const result: CreditReceiptEntry[] = [];
+  const seenIds = new Set<string>();
+  const dailyKeyCounts = new Map<string, number>();
+
+  for (const item of dailyCreditReceipts || []) {
+    if (!item) continue;
+    const val = round2(Number(item.val) || 0);
+    if (val <= 0) continue;
+    const id = String(item.id || `daily-rec-${result.length + 1}`);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const customer = String(item.customer || 'Cliente').trim();
+    result.push({
+      id,
+      date: String(item.date || ''),
+      customer,
+      val,
+      description: item.description,
+      paymentMethod: item.paymentMethod,
+    });
+    const key = `${normalizeMovementDesc(customer)}|${val.toFixed(2)}`;
+    dailyKeyCounts.set(key, (dailyKeyCounts.get(key) || 0) + 1);
+  }
+
+  for (const item of liveCrediarioCashItems || []) {
+    if (!item) continue;
+    if (
+      item.paymentMethod &&
+      item.paymentMethod !== 'cash' &&
+      String(item.paymentMethod).toUpperCase() !== 'DINHEIRO'
+    ) {
+      continue;
+    }
+    const val = round2(Number(item.val) || 0);
+    if (val <= 0) continue;
+    const id = String(item.id || `live-rec-${result.length + 1}`);
+    if (seenIds.has(id)) continue;
+    const customer = String(item.customer || 'Cliente').trim();
+    const key = `${normalizeMovementDesc(customer)}|${val.toFixed(2)}`;
+    const availableMatches = dailyKeyCounts.get(key) || 0;
+    if (availableMatches > 0) {
+      dailyKeyCounts.set(key, availableMatches - 1);
+      continue;
+    }
+    seenIds.add(id);
+    result.push({
+      id,
+      date: String(item.date || ''),
+      customer,
+      val,
+      description: item.description,
+      paymentMethod: item.paymentMethod || 'cash',
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Sugere o valor de Pix da Maquininha deduzindo o Pix Direto do total esperado (Vendas Pix + Rec. Crediário Pix).
+ */
+export function suggestMachinePix(
+  erpPixTotal: number,
+  creditReceiptsPix: number = 0,
+  pixDirect: number = 0
+): number {
+  return Math.max(
+    0,
+    round2((Number(erpPixTotal || 0) + Number(creditReceiptsPix || 0)) - Number(pixDirect || 0))
+  );
 }
