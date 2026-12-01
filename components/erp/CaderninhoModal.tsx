@@ -147,6 +147,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
 }) => {
   const { addToast } = useToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
   const uid = useId();
 
   const isCurrentUserAdmin = useMemo(() => {
@@ -197,6 +198,13 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const wasOpenRef = useRef(false);
+
+  // Garante que ao abrir Receber/Pagar ou Cancelamento, o formulário apareça imediatamente no topo visível
+  useEffect(() => {
+    if (payPerson || cancelTarget) {
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [payPerson, cancelTarget]);
 
   // <dialog> nativo com light-dismiss fallback
   useEffect(() => {
@@ -665,9 +673,9 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
       </div>
 
       {/* Corpo com scroll */}
-      <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+      <div ref={bodyScrollRef} className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
         {/* Card de Anotação Imediata quando o carrinho do PDV tem itens */}
-        {cart.length > 0 && (
+        {!payPerson && !cancelTarget && cart.length > 0 && (
           <form
             onSubmit={handleSaveNewEntry}
             className="rounded-2xl bg-amber-950/35 border-2 border-amber-500/50 p-4 space-y-3"
@@ -786,6 +794,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
         )}
 
         {/* Abas Em Aberto / Histórico */}
+        {!payPerson && !cancelTarget && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div className="flex gap-2">
             <button
@@ -815,6 +824,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
             </button>
           </div>
         </div>
+        )}
 
         {/* Painel Embutido de Recebimento / Pagamento */}
         {payPerson && (
@@ -835,9 +845,9 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
               <button
                 type="button"
                 onClick={() => setPayPerson(null)}
-                className="text-xs font-bold text-slate-300 hover:text-white px-2 py-1 rounded-lg bg-slate-800 cursor-pointer"
+                className="text-xs font-bold text-slate-200 hover:text-white px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
-                Voltar
+                ← Voltar para a lista
               </button>
             </div>
 
@@ -1110,7 +1120,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
         )}
 
         {/* ABA 1: CONTAS EM ABERTO */}
-        {activeTab === 'abertos' && (
+        {!payPerson && !cancelTarget && activeTab === 'abertos' && (
           <div className="space-y-3">
             <search>
               <label htmlFor={`${uid}-search-open`} className="sr-only">
@@ -1293,7 +1303,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
         )}
 
         {/* ABA 2: HISTÓRICO POR PESSOA */}
-        {activeTab === 'historico' && (
+        {!payPerson && !cancelTarget && activeTab === 'historico' && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <search>
