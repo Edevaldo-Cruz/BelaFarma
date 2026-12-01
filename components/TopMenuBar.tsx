@@ -74,6 +74,7 @@ export interface TopMenuBarProps {
   budgetStatus?: 'safe' | 'warning' | 'danger' | 'no-budget';
   onOpenMural?: () => void;
   muralPendingCount?: number;
+  nfceContingencyCount?: number;
   onOpenVersionModal?: () => void;
 }
 
@@ -105,6 +106,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   budgetStatus = 'no-budget',
   onOpenMural,
   muralPendingCount = 0,
+  nfceContingencyCount = 0,
   onOpenVersionModal,
 }) => {
   const isAdmin = user.role === UserRole.ADM;
@@ -285,6 +287,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
     overdueBoletos.length +
     ifoodNotifCount +
     (isAdmin ? (muralPendingCount || 0) : 0) +
+    (isAdmin && (nfceContingencyCount || 0) > 0 ? 1 : 0) +
     (isAdmin ? (purchasingPendingCount || 0) : 0);
   const hasNotifications = totalNotifications > 0;
 
@@ -394,6 +397,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         { id: 'bank-divergence-alerts', label: 'Alertas de Divergência', icon: ShieldAlert, adminOnly: true },
         { id: 'liquidacao-caixa', label: 'Liquidação & Caixa', icon: Flame, adminOnly: true },
         { id: 'fiscal-contabil', label: 'Fiscal & Simples', icon: Receipt, adminOnly: true },
+        { id: 'nfce-contingency', label: 'Contingência NFC-e', icon: Receipt, adminOnly: true },
         { id: 'invoices', label: 'Notas Fiscais', icon: FileText, adminOnly: true },
         { id: 'consignados', label: 'Consignados', icon: Package, adminOnly: true },
         { id: 'safe', label: 'Cofre', icon: Lock, adminOnly: true },
@@ -741,6 +745,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 onOpenMural={onOpenMural}
                 muralPendingCount={muralPendingCount}
+                nfceContingencyCount={nfceContingencyCount}
               />
             )}
           </div>

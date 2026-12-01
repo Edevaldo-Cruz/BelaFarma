@@ -4792,6 +4792,17 @@ console.log('🏪 Belinha ERP Nativo inicializado em /api/erp (PDV, Estoque e Ve
 // Rede de Impressão Térmica (Bematech MP-4200 TH em rede de qualquer terminal)
 const printerEndpoints = require('./printer-endpoints.js');
 app.use('/api/printer', printerEndpoints);
+
+// Belinha NFC-e: Monitoramento, Autocorreção de EANs e Tela de Reenvio de Contingência Digifarma
+const { createNfceContingencyRouter, executarRotinaBelinhaNfce } = require('./nfce-contingency-endpoints.js');
+app.use('/api/nfce-contingency', createNfceContingencyRouter());
+setTimeout(() => {
+  executarRotinaBelinhaNfce({ autoFixEans: true }).catch(() => {});
+}, 15 * 1000);
+setInterval(() => {
+  executarRotinaBelinhaNfce({ autoFixEans: true }).catch(() => {});
+}, 30 * 60 * 1000);
+console.log('[Belinha NFC-e] Contingencia ativa em /api/nfce-contingency (autocorrecao a cada 30 min).');
 console.log('🖨️ Rede de Impressão Térmica BelaFarma inicializada em /api/printer.');
 
 // Fila Resiliente de Vendas: tenta reprocessar vendas pendentes para o Digifarma a cada 60 segundos

@@ -67,7 +67,9 @@ async function cadastrarProdutoExpresso({
       const isMonofasico = (category === 'cosmetico' || category === 'medicamento') ? 'S' : 'N';
       const catId = category === 'medicamento' ? 2 : (category === 'acessorio' ? 7 : 6);
 
-      const cleanBarcodeFb = String(barcodeFinal || '').replace(/'/g, '').replace(/\s+/g, '').slice(0, 14);
+      const rawBarcodeFb = String(barcode || '').replace(/\D/g, '').slice(0, 14);
+      const isValidGtinLength = [8, 12, 13, 14].includes(rawBarcodeFb.length);
+      const codBarrasSqlValue = isValidGtinLength ? `'${rawBarcodeFb}'` : 'NULL';
 
       const insertSql = `
         INSERT INTO PRODUTOS (
@@ -92,7 +94,7 @@ async function cadastrarProdutoExpresso({
         ) VALUES (
           ${nextId},
           '${nomeLimpo.replace(/'/g, "''").slice(0, 60)}',
-          '${cleanBarcodeFb}',
+          ${codBarrasSqlValue},
           '${ncmFinal}',
           ${cestFinal ? `'${cestFinal}'` : 'NULL'},
           ${precoVenda.toFixed(2)},

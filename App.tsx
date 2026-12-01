@@ -90,6 +90,7 @@ import { RejectedProductsPanel } from "./components/erp/RejectedProductsPanel";
 import { InboundInvoices } from "./components/erp/InboundInvoices";
 import { ControlledMedicationsPortal } from "./components/erp/ControlledMedicationsPortal";
 import { FiscalAccountingView } from "./components/FiscalAccountingView";
+import { NfceContingencyView } from "./components/NfceContingencyView";
 import { PromotionsManagerPage } from "./components/erp/PromotionsManagerPage";
 import { VariableAccountsPromptModal } from "./components/VariableAccountsPromptModal";
 import { AboutProject } from "./components/AboutProject";
@@ -275,6 +276,26 @@ const App: React.FC = () => {
     setIsMuralOpen(false);
   };
   const [muralPendingCount, setMuralPendingCount] = useState(0);
+  const [nfceContingencyCount, setNfceContingencyCount] = useState(0);
+
+  // Consulta discretamente o total de NFC-es em contingência no Digifarma (a cada 5 min)
+  useEffect(() => {
+    if (!user || isPublicRoute || isBioRoute || user.role !== UserRole.ADM) return;
+    const fetchNfceCount = async () => {
+      try {
+        const res = await fetch('/api/nfce-contingency/summary');
+        if (res.ok) {
+          const data = await res.json();
+          setNfceContingencyCount(Number(data.contingencyCount || 0));
+        }
+      } catch {
+        // Silencioso
+      }
+    };
+    fetchNfceCount();
+    const interval = setInterval(fetchNfceCount, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [user, isPublicRoute, isBioRoute]);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [anvisaAlertCount, setAnvisaAlertCount] = useState(0);
 
@@ -1566,6 +1587,7 @@ const App: React.FC = () => {
           budgetStatus={currentMonthBudgetStatus}
           onOpenMural={() => setIsMuralOpen(true)}
           muralPendingCount={muralPendingCount}
+          nfceContingencyCount={nfceContingencyCount}
           onOpenVersionModal={() => setIsVersionModalOpen(true)}
         />
       )}
@@ -1587,6 +1609,7 @@ const App: React.FC = () => {
         budgetStatus={currentMonthBudgetStatus}
         onOpenMural={() => setIsMuralOpen(true)}
         muralPendingCount={muralPendingCount}
+        nfceContingencyCount={nfceContingencyCount}
         onOpenVersionModal={() => setIsVersionModalOpen(true)}
         layoutMode={menuLayoutMode}
         setLayoutMode={handleSetMenuLayoutMode}
@@ -1645,6 +1668,9 @@ const App: React.FC = () => {
               )}
               {currentView === "fiscal-contabil" && user.role === UserRole.ADM && (
                 <FiscalAccountingView />
+              )}
+              {currentView === "nfce-contingency" && user.role === UserRole.ADM && (
+                <NfceContingencyView onCountChange={setNfceContingencyCount} />
               )}
               {currentView === "central-compras" && user.role === UserRole.ADM && (
                 <CentralCompras

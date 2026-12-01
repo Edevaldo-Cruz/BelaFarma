@@ -78,6 +78,7 @@ interface SidebarProps {
   budgetStatus?: 'safe' | 'warning' | 'danger' | 'no-budget';
   onOpenMural?: () => void;
   muralPendingCount?: number;
+  nfceContingencyCount?: number;
   onOpenVersionModal?: () => void;
   layoutMode?: MenuLayoutMode;
   setLayoutMode?: (mode: MenuLayoutMode) => void;
@@ -98,6 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   budgetStatus = 'no-budget',
   onOpenMural,
   muralPendingCount = 0,
+  nfceContingencyCount = 0,
   onOpenVersionModal,
   layoutMode = 'sidebar',
   setLayoutMode,
@@ -286,6 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'erp-rejected-products', label: 'Produtos Recusados', icon: ThumbsDown },
     { id: 'erp-nfe', label: 'Entrada NF-e', icon: FileSpreadsheet },
     { id: 'fiscal-contabil', label: 'Fiscal & Simples', icon: Receipt },
+    { id: 'nfce-contingency', label: 'Contingência NFC-e', icon: Receipt },
     { id: 'anvisa-alerts', label: 'Alertas ANVISA', icon: ShieldAlert },
     { id: 'logs', label: 'Auditoria', icon: History },
     { id: 'belaped', label: 'BelaPed Compras', icon: ShoppingBag },
@@ -424,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const auditItem = auditMap[item.id];
     if (auditItem && auditItem.status === 'UNINSTALLED') return false;
 
-    const adminOnly = ['fiscal-contabil', 'logs', 'belaped', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers']; 
+    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers']; 
 
     if (adminOnly.includes(item.id) && !isAdmin) return false;
     return true;
@@ -501,6 +504,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     boletosDueSunday.length +
     ifoodNotifCount +
     (isAdmin ? (muralPendingCount || 0) : 0) +
+    (isAdmin && (nfceContingencyCount || 0) > 0 ? 1 : 0) +
     (isAdmin ? (purchasingPendingCount || 0) : 0);
   const hasNotifications = totalNotifications > 0;
 
@@ -596,6 +600,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     onOpenMural={onOpenMural}
                     muralPendingCount={muralPendingCount}
+                    nfceContingencyCount={nfceContingencyCount}
                   />
                 )}
               </div>

@@ -10,7 +10,8 @@ import {
   AlertCircle,
   ClipboardCheck,
   Vault,
-  TrendingUp
+  TrendingUp,
+  Receipt
 } from 'lucide-react';
 import { Task, Boleto, BoletoStatus, User, View, UserRole } from '../types';
 
@@ -23,6 +24,7 @@ interface NotificationPanelProps {
   onViewTask: (task: Task) => void;
   onOpenMural?: () => void;
   muralPendingCount?: number;
+  nfceContingencyCount?: number;
 }
 
 export const NotificationPanel: React.FC<NotificationPanelProps> = ({ 
@@ -33,7 +35,8 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   onNavigate,
   onViewTask,
   onOpenMural,
-  muralPendingCount = 0
+  muralPendingCount = 0,
+  nfceContingencyCount = 0
 }) => {
   const isAdmin = user.role === UserRole.ADM || String(user.role).toUpperCase().includes('ADM') || String(user.role).toUpperCase().includes('GERENTE');
   const now = new Date();
@@ -84,7 +87,8 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
     bankDepositTasks.length +
     overdueBoletos.length + 
     boletosDueSunday.length +
-    (isAdmin ? (muralPendingCount || 0) : 0);
+    (isAdmin ? (muralPendingCount || 0) : 0) +
+    (isAdmin && (nfceContingencyCount || 0) > 0 ? 1 : 0);
 
   if (totalNotifications === 0) {
     return (
@@ -118,6 +122,38 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       </div>
 
       <div className="max-h-[450px] overflow-y-auto no-scrollbar p-2 space-y-2">
+        {/* NFC-E EM CONTINGÊNCIA (DIGIFARMA) */}
+        {isAdmin && (nfceContingencyCount || 0) > 0 && (
+          <div className="space-y-2">
+            <p className="px-4 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest">
+              🧾 Fiscal / NFC-e Digifarma
+            </p>
+            <button
+              onClick={() => { onNavigate('nfce-contingency'); onClose(); }}
+              className="w-full text-left p-4 bg-amber-50 dark:bg-amber-950/20 hover:bg-amber-100 dark:hover:bg-amber-950/40 rounded-2xl border border-amber-200 dark:border-amber-900/30 transition-all group"
+            >
+              <div className="flex items-start gap-3">
+                <div className="p-2 bg-amber-600 text-white rounded-lg group-hover:scale-110 transition-transform shadow-lg shadow-amber-600/20">
+                  <Receipt size={14} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 uppercase tracking-tight">
+                    {nfceContingencyCount} {nfceContingencyCount === 1 ? 'NFC-e em Contingência' : 'NFC-es em Contingência'}
+                  </h4>
+                  <p className="text-[10px] font-bold text-amber-700 dark:text-amber-400 mt-0.5">
+                    Notas aguardando envio ou revisão no Digifarma.
+                  </p>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="text-[9px] font-black bg-white dark:bg-slate-900 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800 text-amber-600">
+                      Abrir Tela de Reenvio
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </button>
+          </div>
+        )}
+
         {/* MURAL DE PENDÊNCIAS E VARIAÇÕES DE PREÇO */}
         {isAdmin && (muralPendingCount || 0) > 0 && (
           <div className="space-y-2">
