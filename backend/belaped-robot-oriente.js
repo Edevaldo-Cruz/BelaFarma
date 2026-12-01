@@ -217,7 +217,10 @@ class OrienteRobot {
       if (btnContinuar) btnContinuar.click();
     });
 
-    await this.page.waitForSelector('input[placeholder*="Filtrar produtos" i]', { timeout: 25000 });
+    await this.page.waitForSelector(
+      'input[type="search"], input[placeholder*="código de barras" i], input[placeholder*="Filtrar produtos" i]',
+      { timeout: 25000 }
+    );
     console.log('[OrienteRobot] ✅ Login e inicialização da Oriente Farma concluídos com sucesso!');
   }
 
@@ -309,7 +312,7 @@ class OrienteRobot {
         });
       }
 
-      const inputSelector = 'input[placeholder*="Filtrar produtos" i]';
+      const inputSelector = 'input[type="search"], input[placeholder*="código de barras" i], input[placeholder*="Filtrar produtos" i]';
       await this.page.waitForSelector(inputSelector, { timeout: 10000 });
 
       await this.page.evaluate((sel) => {
@@ -544,8 +547,10 @@ class OrienteRobot {
             // 1b. Obtém o ID do carrinho ativo para o cliente e condição comercial
             const urlCart = `/api/carrinho/cliente/${codCliente}?codigoCondicaoComercial=${condicao}`;
             const rCart = await fetch(urlCart, { method: 'GET', credentials: 'include' });
-            if (!rCart.ok) return { ok: false };
-            const dCart = await rCart.json();
+            if (!rCart.ok || rCart.status === 204) return { ok: false, status: rCart.status };
+            const txtCart = await rCart.text();
+            if (!txtCart || !txtCart.trim()) return { ok: false, status: 204 };
+            const dCart = JSON.parse(txtCart);
             const idCarrinho = dCart.codigoCarrinho || dCart.id || (dCart.carrinho && (dCart.carrinho.codigoCarrinho || dCart.carrinho.id));
             if (!idCarrinho) return { ok: false };
 
@@ -591,7 +596,7 @@ class OrienteRobot {
         });
       }
 
-      const inputSelector = 'input[placeholder*="Filtrar produtos" i]';
+      const inputSelector = 'input[type="search"], input[placeholder*="código de barras" i], input[placeholder*="Filtrar produtos" i]';
       await this.page.waitForSelector(inputSelector, { timeout: 10000 });
 
       // Digita o EAN na busca da grade
@@ -609,19 +614,31 @@ class OrienteRobot {
 
       await new Promise(r => setTimeout(r, 1800));
 
-      // Localiza e foca o campo de quantidade na linha do EAN
+      // Localiza e foca o campo de quantidade na linha ou card do EAN
       const resFoco = await this.page.evaluate((eanAlvo) => {
         const rows = Array.from(document.querySelectorAll('table tbody tr'));
-        const row = rows.find(r => (r.innerText || '').includes(eanAlvo));
-        if (!row) {
-          return { sucesso: false, motivo: `Produto EAN ${eanAlvo} não localizado na tabela.` };
+        let container = rows.find(r => (r.innerText || '').includes(eanAlvo));
+
+        if (!container) {
+          // Nova UI da Oriente (cards/lista sem <table>): encontra o menor elemento pai que contém o EAN e um input numérico
+          const candidates = Array.from(document.querySelectorAll('div, li, article, section')).filter(el => {
+            const txt = el.innerText || '';
+            return txt.includes(eanAlvo) && txt.length < 1500 && Boolean(el.querySelector('input[type="number"]'));
+          });
+          candidates.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+          container = candidates[0] || null;
         }
 
-        const inputQtd = row.querySelector('input[type="number"]') || row.querySelector('input');
+        if (!container) {
+          return { sucesso: false, motivo: `Produto EAN ${eanAlvo} não localizado na grade da Oriente.` };
+        }
+
+        const inputQtd = container.querySelector('input[type="number"]') || container.querySelector('input');
         if (!inputQtd) {
-          return { sucesso: false, motivo: `Campo de quantidade não encontrado na linha do EAN ${eanAlvo}.` };
+          return { sucesso: false, motivo: `Campo de quantidade não encontrado para o EAN ${eanAlvo}.` };
         }
 
+        inputQtd.scrollIntoView({ block: 'center' });
         inputQtd.focus();
         if (typeof inputQtd.select === 'function') inputQtd.select();
         return { sucesso: true };

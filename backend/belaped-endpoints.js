@@ -7520,6 +7520,8 @@ function belapedEndpoints(db) {
           console.log(`[BelaPed Carrinho Oriente] Concluído: ${adicionados.length} adicionados, ${repassados.length} repassados p/ 2º colocado.`);
         } catch (botErr) {
           console.error('[BelaPed Carrinho Oriente] Erro crítico no robô:', botErr.message);
+          orienteCarrinhoStatus.erros = Math.max(1, orienteCarrinhoStatus.erros);
+          orienteCarrinhoStatus.ultimoItem = `Erro: ${botErr.message}`;
         } finally {
           if (robot) await robot.fechar().catch(() => {});
           orienteCarrinhoStatus.emAndamento = false;
