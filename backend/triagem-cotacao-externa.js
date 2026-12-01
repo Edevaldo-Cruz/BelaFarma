@@ -1123,8 +1123,9 @@ function createTriagemCotacaoExternaManager(db) {
 
     // Execução assíncrona em segundo plano (1 navegador por portal, sequencial nos termos)
     (async () => {
-      const ofertasColetadas = [];
-      const limitPerTerm = Math.min(20, Math.max(1, parseInt(maxPorTerm, 10) || 8));
+      try {
+        const ofertasColetadas = [];
+        const limitPerTerm = Math.min(20, Math.max(1, parseInt(maxPorTermo, 10) || 8));
 
       const executarPortal = async (portalName) => {
         const st = job.portaisStatus[portalName];
@@ -1386,10 +1387,9 @@ function createTriagemCotacaoExternaManager(db) {
         }
       };
 
-      try {
-        await Promise.allSettled(portaisAlvo.map((p) => executarPortal(p)));
+      await Promise.allSettled(portaisAlvo.map((p) => executarPortal(p)));
 
-        if (job.cancelado) {
+      if (job.cancelado) {
           job.status = 'cancelada';
           job.atualizadoEm = new Date().toISOString();
           return;
