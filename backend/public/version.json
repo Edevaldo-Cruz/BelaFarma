@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "f1c4302",
-  "commitMessage": "fix(caderninho): focar imediatamente tela de recebimento e rolar modal para o topo ao clicar em Receber/Pagar",
-  "buildTime": "01/12/2026, 20:36:23",
+  "commitHash": "a37b892",
+  "commitMessage": "fix(caderninho): desabilitar bloqueio silencioso HTML5 no formulario de pagamento e exibir erro explicito",
+  "buildTime": "02/12/2026, 12:18:13",
   "recentCommits": [
+    {
+      "hash": "a37b892",
+      "date": "01/12/2026",
+      "message": "fix(caderninho): desabilitar bloqueio silencioso HTML5 no formulario de pagamento e exibir erro explicito"
+    },
     {
       "hash": "f1c4302",
       "date": "01/12/2026",
@@ -98,11 +103,6 @@
       "hash": "ef18929",
       "date": "28/11/2026",
       "message": "feat(triagem): cruzamento com ultima compra por EAN na pesquisa livre"
-    },
-    {
-      "hash": "b438af9",
-      "date": "28/11/2026",
-      "message": "feat(triagem): botoes para colocar selecionados da pesquisa nos carrinhos"
     }
   ]
 }

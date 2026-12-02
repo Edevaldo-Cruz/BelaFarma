@@ -10,6 +10,7 @@ import {
   Lock,
   MessageSquare,
   Plus,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -42,6 +43,10 @@ interface UnifiedClientRow {
   nickname: string;
   phone: string;
   cpf: string;
+  address?: string;
+  address_number?: string;
+  neighborhood?: string;
+  birth_date?: string;
   responsible_name: string;
   authorized_buyers: string[];
   due_day: number;
@@ -63,7 +68,9 @@ interface UnifiedClientRow {
   interest_exempt: boolean;
   bought_today: boolean;
   missing_contact: boolean;
+  missing_fields?: string[];
   has_recent_purchase?: boolean;
+  has_recent_movement?: boolean;
   last_purchase_date?: string;
   has_movement_this_year?: boolean;
   last_movement_date?: string;
@@ -180,6 +187,14 @@ function formatDateBR(dateStr?: string | null): string {
   }
   const dt = new Date(dateStr);
   return Number.isNaN(dt.getTime()) ? String(dateStr) : dt.toLocaleDateString('pt-BR');
+}
+
+function escapeHtmlPrint(val?: string | number | null): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function formatDateTimeBR(isoOrSql?: string | null): string {
@@ -635,6 +650,303 @@ export const CrediarioHub: React.FC<CrediarioHubProps> = ({
     }
   };
 
+  const handlePrintClientsList = () => {
+    if (clients.length === 0) {
+      addToast('Nenhum cliente na lista atual para imprimir.', 'warning');
+      return;
+    }
+
+    const sorted = [...clients].sort((a, b) =>
+      String(a.customer_name || '').localeCompare(String(b.customer_name || ''), 'pt-BR')
+    );
+
+    const getMissing = (c: UnifiedClientRow): string[] => {
+      if (Array.isArray(c.missing_fields)) return c.missing_fields;
+      const list: string[] = [];
+      if (String(c.cpf || '').replace(/\D/g, '').length < 11) list.push('CPF');
+      if (String(c.phone || '').replace(/\D/g, '').length < 8) list.push('Telefone/WhatsApp');
+      if (!String(c.address || '').trim()) list.push('Endereço');
+      if (!String(c.birth_date || '').trim()) list.push('Data de nascimento');
+      return list;
+    };
+
+    const totalValorCrediario = sorted.reduce((acc, c) => acc + Number(c.total_balance || 0), 0);
+    const totalComPendencias = sorted.filter(c => getMissing(c).length > 0).length;
+    const emissao = new Date().toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const filterLabel = FILTER_OPTIONS.find(f => f.id === clientFilter)?.label || 'Todos';
+    const scopeLabel = onlyRecentPurchases
+      ? `Movimentação nos últimos 2 meses${kpis.recentCutoffDate ? ` (desde ${formatDateBR(kpis.recentCutoffDate)})` : ''}`
+      : 'Todos os cadastros';
+
+    const rowsHtml = sorted
+      .map((c, idx) => {
+        const missing = getMissing(c);
+        const pendHtml =
+          missing.length === 0
+            ? '<span class="badge-ok">✓ Cadastro completo</span>'
+            : missing.map(m => `<span class="badge-pend">[ ] ${escapeHtmlPrint(m)}</span>`).join(' ');
+
+        const lastPay = c.last_payment;
+        const ultPagHtml = lastPay?.date
+          ? `<strong>${escapeHtmlPrint(formatDateBR(lastPay.date))}</strong><br><span class="sub">${escapeHtmlPrint(formatCurrency(lastPay.amount))}</span>`
+          : '<span class="sub">Sem registro</span>';
+
+        const subInfo = [
+          c.digifarma_cliente_id ? `DF #${c.digifarma_cliente_id}` : '',
+          c.cpf ? `CPF: ${c.cpf}` : 'CPF: pendente',
+          c.phone ? `Tel: ${c.phone}` : 'Tel: pendente'
+        ]
+          .filter(Boolean)
+          .join(' • ');
+
+        return `
+          <tr>
+            <td class="num">${idx + 1}</td>
+            <th scope="row" class="cli">
+              <div class="nome">${escapeHtmlPrint(c.customer_name)}</div>
+              <div class="sub">${escapeHtmlPrint(subInfo)}</div>
+            </th>
+            <td class="pend">${pendHtml}</td>
+            <td class="pag">${ultPagHtml}</td>
+            <td class="val">${escapeHtmlPrint(formatCurrency(c.total_balance))}</td>
+            <td class="obs"></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lista de Clientes do Crediário - BelaFarma</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+      color: #0f172a;
+      margin: 0;
+      padding: 16px;
+      background: #f8fafc;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding: 10px 14px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+    }
+    .btn-print {
+      background: #dc2626;
+      color: #fff;
+      border: 0;
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .sheet {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    header h1 { margin: 0; font-size: 16px; text-transform: uppercase; letter-spacing: -0.01em; }
+    header p { margin: 2px 0 0; font-size: 11px; color: #475569; }
+    .meta { text-align: right; font-size: 11px; color: #334155; }
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      container-type: inline-size;
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 11px;
+      --label-1: "#";
+      --label-2: "Cliente";
+      --label-3: "Pendências no Cadastro";
+      --label-4: "Último Pagamento";
+      --label-5: "Valor Crediário";
+      --label-6: "Anotação (Balcão)";
+    }
+    caption {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 6px;
+    }
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+    }
+    thead th {
+      background: #f1f5f9;
+      color: #0f172a;
+      text-align: left;
+      padding: 6px 8px;
+      border-top: 1px solid #94a3b8;
+      border-bottom: 2px solid #0f172a;
+      border-right: 1px solid #cbd5e1;
+      white-space: nowrap;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    thead th:first-child { border-left: 1px solid #cbd5e1; }
+    tbody th, tbody td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #cbd5e1;
+      border-right: 1px solid #cbd5e1;
+      vertical-align: top;
+      background: #ffffff;
+    }
+    tbody td:first-child { border-left: 1px solid #cbd5e1; }
+    tbody th.cli {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      text-align: left;
+      font-weight: 700;
+      min-width: 185px;
+    }
+    tbody tr:nth-child(even) th, tbody tr:nth-child(even) td { background: #f8fafc; }
+    .num { text-align: center; width: 28px; color: #64748b; font-weight: 700; }
+    .nome { font-weight: 800; font-size: 11.5px; color: #0f172a; }
+    .sub { font-size: 9.5px; font-weight: 500; color: #475569; margin-top: 2px; }
+    .pend { min-width: 220px; line-height: 1.6; }
+    .badge-pend {
+      display: inline-block;
+      border: 1px solid #b45309;
+      background: #fef3c7;
+      color: #78350f;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 9.5px;
+      font-weight: 700;
+      margin: 1px 2px 1px 0;
+      white-space: nowrap;
+    }
+    .badge-ok {
+      display: inline-block;
+      border: 1px solid #047857;
+      background: #d1fae5;
+      color: #065f46;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 9.5px;
+      font-weight: 700;
+    }
+    .pag { white-space: nowrap; min-width: 98px; }
+    .val { text-align: right; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 90px; }
+    .obs { min-width: 150px; }
+    tfoot td {
+      padding: 8px;
+      background: #f1f5f9;
+      font-weight: 800;
+      border-top: 2px solid #0f172a;
+      border-bottom: 1px solid #0f172a;
+    }
+    @container (width < 600px) {
+      table, thead, tbody, tfoot, tr, th, td { display: block; }
+      thead { display: none; }
+      tbody tr { margin-block-end: 10px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+      tbody th.cli { position: sticky; inset-block-start: 0; z-index: 2; background: #f1f5f9; }
+      tbody td:nth-child(1)::before { content: var(--label-1) ": "; font-weight: 700; }
+      tbody td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 700; display: block; margin-bottom: 3px; }
+      tbody td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 700; }
+      tbody td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 700; }
+      tbody td:nth-child(6)::before { content: var(--label-6) ": "; font-weight: 700; display: block; min-height: 20px; }
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { border: 0; padding: 0; }
+      .table-wrapper { overflow: visible; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span style="font-size:13px;font-weight:700;">Pré-visualização para Impressão (${sorted.length} cliente(s))</span>
+    <button type="button" class="btn-print" onclick="window.print()">Imprimir / Salvar PDF</button>
+  </div>
+  <div class="sheet">
+    <header>
+      <div>
+        <h1>Drogaria BelaFarma — Clientes do Crediário &amp; Pendências de Cadastro</h1>
+        <p>${escapeHtmlPrint(scopeLabel)} • Filtro: ${escapeHtmlPrint(filterLabel)}</p>
+      </div>
+      <div class="meta">
+        <div><strong>Emitido em:</strong> ${escapeHtmlPrint(emissao)}</div>
+        <div><strong>Com pendências:</strong> ${totalComPendencias} de ${sorted.length} | <strong>Total Crediário:</strong> ${escapeHtmlPrint(formatCurrency(totalValorCrediario))}</div>
+      </div>
+    </header>
+    <div tabindex="0" role="region" aria-labelledby="print-table-title" class="table-wrapper">
+      <table>
+        <caption id="print-table-title">Relação de clientes do crediário, dados pendentes para completar cadastro, último pagamento e saldo</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="num">#</th>
+            <th scope="col">Cliente</th>
+            <th scope="col">Pendências p/ Completar Cadastro</th>
+            <th scope="col">Último Pagamento</th>
+            <th scope="col" style="text-align:right">Valor Crediário</th>
+            <th scope="col">Anotar Dados Faltantes (Balcão)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">TOTAL (${sorted.length} clientes)</td>
+            <td class="val">${escapeHtmlPrint(formatCurrency(totalValorCrediario))}</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) {
+      URL.revokeObjectURL(url);
+      addToast('Permita pop-ups no navegador para abrir a página de impressão.', 'warning');
+      return;
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
   const handleCreateClient = async (e: React.FormEvent, openAfter = false) => {
     e.preventDefault();
     if (!newClientForm.customer_name.trim()) {
@@ -962,22 +1274,34 @@ export const CrediarioHub: React.FC<CrediarioHubProps> = ({
                 </p>
               </div>
 
-              <search className="w-full md:w-96">
-                <label htmlFor={clientSearchId} className="sr-only">
-                  Buscar cliente por nome, apelido, CPF, telefone ou comprador autorizado
-                </label>
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    id={clientSearchId}
-                    type="search"
-                    value={clientSearch}
-                    onChange={e => setClientSearch(e.target.value)}
-                    placeholder="Buscar por nome, CPF, telefone ou comprador..."
-                    className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:border-red-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
-                  />
-                </div>
-              </search>
+              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+                <search className="w-full md:w-96">
+                  <label htmlFor={clientSearchId} className="sr-only">
+                    Buscar cliente por nome, apelido, CPF, telefone ou comprador autorizado
+                  </label>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id={clientSearchId}
+                      type="search"
+                      value={clientSearch}
+                      onChange={e => setClientSearch(e.target.value)}
+                      placeholder="Buscar por nome, CPF, telefone ou comprador..."
+                      className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:border-red-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
+                    />
+                  </div>
+                </search>
+
+                <button
+                  type="button"
+                  onClick={handlePrintClientsList}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  title="Gerar lista pronta para impressão (pendências de cadastro, último pagamento e saldo)"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Imprimir Lista</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

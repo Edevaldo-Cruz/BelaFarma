@@ -1821,6 +1821,36 @@ function buildClientStatement(db, idOrToken, opts = {}) {
   };
 }
 
+function computeMissingRegistrationFields(card = {}) {
+  const missing = [];
+  const cleanCpf = sanitizeDigits(card.cpf);
+  const rawPhoneDigits = sanitizeDigits(card.phone);
+  const validBrPhone = isRealBrPhone(card.phone);
+
+  if (cleanCpf.length < 11) {
+    missing.push('CPF');
+  }
+  if (!validBrPhone) {
+    missing.push(rawPhoneDigits.length > 0 ? 'Telefone inválido/WhatsApp' : 'Telefone/WhatsApp');
+  }
+
+  const addr = String(card.address || '').trim();
+  const addrNum = String(card.address_number || '').trim();
+  const bairro = String(card.neighborhood || '').trim();
+  if (!addr) {
+    missing.push('Endereço');
+  } else if (!addrNum || addrNum === '0') {
+    missing.push('Nº da casa');
+  }
+  if (!bairro) {
+    missing.push('Bairro');
+  }
+  if (!toLocalDateYMD(card.birth_date)) {
+    missing.push('Data de nascimento');
+  }
+  return missing;
+}
+
 function listUnifiedClients(db, { q = '', filter = 'all', onlyRecentPurchases = false, onlyCurrentYear = false } = {}) {
   ensurePortalTokens(db);
   const config = getCrediarioConfig(db);
@@ -1930,8 +1960,10 @@ function listUnifiedClients(db, { q = '', filter = 'all', onlyRecentPurchases = 
     const hasMovementThisYear = Boolean(lastMovementDate && lastMovementDate >= yearStartYMD);
 
     const cleanCpf = sanitizeDigits(card.cpf);
-    const cleanPhone = sanitizeDigits(card.phone);
-    const missingContact = cleanCpf.length < 11 || cleanPhone.length < 8;
+    const validBrPhone = isRealBrPhone(card.phone);
+    const missingContact = cleanCpf.length < 11 || !validBrPhone;
+    const missingFields = computeMissingRegistrationFields(card);
+    const hasRecentMovement = Boolean(lastMovementDate && lastMovementDate >= recentCutoffYMD);
 
     return {
       id: card.id,
@@ -1943,6 +1975,10 @@ function listUnifiedClients(db, { q = '', filter = 'all', onlyRecentPurchases = 
       nickname: card.nickname || '',
       phone: card.phone || '',
       cpf: card.cpf || '',
+      address: card.address || '',
+      address_number: card.address_number || '',
+      neighborhood: card.neighborhood || '',
+      birth_date: card.birth_date || '',
       responsible_name: card.responsible_name || '',
       authorized_buyers: parseAuthorizedBuyers(card.authorized_buyers),
       due_day: card.due_day,
@@ -1964,7 +2000,9 @@ function listUnifiedClients(db, { q = '', filter = 'all', onlyRecentPurchases = 
       interest_exempt: fin.interestExempt,
       bought_today: boughtToday,
       missing_contact: missingContact,
+      missing_fields: missingFields,
       has_recent_purchase: hasRecentPurchase,
+      has_recent_movement: hasRecentMovement,
       last_purchase_date: lastPurchaseDate,
       has_movement_this_year: hasMovementThisYear,
       last_movement_date: lastMovementDate,

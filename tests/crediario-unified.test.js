@@ -549,6 +549,43 @@ describe('Crediário Unificado Bela Farma — PIX, Motor Financeiro, Extratos & 
       assert.ok(dataAll.clients.some(c => c.id === 3));
       assert.strictEqual(dataAll.kpis.onlyRecentPurchases, false);
     });
+
+    it('API-10: GET /clients retorna missing_fields detalhados (CPF, telefone inválido, nº da casa 0, nascimento) e has_recent_movement', async () => {
+      const todayYMD = unified.toLocalDateYMD(new Date());
+      const recentBuy = unified.addDaysYMD(todayYMD, -5);
+      const recentDue = unified.addDaysYMD(todayYMD, 25);
+
+      memDb.prepare(`
+        INSERT INTO belafarma_cards (
+          id, customer_id, digifarma_cliente_id, portal_token, customer_name,
+          phone, cpf, address, address_number, neighborhood, birth_date,
+          card_number, credit_limit, due_day, status
+        ) VALUES (
+          4, '204', 204, 'tok_missing_fields_12345678', 'CLIENTE PENDENCIAS TESTE',
+          '9537731137677', '', 'RUA TESTE', '0', 'IPIRANGA', '',
+          '5489 2222 0000 0004', 500, 20, 'active'
+        )
+      `).run();
+
+      memDb.prepare(`
+        INSERT INTO digifarma_crediario_cache (id, cliente_id, cliente_nome, valor, data_compra, data_vencimento, venda_nota_id, produto_nome, quantidade, preco_unitario)
+        VALUES ('df_missing_1', 204, 'CLIENTE PENDENCIAS TESTE', 80.00, ?, ?, 96004, 'PRODUTO TESTE', 1, 80.00)
+      `).run(recentBuy, recentDue);
+
+      const res = await fetch(`${baseUrl}/api/crediario-v2/clients?filter=all`, {
+        headers: { Authorization: `Bearer ${opToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      const cli4 = data.clients.find(c => c.id === 4);
+      assert.ok(cli4, 'Cliente 4 deve aparecer nos últimos 2 meses');
+      assert.strictEqual(cli4.has_recent_movement, true);
+      assert.strictEqual(cli4.missing_contact, true);
+      assert.ok(cli4.missing_fields.includes('CPF'));
+      assert.ok(cli4.missing_fields.includes('Telefone inválido/WhatsApp'));
+      assert.ok(cli4.missing_fields.includes('Nº da casa'));
+      assert.ok(cli4.missing_fields.includes('Data de nascimento'));
+    });
   });
 
   describe('5. Elegibilidade por Compra Recente (Últimos 2 Meses) + Histórico Completo', () => {
