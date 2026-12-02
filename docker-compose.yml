@@ -28,6 +28,7 @@ services:
       - NAPP_PASSWORD=${NAPP_PASSWORD}
       - NAPP_LOGIN_URL=${NAPP_LOGIN_URL:-https://app.nappsolutions.com/login}
       - NAPP_BASE_URL=${NAPP_BASE_URL:-https://app.nappsolutions.com}
+      - DIGIFARMA_XML_DIR=${DIGIFARMA_XML_DIR:-/mnt/digifarma-xmlnfce}
     env_file:
       - .env
     volumes:
@@ -44,6 +45,8 @@ services:
       - ./data/baileys-session-compras:/usr/src/app/data/baileys-session-compras
       # Pasta de uploads (persistente para salvar as imagens do banco de ofertas)
       - ./backend/uploads:/usr/src/app/uploads
+      # Espelhamento anti-duplicidade de XMLs autorizados para a pasta XMLNFCE do Digifarma
+      - /mnt/digifarma-xmlnfce:/mnt/digifarma-xmlnfce
 
     restart: unless-stopped
     # A porta 3001 não precisa ser exposta ao host, 

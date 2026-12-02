@@ -18,6 +18,7 @@ import {
   Save,
   Clock,
   Info,
+  FolderSync,
 } from 'lucide-react';
 
 interface NfceItem {
@@ -71,6 +72,11 @@ interface NfceSummary {
     ENVIA_CTG_DATA?: string;
     AMBIENTE?: string;
   } | null;
+  xmlMirror?: {
+    available: boolean;
+    baseDir?: string;
+    reason?: string;
+  };
   belinha?: {
     lastRunAt?: string | null;
     lastAutoFixedEans?: number;
@@ -201,6 +207,30 @@ export const NfceContingencyView: React.FC<NfceContingencyViewProps> = ({ onCoun
       await fetchData(true);
     } catch (err: any) {
       showToast('error', err.message || 'Erro ao executar autocorreção.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleSyncXmls = async () => {
+    setActionLoading(true);
+    try {
+      const res = await fetch('/api/nfce-contingency/sync-xmls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.reason || data.error || 'Pasta de XMLs do Digifarma indisponível no servidor.');
+      }
+      showToast(
+        'success',
+        `XMLs ${data.competencia}: ${data.copied} copiado(s), ${data.alreadyExists} já existiam${data.duplicateBlocked ? `, ${data.duplicateBlocked} bloqueado(s) por duplicidade` : ''}.`
+      );
+      await fetchData(true);
+    } catch (err: any) {
+      showToast('error', err.message || 'Erro ao espelhar XMLs.');
     } finally {
       setActionLoading(false);
     }
@@ -393,6 +423,16 @@ export const NfceContingencyView: React.FC<NfceContingencyViewProps> = ({ onCoun
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             Atualizar
+          </button>
+
+          <button
+            onClick={handleSyncXmls}
+            disabled={actionLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition-colors disabled:opacity-50"
+            title={summary?.xmlMirror?.available ? `Espelhar XMLs autorizados do Belinha para ${summary.xmlMirror.baseDir} (anti-duplicidade)` : (summary?.xmlMirror?.reason || 'Espelhar XMLs do mês para o Digifarma')}
+          >
+            <FolderSync size={14} />
+            Espelhar XMLs
           </button>
 
           <button

@@ -11,6 +11,7 @@ const { db, initErpDatabase } = require('./erp-database');
 const { extrairDadosCertificadoA1, assinarXmlNfe } = require('./erp-sefaz-signer');
 const { consultarStatusServicoSefaz, transmitirNfceSefaz, transmitirCancelamentoSefaz } = require('./erp-sefaz-client');
 const { queryDigifarma } = require('../../services/digifarma.service');
+const { espelharXmlNoDigifarma } = require('../../services/digifarma-xml-mirror.service');
 
 // Tabela de códigos IBGE por UF
 const CODIGOS_UF = {
@@ -778,6 +779,20 @@ async function emitirCupomFiscal(saleId, options = {}) {
   });
 
   transaction();
+
+  // 8.1. Espelhamento automático e anti-duplicidade do XML autorizado na pasta XMLNFCE do Digifarma
+  if (finalStatus === 'AUTORIZADA' && chaveAcesso && xmlParaSalvar) {
+    try {
+      const mirrorRes = espelharXmlNoDigifarma({ accessKey: chaveAcesso, xmlContent: xmlParaSalvar });
+      if (mirrorRes.status === 'copied') {
+        console.log(`[Belinha Fiscal] 📂 XML espelhado automaticamente no Digifarma: ${mirrorRes.yearMonth}/${mirrorRes.fileName}`);
+      } else if (mirrorRes.status === 'skipped' && mirrorRes.reason === 'duplicate_nf_number') {
+        console.warn(`[Belinha Fiscal] ⚠️ Espelhamento bloqueado por duplicidade de número (${mirrorRes.modSerieNum}) na pasta do Digifarma.`);
+      }
+    } catch (mirrorErr) {
+      console.warn('[Belinha Fiscal] ⚠️ Não foi possível espelhar XML no Digifarma agora (rotina Belinha tentará depois):', mirrorErr.message);
+    }
+  }
 
   console.log(`[Belinha Fiscal] ✅ NFC-e #${nNF} (Série ${serie}) gravada com sucesso para a venda ${saleId}! Status: ${finalStatus}, Chave: ${chaveAcesso}`);
 

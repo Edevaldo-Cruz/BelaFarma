@@ -5,6 +5,8 @@
 
 const express = require('express');
 const { queryDigifarma } = require('./services/digifarma.service');
+const erpDb = require('./database');
+const { checkMirrorAvailability, sincronizarXmlsMesComDigifarma } = require('./services/digifarma-xml-mirror.service');
 
 // Estado em memória da última varredura automática da Belinha
 const belinhaNfceState = {
@@ -146,6 +148,20 @@ async function executarRotinaBelinhaNfce({ autoFixEans = true } = {}) {
     belinhaNfceState.pendingContingencyCount = Number(row.QTD_CONTINGENCIA || 0);
     belinhaNfceState.pendingRejectedCount = Number(row.QTD_REJEITADAS_7D || 0);
 
+    // 3. Espelhamento de segurança dos XMLs autorizados do Belinha PDV para a pasta XMLNFCE do Digifarma (anti-duplicidade)
+    try {
+      const now = new Date();
+      const mesAtual = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      sincronizarXmlsMesComDigifarma(erpDb, mesAtual);
+      if (now.getDate() <= 5) {
+        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const mesAnt = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+        sincronizarXmlsMesComDigifarma(erpDb, mesAnt);
+      }
+    } catch (mirrorErr) {
+      // Silencioso se a tabela sales ainda não existir ou pasta não estiver montada
+    }
+
     return { ...belinhaNfceState };
   } catch (err) {
     belinhaNfceState.lastRunAt = new Date().toISOString();
@@ -197,6 +213,7 @@ function createNfceContingencyRouter() {
         totalAttentionCount: contingencyCount,
         invalidEanCount,
         digifarmaMonitor: cfgRows[0] || null,
+        xmlMirror: checkMirrorAvailability(),
         belinha: belinhaNfceState,
       });
     } catch (err) {
@@ -326,11 +343,23 @@ function createNfceContingencyRouter() {
         success: true,
         notas: enriched,
         digifarmaMonitor: cfgRows[0] || null,
+        xmlMirror: checkMirrorAvailability(),
         belinha: belinhaNfceState,
       });
     } catch (err) {
       console.error('[NFC-e Contingency] Erro ao listar:', err.message);
       res.status(503).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/nfce-contingency/sync-xmls -> espelha XMLs autorizados do Belinha ERP para a pasta XMLNFCE do Digifarma (anti-duplicidade)
+  router.post('/sync-xmls', (req, res) => {
+    try {
+      const { competencia } = req.body || {};
+      const result = sincronizarXmlsMesComDigifarma(erpDb, competencia || null);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
     }
   });
 
