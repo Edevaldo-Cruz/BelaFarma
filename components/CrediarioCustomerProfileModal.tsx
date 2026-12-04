@@ -127,6 +127,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('DINHEIRO');
   const [waiveInterest, setWaiveInterest] = useState(false);
+  const [skipCash, setSkipCash] = useState(false);
   const [payNotes, setPayNotes] = useState('');
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [submittingPay, setSubmittingPay] = useState(false);
@@ -524,6 +525,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
       if (res.ok && data.success) {
         addToast('Ficha do cliente atualizada com sucesso!', 'success');
         setActivePanel('none');
+        setSkipCash(false);
         await loadProfile();
         notifyParentRefresh();
       } else {
@@ -555,6 +557,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
           amount: val,
           paymentMethod: payMethod,
           waiveInterest: isAdmin && waiveInterest,
+          skipCash: isAdmin && skipCash,
           itemIds: selectedItemIds,
           notes: payNotes
         })
@@ -583,6 +586,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
           );
         }
         setActivePanel('none');
+        setSkipCash(false);
         setPayNotes('');
         await loadProfile();
         notifyParentRefresh();
@@ -640,6 +644,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
           );
         }
         setActivePanel('none');
+        setSkipCash(false);
         setPurchaseAmount('');
         setPurchaseQuantity('1');
         setPurchaseDesc('');
@@ -1282,8 +1287,25 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
                   </div>
                 )}
 
-                <p id={`${uidPrefix}-pay-sync-hint`} className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">
-                  A baixa é sincronizada automaticamente no FICHARIO, Contas Recebidas e Caixa aberto do Digifarma.
+                {isAdmin && (
+                  <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={skipCash}
+                        onChange={e => setSkipCash(e.target.checked)}
+                        className="w-4 h-4 accent-slate-800"
+                      />
+                      <span>Baixa retroativa (não lançar no caixa de hoje)</span>
+                    </label>
+                    <span className="text-[11px] font-bold text-slate-500">Exclusivo Administrador</span>
+                  </div>
+                )}
+
+                <p id={`${uidPrefix}-pay-sync-hint`} className={`text-[11px] font-medium ${skipCash ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-800 dark:text-emerald-300'}`}>
+                  {skipCash
+                    ? 'Atenção: baixa retroativa quita o débito no Belinha e no FICHARIO do Digifarma SEM registrar entrada no caixa de hoje.'
+                    : 'A baixa é sincronizada automaticamente no FICHARIO, Contas Recebidas e Caixa aberto do Digifarma.'}
                 </p>
 
                 <div className="flex justify-end gap-2">

@@ -591,7 +591,8 @@ function createUnifiedCrediarioEndpoints(db, options = {}) {
         waiveInterest = false,
         waivedInterestAmount = 0,
         itemIds = [],
-        notes = ''
+        notes = '',
+        skipCash = false
       } = req.body || {};
 
       const result = await unified.receiveCrediarioPayment(db, {
@@ -603,7 +604,8 @@ function createUnifiedCrediarioEndpoints(db, options = {}) {
         itemIds,
         notes,
         operatorName: req.user?.name || 'Balcão',
-        isAdmin
+        isAdmin,
+        skipCash: Boolean(skipCash)
       }, { queryDigifarmaFn: options.queryDigifarmaFn });
 
       res.json(result);

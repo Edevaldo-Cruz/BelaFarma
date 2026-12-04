@@ -3243,7 +3243,8 @@ async function syncCrediarioPaymentToDigifarma(db, {
   paidCharges = 0,
   paymentMethod = 'DINHEIRO',
   isFullSettlement = false,
-  selectedDfIds = []
+  selectedDfIds = [],
+  skipCash = false
 } = {}, queryDigifarmaFn = queryDigifarma) {
   if (!clienteId || Number(clienteId) <= 0) {
     return { synced: false, notApplicable: true, settledPrincipal: 0, settledCount: 0, partialCount: 0 };
@@ -3255,21 +3256,25 @@ async function syncCrediarioPaymentToDigifarma(db, {
     return { synced: false, notApplicable: true, settledPrincipal: 0, settledCount: 0, partialCount: 0 };
   }
 
-  // 1. Verificar se há CAIXA aberto no Digifarma
-  const caixas = await queryDigifarmaFn(
-    'SELECT FIRST 1 CAIXA_ID, OPERADOR_ABERTURA FROM CAIXA WHERE FECHAMENTO IS NULL ORDER BY CAIXA_ID DESC',
-    [],
-    8000
-  );
-  if (!caixas || caixas.length === 0 || !caixas[0].CAIXA_ID) {
-    return {
-      synced: false,
-      warning: 'Nenhum caixa aberto no Digifarma no momento. Pagamento salvo no Belinha; abra o caixa no Digifarma e confira a baixa.'
-    };
+  // 1. Verificar se há CAIXA aberto no Digifarma (não exigido em baixa retroativa sem caixa)
+  let caixaId = null;
+  let vendedorId = 11;
+  if (!skipCash) {
+    const caixas = await queryDigifarmaFn(
+      'SELECT FIRST 1 CAIXA_ID, OPERADOR_ABERTURA FROM CAIXA WHERE FECHAMENTO IS NULL ORDER BY CAIXA_ID DESC',
+      [],
+      8000
+    );
+    if (!caixas || caixas.length === 0 || !caixas[0].CAIXA_ID) {
+      return {
+        synced: false,
+        warning: 'Nenhum caixa aberto no Digifarma no momento. Pagamento salvo no Belinha; abra o caixa no Digifarma e confira a baixa.'
+      };
+    }
+    const caixa = caixas[0];
+    caixaId = Number(caixa.CAIXA_ID);
+    vendedorId = Number(caixa.OPERADOR_ABERTURA || 11);
   }
-  const caixa = caixas[0];
-  const caixaId = Number(caixa.CAIXA_ID);
-  const vendedorId = Number(caixa.OPERADOR_ABERTURA || 11);
 
   // 2. Consultar itens realmente em aberto no FICHARIO do Digifarma
   const dfRows = await queryDigifarmaFn(`
@@ -3402,59 +3407,62 @@ async function syncCrediarioPaymentToDigifarma(db, {
   const pm = mapPaymentMethodToDigifarmaRecebimento(paymentMethod, dfValorPago);
 
   // 4. Gravar no Firebird
-  const genRes = await queryDigifarmaFn('SELECT GEN_ID(GEN_CONTAS_RECEBIDAS, 1) AS NEW_ID FROM RDB$DATABASE', [], 5000);
-  const contrecId = Number(genRes?.[0]?.NEW_ID);
-  if (!contrecId || isNaN(contrecId)) {
-    throw new Error('Falha ao obter GEN_CONTAS_RECEBIDAS no Firebird.');
+  let contrecId = null;
+  if (!skipCash) {
+    const genRes = await queryDigifarmaFn('SELECT GEN_ID(GEN_CONTAS_RECEBIDAS, 1) AS NEW_ID FROM RDB$DATABASE', [], 5000);
+    contrecId = Number(genRes?.[0]?.NEW_ID);
+    if (!contrecId || isNaN(contrecId)) {
+      throw new Error('Falha ao obter GEN_CONTAS_RECEBIDAS no Firebird.');
+    }
+
+    await queryDigifarmaFn(`
+      INSERT INTO CONTAS_RECEBIDAS (
+        CONTREC_ID, CLIENTE_ID, CONTREC_CONVENIO, CONTREC_TOTALDEBITO,
+        CONTREC_VALORPAG, CONTREC_NRECIBO, CONTREC_TIPOPAG, CONTREC_DATAPAG,
+        CONTREC_VENCIMENTO, CONTREC_VENDEDOR, CAIXA_ID, CONTREC_VALORLIQ,
+        DINHEIRO, CHEQUE, CHEQUE_PRE, LOJA_ID, CARTAO,
+        VALOR_CORRECAO, REMESSA, ADM_CARTAO_ID, OUTROS, CONVENIO_ID
+      ) VALUES (
+        ?, ?, NULL, ?,
+        ?, NULL, ?, CURRENT_TIMESTAMP,
+        ?, ?, ?, ?,
+        ?, ?, ?, 0, ?,
+        ?, 0, ?, ?, NULL
+      )
+    `, [
+      contrecId,
+      Number(clienteId),
+      totalDebitoBefore,
+      dfValorPago,
+      tipoPagFlag,
+      oldestVencYMD,
+      vendedorId,
+      caixaId,
+      dfValorPago,
+      pm.dinheiro,
+      pm.cheque,
+      pm.chequePre,
+      pm.cartao,
+      chargesVal,
+      pm.admCartaoId,
+      pm.outros
+    ], 8000);
+
+    await queryDigifarmaFn(`
+      INSERT INTO CONTAS_RECEBIDAS_FPAGTOS (
+        CONTAS_RECEBIDAS_FPAGTO_ID, TIPO_PAGAMENTO_ID, CONTREC_ID,
+        ORDEM_ID, NSU, PARCELAS, VALOR, BANDEIRA
+      ) VALUES (
+        GEN_ID(GEN_CONTAS_RECEBIDAS_FPAGTOS, 1), ?, ?,
+        1, '', 1, ?, ?
+      )
+    `, [
+      pm.tipoPagamentoId,
+      contrecId,
+      dfValorPago,
+      pm.bandeira
+    ], 8000);
   }
-
-  await queryDigifarmaFn(`
-    INSERT INTO CONTAS_RECEBIDAS (
-      CONTREC_ID, CLIENTE_ID, CONTREC_CONVENIO, CONTREC_TOTALDEBITO,
-      CONTREC_VALORPAG, CONTREC_NRECIBO, CONTREC_TIPOPAG, CONTREC_DATAPAG,
-      CONTREC_VENCIMENTO, CONTREC_VENDEDOR, CAIXA_ID, CONTREC_VALORLIQ,
-      DINHEIRO, CHEQUE, CHEQUE_PRE, LOJA_ID, CARTAO,
-      VALOR_CORRECAO, REMESSA, ADM_CARTAO_ID, OUTROS, CONVENIO_ID
-    ) VALUES (
-      ?, ?, NULL, ?,
-      ?, NULL, ?, CURRENT_TIMESTAMP,
-      ?, ?, ?, ?,
-      ?, ?, ?, 0, ?,
-      ?, 0, ?, ?, NULL
-    )
-  `, [
-    contrecId,
-    Number(clienteId),
-    totalDebitoBefore,
-    dfValorPago,
-    tipoPagFlag,
-    oldestVencYMD,
-    vendedorId,
-    caixaId,
-    dfValorPago,
-    pm.dinheiro,
-    pm.cheque,
-    pm.chequePre,
-    pm.cartao,
-    chargesVal,
-    pm.admCartaoId,
-    pm.outros
-  ], 8000);
-
-  await queryDigifarmaFn(`
-    INSERT INTO CONTAS_RECEBIDAS_FPAGTOS (
-      CONTAS_RECEBIDAS_FPAGTO_ID, TIPO_PAGAMENTO_ID, CONTREC_ID,
-      ORDEM_ID, NSU, PARCELAS, VALOR, BANDEIRA
-    ) VALUES (
-      GEN_ID(GEN_CONTAS_RECEBIDAS_FPAGTOS, 1), ?, ?,
-      1, '', 1, ?, ?
-    )
-  `, [
-    pm.tipoPagamentoId,
-    contrecId,
-    dfValorPago,
-    pm.bandeira
-  ], 8000);
 
   for (const op of operations) {
     const prodId = op.row.PRODUTO_ID && Number(op.row.PRODUTO_ID) > 0 ? Number(op.row.PRODUTO_ID) : null;
@@ -3462,24 +3470,26 @@ async function syncCrediarioPaymentToDigifarma(db, {
     const comprador20 = String(op.row.FICHARIO_COMPRADOR || '').trim().slice(0, 20);
     const dataCompraYMD = toLocalDateYMD(op.row.FICHARIO_DATACOMPRA) || todayYMD;
 
-    // NAO chamar GEN_ID para ARQUIVO_MORTO_ID pois a trigger ARQUIVO_MORTOTRIGGER1 ja gera automaticamente
-    await queryDigifarmaFn(`
-      INSERT INTO ARQUIVO_MORTO (
-        ARQUIVO_MORTO_ID, PRODUTO_ID, CLIENTE_ID, ARQ_NOTA, ARQ_QUANTIDADE,
-        ARQ_COMPRADOR, ARQ_VALORPAG, OLD_ITEM, ARQ_DATAPAG, ARQ_DATACOMPRA, CONTREC_ID
-      ) VALUES (
-        0, ?, ?, ?, ?, ?, ?, NULL, CURRENT_DATE, ?, ?
-      )
-    `, [
-      prodId,
-      Number(clienteId),
-      notaId,
-      op.paidQty,
-      comprador20,
-      op.arqUnitVal,
-      dataCompraYMD,
-      contrecId
-    ], 8000);
+    if (!skipCash && contrecId) {
+      // NAO chamar GEN_ID para ARQUIVO_MORTO_ID pois a trigger ARQUIVO_MORTOTRIGGER1 ja gera automaticamente
+      await queryDigifarmaFn(`
+        INSERT INTO ARQUIVO_MORTO (
+          ARQUIVO_MORTO_ID, PRODUTO_ID, CLIENTE_ID, ARQ_NOTA, ARQ_QUANTIDADE,
+          ARQ_COMPRADOR, ARQ_VALORPAG, OLD_ITEM, ARQ_DATAPAG, ARQ_DATACOMPRA, CONTREC_ID
+        ) VALUES (
+          0, ?, ?, ?, ?, ?, ?, NULL, CURRENT_DATE, ?, ?
+        )
+      `, [
+        prodId,
+        Number(clienteId),
+        notaId,
+        op.paidQty,
+        comprador20,
+        op.arqUnitVal,
+        dataCompraYMD,
+        contrecId
+      ], 8000);
+    }
 
     if (op.mode === 'full') {
       await queryDigifarmaFn('DELETE FROM FICHARIO WHERE FICHARIO_ID = ?', [Number(op.row.FICHARIO_ID)], 8000);
@@ -3492,55 +3502,57 @@ async function syncCrediarioPaymentToDigifarma(db, {
     }
   }
 
-  if (pm.caixaTotalDelta > 0) {
-    await queryDigifarmaFn(`
-      UPDATE CAIXA
-      SET TOTAL_RECEBIMENTO = COALESCE(TOTAL_RECEBIMENTO, 0) + ?,
-          RECEB_DINHEIRO = COALESCE(RECEB_DINHEIRO, 0) + ?,
-          RECEB_CHEQUE = COALESCE(RECEB_CHEQUE, 0) + ?,
-          RECEB_CARTAO = COALESCE(RECEB_CARTAO, 0) + ?,
-          RECEB_OUTROS = COALESCE(RECEB_OUTROS, 0) + ?
-      WHERE CAIXA_ID = ?
-    `, [
-      pm.caixaTotalDelta,
-      pm.caixaDinheiroDelta,
-      pm.caixaChequeDelta,
-      pm.caixaCartaoDelta,
-      pm.caixaOutrosDelta,
-      caixaId
-    ], 8000);
-  }
+  if (!skipCash) {
+    if (pm.caixaTotalDelta > 0) {
+      await queryDigifarmaFn(`
+        UPDATE CAIXA
+        SET TOTAL_RECEBIMENTO = COALESCE(TOTAL_RECEBIMENTO, 0) + ?,
+            RECEB_DINHEIRO = COALESCE(RECEB_DINHEIRO, 0) + ?,
+            RECEB_CHEQUE = COALESCE(RECEB_CHEQUE, 0) + ?,
+            RECEB_CARTAO = COALESCE(RECEB_CARTAO, 0) + ?,
+            RECEB_OUTROS = COALESCE(RECEB_OUTROS, 0) + ?
+        WHERE CAIXA_ID = ?
+      `, [
+        pm.caixaTotalDelta,
+        pm.caixaDinheiroDelta,
+        pm.caixaChequeDelta,
+        pm.caixaCartaoDelta,
+        pm.caixaOutrosDelta,
+        caixaId
+      ], 8000);
+    }
 
-  const existingCaixaFp = await queryDigifarmaFn(`
-    SELECT FIRST 1 CAIXA_RECEB_FPAGTO_ID
-    FROM CAIXA_RECEB_FPAGTOS
-    WHERE CAIXA_ID = ? AND TIPO_PAGAMENTO_ID = ? AND COALESCE(BANDEIRA, '') = ?
-  `, [caixaId, pm.tipoPagamentoId, pm.bandeira], 5000);
+    const existingCaixaFp = await queryDigifarmaFn(`
+      SELECT FIRST 1 CAIXA_RECEB_FPAGTO_ID
+      FROM CAIXA_RECEB_FPAGTOS
+      WHERE CAIXA_ID = ? AND TIPO_PAGAMENTO_ID = ? AND COALESCE(BANDEIRA, '') = ?
+    `, [caixaId, pm.tipoPagamentoId, pm.bandeira], 5000);
 
-  if (existingCaixaFp && existingCaixaFp.length > 0 && existingCaixaFp[0].CAIXA_RECEB_FPAGTO_ID) {
-    await queryDigifarmaFn(
-      'UPDATE CAIXA_RECEB_FPAGTOS SET VALOR = COALESCE(VALOR, 0) + ? WHERE CAIXA_RECEB_FPAGTO_ID = ?',
-      [dfValorPago, Number(existingCaixaFp[0].CAIXA_RECEB_FPAGTO_ID)],
-      5000
-    );
-  } else {
-    await queryDigifarmaFn(`
-      INSERT INTO CAIXA_RECEB_FPAGTOS (
-        CAIXA_RECEB_FPAGTO_ID, TIPO_PAGAMENTO_ID, CAIXA_ID, BANDEIRA, VALOR
-      ) VALUES (
-        GEN_ID(GEN_CAIXA_RECEB_FPAGTO, 1), ?, ?, ?, ?
-      )
-    `, [pm.tipoPagamentoId, caixaId, pm.bandeira, dfValorPago], 5000);
-  }
+    if (existingCaixaFp && existingCaixaFp.length > 0 && existingCaixaFp[0].CAIXA_RECEB_FPAGTO_ID) {
+      await queryDigifarmaFn(
+        'UPDATE CAIXA_RECEB_FPAGTOS SET VALOR = COALESCE(VALOR, 0) + ? WHERE CAIXA_RECEB_FPAGTO_ID = ?',
+        [dfValorPago, Number(existingCaixaFp[0].CAIXA_RECEB_FPAGTO_ID)],
+        5000
+      );
+    } else {
+      await queryDigifarmaFn(`
+        INSERT INTO CAIXA_RECEB_FPAGTOS (
+          CAIXA_RECEB_FPAGTO_ID, TIPO_PAGAMENTO_ID, CAIXA_ID, BANDEIRA, VALOR
+        ) VALUES (
+          GEN_ID(GEN_CAIXA_RECEB_FPAGTO, 1), ?, ?, ?, ?
+        )
+      `, [pm.tipoPagamentoId, caixaId, pm.bandeira, dfValorPago], 5000);
+    }
 
-  try {
-    await queryDigifarmaFn(`
-      UPDATE FLUXO_CAIXA
-      SET CONTAS_RECEBIDAS = COALESCE(CONTAS_RECEBIDAS, 0) + ?
-      WHERE CAST(DATA AS DATE) = CURRENT_DATE
-    `, [dfValorPago], 5000);
-  } catch (fluxoErr) {
-    console.warn('[Crediário Unificado] Aviso ao atualizar FLUXO_CAIXA:', fluxoErr.message);
+    try {
+      await queryDigifarmaFn(`
+        UPDATE FLUXO_CAIXA
+        SET CONTAS_RECEBIDAS = COALESCE(CONTAS_RECEBIDAS, 0) + ?
+        WHERE CAST(DATA AS DATE) = CURRENT_DATE
+      `, [dfValorPago], 5000);
+    } catch (fluxoErr) {
+      console.warn('[Crediário Unificado] Aviso ao atualizar FLUXO_CAIXA:', fluxoErr.message);
+    }
   }
 
   // 5. Espelhar imediatamente no SQLite local (evita espera do sync e mantém integridade)
@@ -3606,6 +3618,7 @@ async function receiveCrediarioPayment(db, {
   notes = '',
   operatorName = 'Balcão',
   isAdmin = false,
+  skipCash = false,
   queryDigifarmaFn: payloadQueryFn
 }, options = {}) {
   const queryDigifarmaFn = options.queryDigifarmaFn || payloadQueryFn || queryDigifarma;
@@ -3614,7 +3627,7 @@ async function receiveCrediarioPayment(db, {
 
   const payVal = round2(amount);
   const requestedWaive = waiveInterest || Number(waivedInterestAmount || 0) > 0;
-  if (requestedWaive && !isAdmin) {
+  if ((requestedWaive || skipCash) && !isAdmin) {
     throw new Error('FORBIDDEN_WAIVE_INTEREST');
   }
   if (payVal <= 0 && !requestedWaive) {
@@ -3705,7 +3718,8 @@ async function receiveCrediarioPayment(db, {
           paidCharges,
           paymentMethod,
           isFullSettlement,
-          selectedDfIds
+          selectedDfIds,
+          skipCash: Boolean(skipCash)
         }, queryDigifarmaFn);
 
         if (syncRes.synced) {
@@ -3745,12 +3759,13 @@ async function receiveCrediarioPayment(db, {
       INSERT INTO card_payments (
         card_id, invoice_id, amount, payment_method, paid_at, origin, notes,
         interest_amount, waived_interest, operator_name, synced_digifarma, is_full_settlement, digifarma_contrec_id
-      ) VALUES (?, NULL, ?, ?, datetime('now', 'localtime'), 'BALCAO_CAIXA', ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, NULL, ?, ?, datetime('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       card.id,
       payVal,
       paymentMethod,
-      notes || (isFullSettlement ? `Quitação total (${paymentMethod})` : `Pagamento balcão (${paymentMethod})`),
+      skipCash ? 'AJUSTE_SEM_CAIXA' : 'BALCAO_CAIXA',
+      notes || (skipCash ? `Baixa retroativa sem caixa (${paymentMethod})` : (isFullSettlement ? `Quitação total (${paymentMethod})` : `Pagamento balcão (${paymentMethod})`)),
       paidCharges,
       waivedAmount,
       operatorName,
