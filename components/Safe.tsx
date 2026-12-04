@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Lock, Plus, ArrowUpRight, ArrowDownLeft, Trash2, History, Printer, Search, X } from 'lucide-react';
 import { SafeEntry, User } from '../types';
-import { buildSafeMonthlyStatement, escapeHtml, filterSafeEntries } from '../utils/safeStatement';
+import { buildSafeMonthlyStatement, escapeHtml, filterSafeEntries, SafeEntryTypeFilter } from '../utils/safeStatement';
 
 interface SafeProps {
   user: User;
@@ -14,6 +14,7 @@ const API_URL = '/api';
 export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
   const [entries, setEntries] = useState<SafeEntry[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<SafeEntryTypeFilter>('Todos');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({ desc: '', val: 0, type: 'Entrada' as 'Entrada' | 'Saída' });
   const [valueInput, setValueInput] = useState('0,00');
@@ -43,8 +44,8 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
   }, [fetchEntries]);
 
   const filteredEntries = useMemo(
-    () => filterSafeEntries(entries, searchQuery),
-    [entries, searchQuery]
+    () => filterSafeEntries(entries, searchQuery, typeFilter),
+    [entries, searchQuery, typeFilter]
   );
 
   const totalBalance = entries.reduce((acc, curr) => acc + (curr.type === 'Entrada' ? curr.value : -curr.value), 0);
@@ -53,7 +54,7 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
     `R$ ${val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const handlePrintStatement = () => {
-    const hasFilter = searchQuery.trim().length > 0;
+    const hasFilter = searchQuery.trim().length > 0 || typeFilter !== 'Todos';
     const targetEntries = hasFilter ? filteredEntries : entries;
 
     if (targetEntries.length === 0) {
@@ -104,7 +105,10 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
           .map(({ entry, runningBalance }) => {
             const isIn = entry.type === 'Entrada';
             return `
-              <tr>
+              <tr class="entry-row" data-type="${isIn ? 'Entrada' : 'Saída'}" data-value="${Number(entry.value) || 0}">
+                <td class="center no-print check-col">
+                  <input type="checkbox" class="entry-check" aria-label="Selecionar lançamento" />
+                </td>
                 <td class="nowrap">${formatDateTime(entry.date)}</td>
                 <td>${escapeHtml((entry.description || '').toUpperCase())}</td>
                 <td>${escapeHtml((entry.userName || '-').toUpperCase())}</td>
@@ -127,6 +131,9 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
             <table>
               <thead>
                 <tr>
+                  <th class="center no-print check-col">
+                    <input type="checkbox" class="month-check" title="Marcar/desmarcar mês" aria-label="Marcar ou desmarcar todos de ${escapeHtml(month.monthLabel)}" />
+                  </th>
                   <th>Data / Hora</th>
                   <th>Descrição</th>
                   <th>Responsável</th>
@@ -138,7 +145,8 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
               <tbody>
                 ${!hasFilter ? `
                   <tr class="opening-row">
-                    <td colspan="${hasFilter ? 4 : 5}">SALDO ANTERIOR</td>
+                    <td class="no-print check-col"></td>
+                    <td colspan="5">SALDO ANTERIOR</td>
                     <td class="num"><strong>${formatMoney(month.openingBalance)}</strong></td>
                   </tr>
                 ` : ''}
@@ -165,8 +173,21 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
           @page { size: A4; margin: 12mm; }
           * { box-sizing: border-box; }
           body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; font-size: 11px; line-height: 1.35; }
-          .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+          .toolbar { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin: -18px -18px 14px; background: rgba(248, 250, 252, 0.96); backdrop-filter: blur(6px); border-bottom: 1px solid #cbd5e1; }
+          .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+          .filter-pills { display: inline-flex; background: #e2e8f0; padding: 3px; border-radius: 7px; gap: 2px; }
+          .filter-pill { border: 0; background: transparent; color: #475569; padding: 5px 10px; border-radius: 5px; font-size: 10px; font-weight: 700; cursor: pointer; text-transform: uppercase; }
+          .filter-pill.active { background: #0f172a; color: #fff; }
+          .selected-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 5px 10px; font-size: 10px; }
+          .selected-summary span { white-space: nowrap; }
+          .btn-secondary { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 12px; font-weight: 700; font-size: 10px; cursor: pointer; text-transform: uppercase; }
+          .btn-secondary:hover { background: #f1f5f9; }
           .btn-print { background: #0f172a; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-weight: 700; font-size: 11px; cursor: pointer; text-transform: uppercase; letter-spacing: 0.04em; }
+          .check-col { width: 28px; }
+          .entry-row { cursor: pointer; }
+          .entry-row:hover td { background: #f8fafc; }
+          .entry-row.is-selected td { background: #eff6ff; }
+          .is-hidden { display: none !important; }
           .header { border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
           .header h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.02em; text-transform: uppercase; }
           .meta { font-size: 10px; color: #475569; }
@@ -205,13 +226,30 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
       </head>
       <body>
         <div class="toolbar no-print">
-          <button type="button" class="btn-print" onclick="window.print()">Imprimir / Salvar PDF</button>
+          <div class="toolbar-group">
+            <div class="filter-pills" role="group" aria-label="Filtrar por tipo">
+              <button type="button" class="filter-pill active" data-filter="Todos">Todos</button>
+              <button type="button" class="filter-pill" data-filter="Entrada">Entradas</button>
+              <button type="button" class="filter-pill" data-filter="Saída">Saídas</button>
+            </div>
+            <div class="selected-summary" id="selected-summary">
+              <span>Marcados: <strong id="sel-count">0</strong></span>
+              <span class="pos">Entradas: <strong id="sel-in">R$ 0,00</strong></span>
+              <span class="neg">Saídas: <strong id="sel-out">R$ 0,00</strong></span>
+              <span>Total: <strong id="sel-net">R$ 0,00</strong></span>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn-secondary" id="btn-clear-selection">Desmarcar todos</button>
+            <button type="button" class="btn-print" onclick="window.print()">Imprimir / Salvar PDF</button>
+          </div>
         </div>
         <div class="header">
           <div>
             <h1>Extrato do Cofre — Drogaria Bela Farma</h1>
             <div class="meta">Período: ${periodLabel} • Emitido em ${new Date().toLocaleString('pt-BR')}</div>
-            ${hasFilter ? `<div class="filter-tag">Filtro por nome: "${escapeHtml(searchQuery.trim())}"</div>` : ''}
+            ${searchQuery.trim() ? `<div class="filter-tag">Filtro por nome: "${escapeHtml(searchQuery.trim())}"</div>` : ''}
+            ${typeFilter !== 'Todos' ? `<div class="filter-tag">Tipo: ${escapeHtml(typeFilter)}</div>` : ''}
           </div>
           <div class="meta" style="text-align:right;">
             Responsável pela emissão:<br /><strong>${escapeHtml(user.name)}</strong>
@@ -256,7 +294,93 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
         <h2>Extrato Detalhado por Mês</h2>
         ${monthlyDetailBlocks}
 
-        <script>window.onload = () => { window.print(); };</script>
+        <script>
+          (function () {
+            const fmt = (v) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const selCount = document.getElementById('sel-count');
+            const selIn = document.getElementById('sel-in');
+            const selOut = document.getElementById('sel-out');
+            const selNet = document.getElementById('sel-net');
+
+            function updateSelectionTotals() {
+              let count = 0, sumIn = 0, sumOut = 0;
+              document.querySelectorAll('.entry-row').forEach((row) => {
+                const cb = row.querySelector('.entry-check');
+                const checked = !!(cb && cb.checked);
+                row.classList.toggle('is-selected', checked);
+                if (checked && !row.classList.contains('is-hidden')) {
+                  count++;
+                  const val = parseFloat(row.dataset.value || '0') || 0;
+                  if (row.dataset.type === 'Entrada') sumIn += val;
+                  else sumOut += val;
+                }
+              });
+              const net = sumIn - sumOut;
+              selCount.textContent = String(count);
+              selIn.textContent = '+ ' + fmt(sumIn);
+              selOut.textContent = '- ' + fmt(sumOut);
+              selNet.textContent = (net < 0 ? '- ' : '') + fmt(Math.abs(net));
+              selNet.className = net > 0 ? 'pos' : net < 0 ? 'neg' : '';
+
+              document.querySelectorAll('.month-block').forEach((block) => {
+                const visibleChecks = Array.from(block.querySelectorAll('.entry-row:not(.is-hidden) .entry-check'));
+                const monthCb = block.querySelector('.month-check');
+                if (monthCb) {
+                  monthCb.checked = visibleChecks.length > 0 && visibleChecks.every((c) => c.checked);
+                  monthCb.indeterminate = visibleChecks.some((c) => c.checked) && !monthCb.checked;
+                }
+              });
+            }
+
+            document.querySelectorAll('.entry-row').forEach((row) => {
+              row.addEventListener('click', (e) => {
+                if (e.target && e.target.classList && e.target.classList.contains('entry-check')) return;
+                const cb = row.querySelector('.entry-check');
+                if (cb) { cb.checked = !cb.checked; updateSelectionTotals(); }
+              });
+              const cb = row.querySelector('.entry-check');
+              if (cb) cb.addEventListener('change', updateSelectionTotals);
+            });
+
+            document.querySelectorAll('.month-check').forEach((monthCb) => {
+              monthCb.addEventListener('change', () => {
+                const block = monthCb.closest('.month-block');
+                if (!block) return;
+                block.querySelectorAll('.entry-row:not(.is-hidden) .entry-check').forEach((cb) => {
+                  cb.checked = monthCb.checked;
+                });
+                updateSelectionTotals();
+              });
+            });
+
+            document.getElementById('btn-clear-selection').addEventListener('click', () => {
+              document.querySelectorAll('.entry-check, .month-check').forEach((cb) => {
+                cb.checked = false;
+                cb.indeterminate = false;
+              });
+              updateSelectionTotals();
+            });
+
+            document.querySelectorAll('.filter-pill').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const filter = btn.dataset.filter || 'Todos';
+                document.querySelectorAll('.filter-pill').forEach((b) => b.classList.toggle('active', b === btn));
+                document.querySelectorAll('.month-block').forEach((block) => {
+                  let visibleInMonth = 0;
+                  block.querySelectorAll('.entry-row').forEach((row) => {
+                    const show = filter === 'Todos' || row.dataset.type === filter;
+                    row.classList.toggle('is-hidden', !show);
+                    if (show) visibleInMonth++;
+                  });
+                  block.classList.toggle('is-hidden', visibleInMonth === 0);
+                  const countEl = block.querySelector('.month-count');
+                  if (countEl) countEl.textContent = visibleInMonth + ' lançamento(s)';
+                });
+                updateSelectionTotals();
+              });
+            });
+          })();
+        </script>
       </body>
       </html>`);
     win.document.close();
@@ -373,32 +497,50 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
             <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
               <History className="w-4 h-4" /> Movimentações
             </h3>
-            {searchQuery.trim() && (
+            {(searchQuery.trim() || typeFilter !== 'Todos') && (
               <span className="px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase">
                 {filteredEntries.length} de {entries.length}
               </span>
             )}
           </div>
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nome (descrição ou responsável)..."
-              aria-label="Buscar movimentações por nome"
-              className="w-full pl-10 pr-9 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-slate-400 dark:focus:border-slate-500 transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Limpar busca"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700" role="group" aria-label="Filtrar por tipo de movimentação">
+              {(['Todos', 'Entrada', 'Saída'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setTypeFilter(option)}
+                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors ${
+                    typeFilter === option
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {option === 'Todos' ? 'Todos' : option === 'Entrada' ? 'Entradas' : 'Saídas'}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar por nome (descrição ou responsável)..."
+                aria-label="Buscar movimentações por nome"
+                className="w-full pl-10 pr-9 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-slate-400 dark:focus:border-slate-500 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Movimentações do cofre">

@@ -50,14 +50,23 @@ function normalizeSearchText(value: string): string {
     .trim();
 }
 
+export type SafeEntryTypeFilter = 'Todos' | 'Entrada' | 'Saída';
+
 /**
- * Filters safe entries by description or responsible user name, ignoring accents and case.
+ * Filters safe entries by type and by description or responsible user name, ignoring accents and case.
  */
-export function filterSafeEntries(entries: SafeEntry[], searchQuery: string): SafeEntry[] {
+export function filterSafeEntries(
+  entries: SafeEntry[],
+  searchQuery: string,
+  typeFilter: SafeEntryTypeFilter = 'Todos'
+): SafeEntry[] {
   const normalizedQuery = normalizeSearchText(searchQuery);
-  if (!normalizedQuery) return entries;
 
   return entries.filter((entry) => {
+    if (typeFilter !== 'Todos' && entry.type !== typeFilter) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
     const description = normalizeSearchText(entry.description || '');
     const userName = normalizeSearchText(entry.userName || '');
     return description.includes(normalizedQuery) || userName.includes(normalizedQuery);

@@ -47,6 +47,16 @@ test('filterSafeEntries filters by description and userName ignoring case and ac
 
   const all = filterSafeEntries(sampleEntries, '   ');
   assert.equal(all.length, 4);
+
+  const onlyIn = filterSafeEntries(sampleEntries, '', 'Entrada');
+  assert.equal(onlyIn.length, 3);
+
+  const onlyOut = filterSafeEntries(sampleEntries, '', 'Saída');
+  assert.equal(onlyOut.length, 1);
+  assert.equal(onlyOut[0].id, '3');
+
+  const mariaIn = filterSafeEntries(sampleEntries, 'maria', 'Entrada');
+  assert.equal(mariaIn.length, 2);
 });
 
 test('buildSafeMonthlyStatement groups chronologically by month with running balances', () => {
