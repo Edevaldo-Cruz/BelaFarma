@@ -177,6 +177,8 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
           .summary-card strong { font-size: 14px; }
           h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: #334155; margin: 16px 0 6px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
           table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+          thead { display: table-header-group; }
+          tr { break-inside: avoid; }
           th, td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; text-align: left; vertical-align: middle; }
           th { background: #f1f5f9; font-size: 9px; text-transform: uppercase; color: #475569; white-space: nowrap; }
           .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -188,11 +190,11 @@ export const Safe: React.FC<SafeProps> = ({ user, onLog }) => {
           .badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 8px; font-weight: 700; }
           .badge-in { background: #d1fae5; color: #065f46; }
           .badge-out { background: #fee2e2; color: #991b1b; }
-          .month-block { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; break-inside: avoid-page; }
-          .month-header { background: #0f172a; color: #fff; padding: 7px 10px; font-weight: 700; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
+          .month-block { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 8px; }
+          .month-header { background: #0f172a; color: #fff; padding: 7px 10px; font-weight: 700; font-size: 11px; display: flex; justify-content: space-between; align-items: center; break-after: avoid; border-radius: 7px 7px 0 0; }
           .month-count { font-size: 10px; opacity: 0.8; font-weight: 400; }
           .opening-row td { background: #f8fafc; font-size: 10px; font-weight: 700; color: #475569; }
-          .month-totals { display: grid; grid-template-columns: repeat(${hasFilter ? 3 : 4}, 1fr); gap: 8px; padding: 8px 10px; background: #f1f5f9; border-top: 1px solid #cbd5e1; }
+          .month-totals { display: grid; grid-template-columns: repeat(${hasFilter ? 3 : 4}, 1fr); gap: 8px; padding: 8px 10px; background: #f1f5f9; border-top: 1px solid #cbd5e1; break-inside: avoid; border-radius: 0 0 7px 7px; }
           .month-totals small { display: block; font-size: 9px; text-transform: uppercase; color: #64748b; }
           .month-totals strong { font-size: 12px; font-variant-numeric: tabular-nums; }
           @media print {
