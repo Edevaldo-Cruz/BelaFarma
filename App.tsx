@@ -67,6 +67,7 @@ import { CardMachineReconcileModal } from "./components/CardMachineReconcileModa
 import { MuralModal } from "./components/MuralModal";
 import { CentralCompras } from "./components/CentralCompras";
 import { BelaPedPortal } from "./components/compras/BelaPedPortal";
+import { PromoVigiaAlertBanner } from "./components/compras/PromoVigiaAlertBanner";
 import { TriagemFaltasPage } from "./components/compras/TriagemFaltasPage";
 import { EstoqueIdealModal } from "./components/compras/EstoqueIdealModal";
 import { VersionNotifier } from "./components/VersionNotifier";
@@ -1556,6 +1557,13 @@ const App: React.FC = () => {
     return (
       <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0b2545]">
         <PwaUpdater />
+        <PromoVigiaAlertBanner
+          compacto
+          onAbrirRadar={() => {
+            localStorage.setItem('belaped_open_tab', 'vigia_promocoes');
+            handleNavigate('belaped');
+          }}
+        />
         <BelinhaPDV currentUser={user} isStandaloneWindow={true} onNavigate={handleNavigate} />
       </div>
     );
@@ -1568,6 +1576,14 @@ const App: React.FC = () => {
     >
       <PwaUpdater />
       <VersionNotifier />
+      {user.role === UserRole.ADM && (
+        <PromoVigiaAlertBanner
+          onAbrirRadar={() => {
+            localStorage.setItem('belaped_open_tab', 'vigia_promocoes');
+            handleNavigate('belaped');
+          }}
+        />
+      )}
       {menuLayoutMode === 'topbar' && (
         <TopMenuBar
           user={user}

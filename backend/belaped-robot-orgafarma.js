@@ -554,6 +554,30 @@ class OrgafarmaRobot {
       return pedidosHelper.criarRespostaPedidos({ sucesso: false, erro: err.message });
     }
   }
+
+  /**
+   * Captura ofertas/promoções do catálogo ServCli em memória (Vigia de Promoções)
+   */
+  async capturarPromocoesBanners() {
+    const itens = [];
+    if (this.catalogoPorEan && this.catalogoPorEan.size > 0) {
+      for (const [ean, raw] of this.catalogoPorEan.entries()) {
+        const estoque = parseFloat(raw.ESTOQUE || raw.SALDO || raw.QTDE_DISP || 0);
+        const preco = parseFloat(raw.PRECO_LIQUIDO || raw.PRECO || 0);
+        const descPct = parseFloat(raw.DESCONTO || raw.PERC_DESCONTO || raw.DESC_PADRAO || 0);
+        const isPromo = Boolean(raw.PROMOCAO || raw.OFERTA || descPct >= 35);
+        if (preco > 0 && estoque > 0 && isPromo) {
+          itens.push({
+            ean: String(ean).replace(/\D/g, ''),
+            descricao: String(raw.DESCRICAO || '').trim(),
+            laboratorio: String(raw.LABORATORIO || raw.FABRICANTE || '').trim(),
+            preco
+          });
+        }
+      }
+    }
+    return itens.length > 0 ? [{ titulo: 'Ofertas & Descontos Orgafarma', itens }] : [];
+  }
 }
 
 module.exports = OrgafarmaRobot;

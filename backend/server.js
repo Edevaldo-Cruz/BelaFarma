@@ -4427,6 +4427,27 @@ cron.schedule('30 8 * * 1-6', async () => {
 }, { timezone: 'America/Sao_Paulo' });
 console.log('[CRON] 🏢 Sincronização de fornecedores Digifarma agendada para 08:30 (Seg-Sáb).');
 
+// ============================================================================
+// CRON: VIGIA DE PROMOÇÕES & BANNERS MULTI-PORTAL (08:15 e 13:30, Seg-Sáb)
+// ============================================================================
+const promoWatcherService = require('./services/promo-watcher.service');
+try { promoWatcherService.ensurePromoWatcherSchema(db); } catch (_) {}
+
+const executarCronVigiaPromocoes = async (horarioTag) => {
+  try {
+    console.log(`[CRON] 🔥 [${horarioTag}] Iniciando Vigia de Promoções & Banners nos 7 portais...`);
+    const res = await promoWatcherService.executarVarreduraPromocoes(db);
+    require('./services/watcher.service.js').registerServiceRun('vigia_promocoes', res?.sucesso ? 'SUCCESS' : 'FAILED', res?.erro || '');
+  } catch (err) {
+    console.error(`[CRON] 🔥 Erro no Vigia de Promoções (${horarioTag}):`, err.message);
+    require('./services/watcher.service.js').registerServiceRun('vigia_promocoes', 'FAILED', err.message);
+  }
+};
+
+cron.schedule('15 8 * * 1-6', () => executarCronVigiaPromocoes('08:15'), { timezone: 'America/Sao_Paulo' });
+cron.schedule('30 13 * * 1-6', () => executarCronVigiaPromocoes('13:30'), { timezone: 'America/Sao_Paulo' });
+console.log('[CRON] 🔥 Vigia de Promoções & Banners agendado para 08:15 e 13:30 (Seg-Sáb).');
+
 // Endpoint para disparar sincronização manual a qualquer momento
 app.post('/api/erp/fornecedores/sincronizar-digifarma', async (req, res) => {
   try {

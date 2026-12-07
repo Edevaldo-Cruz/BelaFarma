@@ -925,6 +925,66 @@ class OrienteRobot {
     }
   }
 
+  /**
+   * Captura banners e ofertas/promoções da Oriente Farma (Vigia de Promoções)
+   */
+  async capturarPromocoesBanners() {
+    if (!this.page) return [];
+    const itens = [];
+    const vistos = new Set();
+    let titulo = 'Ofertas & Campanhas Oriente Farma';
+    let bannerUrl = null;
+    try {
+      const onResp = async (res) => {
+        const u = res.url();
+        if ((u.includes('/api/produtos') || u.includes('/api/promoc') || u.includes('/api/campanh') || u.includes('/api/oferta')) && (res.headers()['content-type'] || '').includes('json')) {
+          try {
+            const j = await res.json();
+            const arr = Array.isArray(j) ? j : (Array.isArray(j?.items) ? j.items : (Array.isArray(j?.dados) ? j.dados : []));
+            for (const p of arr) {
+              const ean = String(p.codigoBarras || p.ean || '').replace(/\D/g, '');
+              const preco = Number(p.precoComST || p.precoFinal || p.precoLiquido || p.preco || 0);
+              const descPct = Number(p.percentualDesconto || p.desconto || 0);
+              const temEstoque = p.estoque === undefined || Number(p.estoque) > 0;
+              if (ean.length >= 8 && preco > 0 && temEstoque && (descPct >= 25 || p.emPromocao || p.promocao || u.includes('promoc') || u.includes('oferta')) && !vistos.has(ean)) {
+                vistos.add(ean);
+                itens.push({
+                  ean,
+                  descricao: String(p.descricao || p.nome || '').trim(),
+                  laboratorio: String(p.laboratorio || p.fabricante || '').trim(),
+                  preco
+                });
+              }
+            }
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.goto('https://pedidoweb.orientefarma.com.br/', { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2500));
+
+      const banner = await this.page.evaluate(() => {
+        const img = Array.from(document.querySelectorAll('img')).find(i => (i.naturalWidth || 0) >= 350);
+        return img ? { alt: img.alt || '', src: img.src || null } : null;
+      }).catch(() => null);
+      if (banner?.src) bannerUrl = banner.src;
+      if (banner?.alt) titulo = banner.alt;
+
+      // Também tenta abrir a aba de ofertas/promoções se existir
+      await this.page.evaluate(() => {
+        const el = Array.from(document.querySelectorAll('a, button')).find(e => /promo[çc]|oferta|campanha|destaque/i.test((e.innerText || '').trim()));
+        if (el) el.click();
+      }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2500));
+
+      this.page.off('response', onResp);
+    } catch (err) {
+      console.warn('[OrienteRobot] Aviso capturarPromocoesBanners:', err.message);
+    }
+    return itens.length > 0 ? [{ titulo, bannerUrl, itens }] : [];
+  }
+
   async fechar() {
     if (this.browser) {
       console.log('[OrienteRobot] Encerrando navegador Oriente Farma...');

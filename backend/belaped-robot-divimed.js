@@ -656,6 +656,61 @@ class DivimedRobot {
     }
   }
 
+  /**
+   * Captura banners e ofertas/promoções da Divimed (Vigia de Promoções)
+   */
+  async capturarPromocoesBanners() {
+    if (!this.page) return [];
+    const itens = [];
+    const vistos = new Set();
+    let titulo = 'Ofertas & Campanhas Divimed';
+    let bannerUrl = null;
+    try {
+      const onResp = async (res) => {
+        const u = res.url();
+        if ((u.includes('produt') || u.includes('oferta') || u.includes('promo') || u.includes('campanh')) && (res.headers()['content-type'] || '').includes('json')) {
+          try {
+            const j = await res.json();
+            const arr = Array.isArray(j) ? j : (Array.isArray(j?.data) ? j.data : (Array.isArray(j?.items) ? j.items : (Array.isArray(j?.produtos) ? j.produtos : [])));
+            for (const p of arr) {
+              const ean = String(p.ean || p.codigoBarras || p.barras || '').replace(/\D/g, '');
+              const preco = Number(p.precoLiquido || p.valorLiquido || p.preco || p.valor || 0);
+              const descPct = Number(p.desconto || p.percentualDesconto || 0);
+              if (ean.length >= 8 && preco > 0 && (descPct >= 20 || p.promocao || p.oferta || u.includes('oferta') || u.includes('promo')) && !vistos.has(ean)) {
+                vistos.add(ean);
+                itens.push({
+                  ean,
+                  descricao: String(p.descricao || p.nome || '').trim(),
+                  laboratorio: String(p.fabricante || p.laboratorio || '').trim(),
+                  preco
+                });
+              }
+            }
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      await this.page.goto('https://divimed.artpedidoweb.com.br/#/inicio', { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2500));
+
+      const banner = await this.page.evaluate(() => {
+        const img = Array.from(document.querySelectorAll('img')).find(i => (i.naturalWidth || 0) >= 300);
+        const btnOferta = Array.from(document.querySelectorAll('a, button, div, span')).find(e => /promo[çc]|oferta|campanha|feir/i.test((e.innerText || '').trim()));
+        if (btnOferta) btnOferta.click();
+        return img ? { alt: img.alt || '', src: img.src || null } : null;
+      }).catch(() => null);
+      if (banner?.src) bannerUrl = banner.src;
+      if (banner?.alt) titulo = banner.alt;
+
+      await new Promise(r => setTimeout(r, 2500));
+      this.page.off('response', onResp);
+    } catch (err) {
+      console.warn('[DivimedRobot] Aviso capturarPromocoesBanners:', err.message);
+    }
+    return itens.length > 0 ? [{ titulo, bannerUrl, itens }] : [];
+  }
+
   async fechar() {
     if (this.browser) {
       console.log('[DivimedRobot] Fechando navegador...');

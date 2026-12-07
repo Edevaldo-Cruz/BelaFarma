@@ -715,6 +715,59 @@ class DpcRobot {
     }
   }
 
+  /**
+   * Captura banners e produtos da aba "Ofertas Exclusivas" da DPC (Vigia de Promoções)
+   */
+  async capturarPromocoesBanners() {
+    if (!this.page) return [];
+    const itens = [];
+    const vistos = new Set();
+    let bannerUrl = null;
+    try {
+      const onResp = async (res) => {
+        const u = res.url();
+        if ((u.includes('/produto') || u.includes('/oferta') || u.includes('/campanha') || u.includes('/vitrine')) && (res.headers()['content-type'] || '').includes('json')) {
+          try {
+            const j = await res.json();
+            const arr = Array.isArray(j) ? j : (Array.isArray(j?.data) ? j.data : (Array.isArray(j?.produtos) ? j.produtos : (Array.isArray(j?.items) ? j.items : [])));
+            for (const p of arr) {
+              const ean = String(p.ean || p.codbar || p.codigo_barras || p.gtin || '').replace(/\D/g, '');
+              const preco = Number(p.preco_liquido || p.preco_venda || p.preco_oferta || p.valor || p.preco || 0);
+              const desc = String(p.descricao || p.nome || '').trim();
+              if (ean.length >= 8 && preco > 0 && !vistos.has(ean)) {
+                vistos.add(ean);
+                itens.push({ ean, descricao: desc, laboratorio: String(p.marca || p.fabricante || '').trim(), preco });
+              }
+            }
+          } catch (_) {}
+        }
+      };
+      this.page.on('response', onResp);
+
+      // Tenta clicar em "Ofertas Exclusivas" ou navegar direto
+      const clicou = await this.page.evaluate(() => {
+        const els = Array.from(document.querySelectorAll('a, button, span, li'));
+        const alvo = els.find(e => /ofertas?\s*exclusivas?|promo[çc][õo]es|ofertas/i.test((e.innerText || '').trim()));
+        if (alvo) { alvo.click(); return true; }
+        return false;
+      });
+      if (!clicou) {
+        await this.page.goto('https://dpcnet.com.br/ofertas', { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+      }
+      await new Promise(r => setTimeout(r, 3500));
+
+      bannerUrl = await this.page.evaluate(() => {
+        const img = Array.from(document.querySelectorAll('img')).find(i => (i.naturalWidth || 0) >= 300);
+        return img ? img.src : null;
+      }).catch(() => null);
+
+      this.page.off('response', onResp);
+    } catch (err) {
+      console.warn('[DpcRobot] Aviso capturarPromocoesBanners:', err.message);
+    }
+    return itens.length > 0 ? [{ titulo: 'Ofertas Exclusivas DPC', bannerUrl, itens }] : [];
+  }
+
   async fechar() {
     if (this.browser) {
       console.log('[DpcRobot] Encerrando navegador DPC...');

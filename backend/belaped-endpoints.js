@@ -9880,6 +9880,87 @@ function belapedEndpoints(db) {
     }
   });
 
+  // ============================================================================
+  // VIGIA DE PROMOÇÕES & BANNERS MULTI-PORTAL
+  // ============================================================================
+  const promoWatcher = require('./services/promo-watcher.service');
+  try { promoWatcher.ensurePromoWatcherSchema(db); } catch (e) { console.warn('[PromoWatcher] Schema warn:', e.message); }
+
+  router.get('/promocoes-vigia', (req, res) => {
+    try {
+      const limite = Math.min(50, Math.max(5, parseInt(req.query.limite, 10) || 20));
+      const campanhas = promoWatcher.listarCampanhas(db, limite);
+      res.json({
+        success: true,
+        estado: promoWatcher.getEstadoExecucao(),
+        campanhas
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.get('/promocoes-vigia/alertas-ativos', (req, res) => {
+    try {
+      const alertas = promoWatcher.listarAlertasAtivos(db);
+      res.json({
+        success: true,
+        alertas,
+        estado: promoWatcher.getEstadoExecucao()
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.get('/promocoes-vigia/status', (req, res) => {
+    res.json({ success: true, estado: promoWatcher.getEstadoExecucao() });
+  });
+
+  router.post('/promocoes-vigia/varrer', (req, res) => {
+    try {
+      const estado = promoWatcher.getEstadoExecucao();
+      if (estado.emAndamento) {
+        return res.json({ success: true, jaEmAndamento: true, message: 'Varredura já está em andamento.', estado });
+      }
+      const { portais, forcarReanalise } = req.body || {};
+      // Dispara em background para não travar a requisição HTTP
+      promoWatcher.executarVarreduraPromocoes(db, { portais, forcarReanalise: Boolean(forcarReanalise) })
+        .catch(err => console.error('[PromoWatcher] Erro na varredura manual:', err.message));
+      res.json({
+        success: true,
+        message: 'Vigia de Promoções iniciado em segundo plano!',
+        estado: promoWatcher.getEstadoExecucao()
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/promocoes-vigia/:id/enviar-carrinho', async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!id) return res.status(400).json({ success: false, error: 'ID de campanha inválido.' });
+      const { itens } = req.body || {};
+      const resultado = await promoWatcher.enviarCampanhaParaCarrinho(db, id, itens || null);
+      res.json({ success: Boolean(resultado.sucesso), ...resultado });
+    } catch (err) {
+      console.error('[PromoWatcher] Erro ao enviar campanha ao carrinho:', err.message);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/promocoes-vigia/:id/dispensar', (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!id) return res.status(400).json({ success: false, error: 'ID de campanha inválido.' });
+      promoWatcher.dispensarCampanha(db, id);
+      res.json({ success: true, message: 'Alerta de promoção dispensado.' });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 }
 

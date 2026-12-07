@@ -864,6 +864,64 @@ class ProfarmaRobot {
     }
   }
 
+  /**
+   * Captura banners de promoções/feirões e itens promocionais da Profarma (Vigia de Promoções)
+   */
+  async capturarPromocoesBanners() {
+    if (!this.page) return [];
+    const campanhas = [];
+    try {
+      // 1. Verifica banners na home (ex: Feirão, Lança+, Campanhas)
+      await this.page.goto('https://pedido.profarma.com.br/', { waitUntil: 'networkidle2', timeout: 25000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 2000));
+
+      const bannersInfo = await this.page.evaluate(() => {
+        const imgs = Array.from(document.querySelectorAll('img')).filter(img => {
+          const w = img.naturalWidth || img.width || 0;
+          const alt = (img.alt || '').toLowerCase();
+          const src = (img.src || '').toLowerCase();
+          return w >= 250 || /banner|feir|promo|oferta|campanha/i.test(alt + ' ' + src);
+        });
+        return imgs.slice(0, 4).map(img => ({
+          titulo: (img.alt || '').trim() || 'Banner Promocional Profarma',
+          bannerUrl: img.src || null
+        }));
+      });
+
+      // 2. Carrega catálogo em memória e extrai itens em oferta / alto desconto / campanha
+      await this._garantirCatalogo().catch(() => {});
+      const itensPromo = [];
+      if (Array.isArray(this.catalogo) && this.catalogo.length > 0) {
+        for (const it of this.catalogo) {
+          const preco = Number(it.preco || it.precoLiquido || it.valor || 0);
+          const descPct = Number(it.desconto || it.percentualDesconto || 0);
+          const ean = String(it.ean || it.codigoBarras || '').replace(/\D/g, '');
+          const emEstoque = it.disponivel !== false && it.semEstoque !== true;
+          if (ean.length >= 8 && preco > 0 && emEstoque && (descPct >= 25 || it.promocao || it.campanha || it.feirao)) {
+            itensPromo.push({
+              ean,
+              descricao: String(it.descricao || it.nome || '').trim(),
+              laboratorio: String(it.laboratorio || it.fabricante || '').trim(),
+              preco
+            });
+          }
+        }
+      }
+
+      if (itensPromo.length > 0) {
+        const primeiroBanner = bannersInfo[0] || {};
+        campanhas.push({
+          titulo: primeiroBanner.titulo || 'Feirão / Ofertas Profarma',
+          bannerUrl: primeiroBanner.bannerUrl || null,
+          itens: itensPromo
+        });
+      }
+    } catch (err) {
+      console.warn('[ProfarmaRobot] Aviso capturarPromocoesBanners:', err.message);
+    }
+    return campanhas;
+  }
+
   async fechar() {
     if (this.browser) {
       console.log('[ProfarmaRobot] Encerrando navegador...');

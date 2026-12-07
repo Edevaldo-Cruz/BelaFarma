@@ -62,7 +62,8 @@ import {
   Check,
   Copy,
   Menu,
-  PackageCheck
+  PackageCheck,
+  Flame
 } from 'lucide-react';
 import { User } from '../../types';
 import { useToast } from '../ToastContext';
@@ -78,13 +79,14 @@ import BelaPedDecisaoTab from './BelaPedDecisaoTab';
 import BelaPedCotacoesMatrizTab from './BelaPedCotacoesMatrizTab';
 import { BelaPedPesquisaPrecosTab } from './BelaPedPesquisaPrecosTab';
 import BelaPedPromocoesWhatsappTab from './BelaPedPromocoesWhatsappTab';
+import { BelaPedPromoVigiaTab } from './BelaPedPromoVigiaTab';
 import { VersionModal } from '../VersionModal';
 
 interface BelaPedPortalProps {
   user: User;
   theme: 'light' | 'dark';
   onNavigate?: (view: any) => void;
-  initialTab?: 'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador';
+  initialTab?: 'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador';
 }
 
 interface FaltaItem7d {
@@ -218,7 +220,14 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   const { addToast } = useToast();
   
   // Abas de Navegação do BelaPed (Decisão de Compras como aba inicial prioritária)
-  const [activeTab, setActiveTab] = useState<'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador'>(initialTab || 'decisao');
+  const [activeTab, setActiveTab] = useState<'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador'>(() => {
+    const saved = localStorage.getItem('belaped_open_tab');
+    if (saved === 'vigia_promocoes') {
+      localStorage.removeItem('belaped_open_tab');
+      return 'vigia_promocoes';
+    }
+    return initialTab || 'decisao';
+  });
   const [produtoSimuladorId, setProdutoSimuladorId] = useState<number | null>(null);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
 
@@ -3996,6 +4005,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   // Lista enxuta de Módulos Principais (fluxo simplificado) + Ferramentas Avançadas recolhidas
   const modulosNav = useMemo(() => [
     { id: 'decisao' as const, label: '🛒 Lista de Compras', shortLabel: 'Compras', icon: <ShoppingCart className="w-4 h-4 text-cyan-400" />, badge: itensPendentesDecisaoCount },
+    { id: 'vigia_promocoes' as const, label: '🔥 Vigia Promoções', shortLabel: 'Promoções', icon: <Flame className="w-4 h-4 text-orange-400" />, badge: 0 },
     { id: 'cotacao' as const, label: '🌐 Portais & Carrinhos', shortLabel: 'Carrinhos', icon: <Globe className="w-4 h-4 text-emerald-400" />, badge: carrinhosOtimizados.length },
     { id: 'pedidos' as const, label: '📦 Pedidos & Notas', shortLabel: 'Pedidos', icon: <FileText className="w-4 h-4 text-amber-400" />, badge: 0 },
     { id: 'cotacoes_matriz' as const, label: '📊 Matriz de Preços', shortLabel: 'Preços', icon: <Table className="w-4 h-4 text-blue-400" />, badge: 0 }
@@ -4520,6 +4530,13 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
             setJanelaAlvoSelecionada={handleMudarJanelaAlvo}
             abaInicial={activeTab === 'oportunidades' ? 'oportunidades' : 'pedido_semana'}
           />
+        )}
+
+        {/* ─── ABA: VIGIA DE PROMOÇÕES & BANNERS MULTI-PORTAL ─── */}
+        {activeTab === 'vigia_promocoes' && (
+          <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar p-3 sm:p-4 max-w-7xl mx-auto w-full">
+            <BelaPedPromoVigiaTab theme={theme} />
+          </div>
         )}
 
         {/* ─── ABA: PROMOÇÃO WHATSAPP (RADAR DE OFERTAS MINERADAS — TELA DEDICADA) ─── */}
