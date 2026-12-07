@@ -9961,6 +9961,30 @@ function belapedEndpoints(db) {
     }
   });
 
+  // ============================================================================
+  // ECONOMIA REAL NAS COMPRAS (AUDITORIA RETROATIVA VIA NFs DO DIGIFARMA)
+  // ============================================================================
+  const economiaComprasService = require('./services/economia-compras.service');
+
+  router.get('/economia-retroativa', async (req, res) => {
+    try {
+      const { dataInicio, dataFim, distribuidora, tipo, busca, forcar, limite } = req.query;
+      const dados = await economiaComprasService.calcularEconomiaRetroativa({
+        dataInicio,
+        dataFim,
+        distribuidora: distribuidora || 'TODAS',
+        tipo: tipo || 'TODOS',
+        busca: busca || '',
+        forcar: forcar === 'true' || forcar === '1',
+        limiteItens: limite ? parseInt(limite, 10) : 300
+      });
+      res.json({ success: true, ...dados });
+    } catch (err) {
+      console.error('[EconomiaRetroativa] Erro ao calcular economia:', err.message);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 }
 
