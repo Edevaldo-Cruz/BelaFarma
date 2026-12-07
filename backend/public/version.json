@@ -1,9 +1,49 @@
 {
   "version": "1.2.6",
-  "commitHash": "a37b892",
-  "commitMessage": "fix(caderninho): desabilitar bloqueio silencioso HTML5 no formulario de pagamento e exibir erro explicito",
-  "buildTime": "02/12/2026, 12:18:13",
+  "commitHash": "f76bf7d",
+  "commitMessage": "feat(belaped): tela retroativa de Economia Real nas Compras via NFs do Digifarma",
+  "buildTime": "07/12/2026, 17:24:41",
   "recentCommits": [
+    {
+      "hash": "f76bf7d",
+      "date": "07/12/2026",
+      "message": "feat(belaped): tela retroativa de Economia Real nas Compras via NFs do Digifarma"
+    },
+    {
+      "hash": "5d02af8",
+      "date": "07/12/2026",
+      "message": "feat(belaped): vigia automatico de promocoes e banners multi-portal com alertas Belinha e PDV"
+    },
+    {
+      "hash": "43f1be4",
+      "date": "04/12/2026",
+      "message": "feat(crediario): adicionar baixa retroativa sem lancar no caixa"
+    },
+    {
+      "hash": "c11750d",
+      "date": "04/12/2026",
+      "message": "feat(cofre): filtro entradas/saidas, selecao de lancamentos e soma no extrato"
+    },
+    {
+      "hash": "0043116",
+      "date": "04/12/2026",
+      "message": "fix(cofre): melhorar quebra de pagina na impressao do extrato"
+    },
+    {
+      "hash": "f5e1735",
+      "date": "04/12/2026",
+      "message": "feat(cofre): adicionar busca por nome e impressao de extrato mensal"
+    },
+    {
+      "hash": "6b56ee7",
+      "date": "02/12/2026",
+      "message": "feat(fiscal): espelhamento automatico anti-duplicidade de XMLs NFC-e para o Digifarma"
+    },
+    {
+      "hash": "30a40cd",
+      "date": "02/12/2026",
+      "message": "feat(crediario): incluir pendencias cadastrais na API e botao Imprimir Lista A4 na Central do Crediario"
+    },
     {
       "hash": "a37b892",
       "date": "01/12/2026",
@@ -63,46 +103,6 @@
       "hash": "fe5aa5b",
       "date": "29/11/2026",
       "message": "feat(triagem): substituir listas antigas pela cotacao limpa dos 20 grupos da conversa"
-    },
-    {
-      "hash": "75ef2a6",
-      "date": "29/11/2026",
-      "message": "feat(triagem): adicionar seed automatico versionado para Cotacao Externa no servidor"
-    },
-    {
-      "hash": "101531a",
-      "date": "29/11/2026",
-      "message": "feat(triagem): criar aba Cotacao Externa (Antigravity) em TriagemFaltasPage e remover aba indevida de Pedidos"
-    },
-    {
-      "hash": "c51136c",
-      "date": "29/11/2026",
-      "message": "feat(compras): adicionar aba de Conferencia de Cotacoes & Carrinho com comparativo de precos e envio direto aos robos BelaPed"
-    },
-    {
-      "hash": "42a8bd7",
-      "date": "28/11/2026",
-      "message": "fix(pedidos): modo somentePedidos na Oriente e itens SSR na Profarma"
-    },
-    {
-      "hash": "88efd7f",
-      "date": "28/11/2026",
-      "message": "feat(pedidos): rotina automatica e manual de sincronizacao nos 12 portais"
-    },
-    {
-      "hash": "96c9f58",
-      "date": "28/11/2026",
-      "message": "fix(erp-nfe): corrigir importacao de XML e cadastro automatico de produtos"
-    },
-    {
-      "hash": "e9e9e15",
-      "date": "28/11/2026",
-      "message": "feat(compras): altera meta de cobertura e abastecimento de 7 para 30 dias"
-    },
-    {
-      "hash": "ef18929",
-      "date": "28/11/2026",
-      "message": "feat(triagem): cruzamento com ultima compra por EAN na pesquisa livre"
     }
   ]
 }
