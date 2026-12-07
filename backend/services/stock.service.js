@@ -397,19 +397,21 @@ async function obterCategorias(bypassCache = false) {
   return data;
 }
 
-async function obterProdutosParados90Dias(limit = 150) {
+async function obterProdutosParados90Dias(limit = 150, forceRefresh = false) {
   if (isNaN(limit) || limit <= 0) {
     limit = 150;
   }
-  
-  const cacheKey = `produtos_parados_90_dias_${limit}`;
+
+  // Nova versão da chave invalida automaticamente o cache antigo de 7 dias
+  const cacheKey = `produtos_parados_90_dias_v2_${limit}`;
   const now = new Date();
-  
-  if (db) {
+  const corte90d = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+
+  if (db && !forceRefresh) {
     try {
       const cached = db.prepare('SELECT value, expires_at FROM ai_cache WHERE key = ?').get(cacheKey);
       if (cached && new Date(cached.expires_at) > now) {
-        console.log(`[Stock Service] ⚡ Retornando produtos parados 90 dias (limite ${limit}) via cache SQLite`);
+        console.log(`[Stock Service] ⚡ Retornando produtos parados 90 dias v2 (limite ${limit}) via cache SQLite (15min)`);
         return JSON.parse(cached.value);
       }
     } catch (e) {
@@ -417,51 +419,104 @@ async function obterProdutosParados90Dias(limit = 150) {
     }
   }
 
-  console.log(`[Stock Service] 🔄 Consultando produtos parados > 90 dias (limite ${limit})...`);
-
-  // Query buscando os produtos inativos com saldo ordenados por valor financeiro parado
-  const sql = `
-    SELECT FIRST ${limit}
-      p.PRODUTO_ID,
-      p.PRODUTO,
-      p.APRESENTACAO,
-      p.COD_BARRAS,
-      p.PROD_SALDO,
-      CASE 
-        WHEN p.PROD_PRPROMOCAO > 0 
-             AND (p.INICIO_PROMOCAO IS NULL OR p.INICIO_PROMOCAO <= CURRENT_DATE) 
-             AND (p.TERMINO_PROMOCAO IS NULL OR p.TERMINO_PROMOCAO >= CURRENT_DATE)
-        THEN p.PROD_PRPROMOCAO
-        ELSE p.PROD_PRVENDA
-      END as PROD_PRVENDA,
-      COALESCE(p.PROD_PRCOMPRA, p.VALOR_ULT_COMPRA, 0) as PROD_PRCOMPRA,
-      (
-        SELECT FIRST 1 v.VENDA_DATA_HORA 
-        FROM ITEM_VENDAS iv
-        JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
-        WHERE iv.PRODUTO_ID = p.PRODUTO_ID 
-          AND v.CANCELADO <> 'S'
-        ORDER BY v.VENDA_DATA_HORA DESC
-      ) as ULTIMA_VENDA
-    FROM PRODUTOS p
-    WHERE p.PROD_ATIVO = 'S'
-      AND p.PROD_SALDO > 0
-      AND NOT EXISTS (
-        SELECT FIRST 1 1 
-        FROM ITEM_VENDAS iv2
-        JOIN CAB_VENDAS v2 ON iv2.VENDA_NOTA_ID = v2.VENDA_NOTA_ID
-        WHERE iv2.PRODUTO_ID = p.PRODUTO_ID 
-          AND v2.CANCELADO <> 'S'
-          AND v2.VENDA_DATA_HORA >= CAST('NOW' AS TIMESTAMP) - 90
-      )
-    ORDER BY (p.PROD_SALDO * p.PROD_PRVENDA) DESC, p.PRODUTO ASC
-  `;
+  console.log(`[Stock Service] 🔄 Consultando produtos parados > 90 dias AO VIVO no Digifarma (limite ${limit})...`);
 
   let results;
   let isSimulated = false;
 
   try {
-    results = await queryDigifarma(sql);
+    // 3 queries simples e sequenciais (muito mais rápidas e imunes a timeout no Firebird)
+    const prodRows = await queryDigifarma(`
+      SELECT
+        p.PRODUTO_ID,
+        p.PRODUTO,
+        p.APRESENTACAO,
+        p.COD_BARRAS,
+        p.PROD_SALDO,
+        p.PROD_PRVENDA,
+        p.PROD_PRPROMOCAO,
+        p.INICIO_PROMOCAO,
+        p.TERMINO_PROMOCAO,
+        COALESCE(p.PROD_PRCOMPRA, p.VALOR_ULT_COMPRA, 0) AS PROD_PRCOMPRA
+      FROM PRODUTOS p
+      WHERE p.PROD_ATIVO = 'S'
+        AND p.PROD_SALDO > 0
+    `, [], 40000);
+
+    const vendasRows = await queryDigifarma(`
+      SELECT
+        iv.PRODUTO_ID,
+        MAX(v.VENDA_DATA_HORA) AS ULTIMA_VENDA
+      FROM ITEM_VENDAS iv
+      JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
+      WHERE (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
+      GROUP BY iv.PRODUTO_ID
+    `, [], 40000);
+
+    const comprasRows = await queryDigifarma(`
+      SELECT
+        i.PRODUTO_ID,
+        MAX(c.DATA_EMISSAO) AS ULTIMA_COMPRA
+      FROM ITEM_NOTAS i
+      JOIN CAB_NOTAS c ON i.CAB_NOTA_ID = c.CAB_NOTA_ID
+      WHERE c.ENTRADA_SAIDA = 'E'
+        AND (c.CANCELAMENTO IS NULL OR c.CANCELAMENTO <> 'S')
+      GROUP BY i.PRODUTO_ID
+    `, [], 40000);
+
+    const ultimaVendaMap = new Map();
+    for (const v of (vendasRows || [])) {
+      if (v.ULTIMA_VENDA) ultimaVendaMap.set(Number(v.PRODUTO_ID), new Date(v.ULTIMA_VENDA));
+    }
+
+    const ultimaCompraMap = new Map();
+    for (const c of (comprasRows || [])) {
+      if (c.ULTIMA_COMPRA) ultimaCompraMap.set(Number(c.PRODUTO_ID), new Date(c.ULTIMA_COMPRA));
+    }
+
+    const filtrados = [];
+    for (const p of (prodRows || [])) {
+      const pid = Number(p.PRODUTO_ID);
+      const saldo = Number(p.PROD_SALDO || 0);
+      if (saldo <= 0) continue;
+
+      const ultVenda = ultimaVendaMap.get(pid) || null;
+      const ultCompra = ultimaCompraMap.get(pid) || null;
+
+      // 1. Se vendeu nos últimos 90 dias, NÃO está parado!
+      if (ultVenda && ultVenda >= corte90d) continue;
+
+      // 2. Se foi comprado nos últimos 90 dias (produto recém-chegado), NÃO está parado há > 90 dias!
+      if (ultCompra && ultCompra >= corte90d) continue;
+
+      // Preço efetivo de venda (respeitando promoção vigente)
+      let precoVenda = Number(p.PROD_PRVENDA || 0);
+      const prPromo = Number(p.PROD_PRPROMOCAO || 0);
+      if (prPromo > 0) {
+        const iniOk = !p.INICIO_PROMOCAO || new Date(p.INICIO_PROMOCAO) <= now;
+        const fimOk = !p.TERMINO_PROMOCAO || new Date(p.TERMINO_PROMOCAO) >= now;
+        if (iniOk && fimOk) precoVenda = prPromo;
+      }
+
+      // Referência de data para dias parado: última venda ou última compra
+      const dataRefParado = ultVenda || ultCompra || null;
+
+      filtrados.push({
+        PRODUTO_ID: pid,
+        PRODUTO: p.PRODUTO,
+        APRESENTACAO: p.APRESENTACAO,
+        COD_BARRAS: p.COD_BARRAS,
+        PROD_SALDO: saldo,
+        PROD_PRVENDA: precoVenda,
+        PROD_PRCOMPRA: Number(p.PROD_PRCOMPRA || 0),
+        ULTIMA_VENDA: ultVenda ? ultVenda.toISOString() : null,
+        DATA_REF_PARADO: dataRefParado ? dataRefParado.toISOString() : null
+      });
+    }
+
+    // Ordena pelo maior valor financeiro parado em estoque (saldo * preço de venda)
+    filtrados.sort((a, b) => (b.PROD_SALDO * b.PROD_PRVENDA) - (a.PROD_SALDO * a.PROD_PRVENDA));
+    results = filtrados.slice(0, limit);
   } catch (err) {
     console.error('[Stock Service] Erro ao consultar Digifarma para produtos parados:', err.message);
     
@@ -473,7 +528,7 @@ async function obterProdutosParados90Dias(limit = 150) {
           console.warn(`[Stock Service] ⚠️ Digifarma offline. Retornando cache para limite ${limit}.`);
           return JSON.parse(cached.value);
         }
-        cached = db.prepare("SELECT value FROM ai_cache WHERE key LIKE 'produtos_parados_90_dias%' ORDER BY expires_at DESC LIMIT 1").get();
+        cached = db.prepare("SELECT value FROM ai_cache WHERE key LIKE 'produtos_parados_90_dias_v2%' ORDER BY expires_at DESC LIMIT 1").get();
         if (cached) {
           console.warn('[Stock Service] ⚠️ Digifarma offline. Retornando melhor cache alternativo de produtos parados.');
           return JSON.parse(cached.value);
@@ -540,11 +595,12 @@ async function obterProdutosParados90Dias(limit = 150) {
     let inactivityDays = null;
     let lastSaleFormatted = null;
 
-    if (r.ULTIMA_VENDA) {
-      const lastSaleDate = new Date(r.ULTIMA_VENDA);
-      const diffTime = Math.abs(now.getTime() - lastSaleDate.getTime());
+    const refDateStr = r.ULTIMA_VENDA || r.DATA_REF_PARADO;
+    if (refDateStr) {
+      const refDate = new Date(refDateStr);
+      const diffTime = Math.abs(now.getTime() - refDate.getTime());
       inactivityDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      lastSaleFormatted = lastSaleDate.toLocaleDateString('pt-BR');
+      lastSaleFormatted = r.ULTIMA_VENDA ? new Date(r.ULTIMA_VENDA).toLocaleDateString('pt-BR') : null;
     }
 
     return {
@@ -566,13 +622,13 @@ async function obterProdutosParados90Dias(limit = 150) {
   const itemsWithoutImages = items.filter(item => item.imageUrl === null);
   const sortedItems = [...itemsWithImages, ...itemsWithoutImages];
 
-  // Salva no cache por 7 dias (apenas se não for simulação)
+  // Salva no cache por 15 minutos (evita exibir dados velhos por dias no Dashboard)
   if (db && !isSimulated) {
     try {
-      const expiresAt = new Date(Date.now() + 604800000).toISOString();
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
       db.prepare('INSERT OR REPLACE INTO ai_cache (key, value, expires_at) VALUES (?, ?, ?)')
         .run(cacheKey, JSON.stringify(sortedItems), expiresAt);
-      console.log(`[Stock Service] ✅ Cache de produtos parados (limite ${limit}) gravado no SQLite por 7 dias.`);
+      console.log(`[Stock Service] ✅ Cache de produtos parados v2 (limite ${limit}) gravado no SQLite por 15 min.`);
     } catch (e) {
       console.error('[Stock Service] Falha ao salvar cache no SQLite:', e.message);
     }

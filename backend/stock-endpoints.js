@@ -99,7 +99,8 @@ module.exports = function () {
   router.get('/inactive-90-days', async (req, res) => {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit) : 150;
-      const items = await obterProdutosParados90Dias(limit);
+      const forceRefresh = req.query.force === 'true' || req.query.force === '1';
+      const items = await obterProdutosParados90Dias(limit, forceRefresh);
       res.json(items);
     } catch (err) {
       if (err.message && err.message.includes('Offline')) {

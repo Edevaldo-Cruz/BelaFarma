@@ -223,9 +223,9 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   // Abas de Navegação do BelaPed (Decisão de Compras como aba inicial prioritária)
   const [activeTab, setActiveTab] = useState<'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'economia_retroativa' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador'>(() => {
     const saved = localStorage.getItem('belaped_open_tab');
-    if (saved === 'vigia_promocoes') {
+    if (saved === 'vigia_promocoes' || saved === 'economia_retroativa') {
       localStorage.removeItem('belaped_open_tab');
-      return 'vigia_promocoes';
+      return saved;
     }
     return initialTab || 'decisao';
   });

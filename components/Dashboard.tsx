@@ -40,7 +40,10 @@ import {
   MessageSquare,
   Heart,
   ShoppingBag,
-  ArrowRight
+  ArrowRight,
+  RefreshCw,
+  PiggyBank,
+  TrendingDown
 } from 'lucide-react';
 import { useToast } from './ToastContext';
 import { 
@@ -311,6 +314,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   const inactiveContainerRef = React.useRef<HTMLDivElement>(null);
 
+  // Estados para o Resumo de Economia Real nas Compras (90 dias)
+  const [economiaResumo, setEconomiaResumo] = React.useState<any>(null);
+  const [loadingEconomia, setLoadingEconomia] = React.useState(false);
+
+  const handleRefreshInactiveProducts = async () => {
+    setLoadingInactive(true);
+    try {
+      const response = await fetch(`/api/stock/inactive-90-days?force=true&t=${Date.now()}`);
+      if (response.ok) {
+        const data = await response.json();
+        setInactiveProducts(data || []);
+        addToast(`Estoque parado > 90 dias atualizado ao vivo (${(data || []).length} itens).`, 'success');
+      }
+    } catch (e) {
+      addToast('Erro ao atualizar produtos parados.', 'error');
+    } finally {
+      setLoadingInactive(false);
+    }
+  };
+
   // Estados para o Modal de Todos os Produtos Parados
   const [showAllInactiveModal, setShowAllInactiveModal] = React.useState(false);
   const [allInactiveProducts, setAllInactiveProducts] = React.useState<any[]>([]);
@@ -509,9 +532,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
     };
 
+    const fetchEconomiaResumo = async () => {
+      setLoadingEconomia(true);
+      try {
+        const token = localStorage.getItem('token') || localStorage.getItem('belinha_token') || '';
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch('/api/belaped/economia-retroativa?limite=10', { headers });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success) setEconomiaResumo(data);
+        }
+      } catch (e) {
+        console.error('Erro ao buscar resumo de economia real:', e);
+      } finally {
+        setLoadingEconomia(false);
+      }
+    };
+
     if (isAdmin) {
       fetchLastBackup();
       fetchLiveSales();
+      fetchEconomiaResumo();
     }
     fetchInactiveProducts();
     
@@ -1257,6 +1299,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {inactiveProducts.length} itens
               </span>
               <button
+                onClick={handleRefreshInactiveProducts}
+                disabled={loadingInactive}
+                title="Atualizar ao vivo no Digifarma"
+                className="p-1.5 rounded-full bg-white/60 dark:bg-slate-900/60 border border-amber-500/20 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingInactive ? 'animate-spin' : ''}`} />
+              </button>
+              <button
                 onClick={handleOpenAllInactiveModal}
                 className="flex items-center gap-1 bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-700 text-white font-bold text-[9px] px-2.5 py-1.5 rounded-full uppercase tracking-wider shadow-sm transition-all cursor-pointer border-none"
               >
@@ -1368,6 +1418,110 @@ export const Dashboard: React.FC<DashboardProps> = ({
           )}
         </section>
       </div>
+
+      {/* Card Resumido: Economia Real nas Compras (90 dias - Retroativo por NF) */}
+      {isAdmin && (
+        <section className={`glass-card rounded-[2rem] p-5 shadow-sm border border-emerald-500/20 ${themeCardClass}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <PiggyBank className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xs font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+                  Economia Real nas Compras (Últimos 90 dias • NFs Digifarma)
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Comparativo automático de cada item comprado contra a compra imediatamente anterior
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.setItem('belaped_open_tab', 'economia_retroativa');
+                onNavigate('belaped');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-all cursor-pointer shadow-sm shrink-0"
+            >
+              Ver Relatório Completo
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {loadingEconomia && !economiaResumo ? (
+            <div className="flex items-center gap-2 py-4 text-xs text-slate-400">
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+              Calculando economia real nas notas de entrada...
+            </div>
+          ) : economiaResumo?.resumo ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl p-3 bg-emerald-500/10 border border-emerald-500/25">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Saldo Líquido Real</div>
+                  <div className={`text-lg font-black tabular-nums mt-0.5 ${economiaResumo.resumo.saldoLiquido >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                    {economiaResumo.resumo.saldoLiquido >= 0 ? '+' : ''}
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(economiaResumo.resumo.saldoLiquido)}
+                  </div>
+                  <div className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-300/80">
+                    {economiaResumo.resumo.saldoLiquido >= 0 ? `Economia de ${economiaResumo.resumo.saldoPct}%` : `Alta de ${Math.abs(economiaResumo.resumo.saldoPct)}%`}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl p-3 bg-white/50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-800">
+                  <div className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <TrendingDown className="w-3 h-3 text-emerald-500" /> Economia Bruta
+                  </div>
+                  <div className="text-base font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(economiaResumo.resumo.economiaBruta)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{economiaResumo.resumo.qtdMaisBaratos} itens mais baratos</div>
+                </div>
+
+                <div className="rounded-2xl p-3 bg-white/50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-800">
+                  <div className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <TrendingUp className="w-3 h-3 text-rose-500" /> Reajustes
+                  </div>
+                  <div className="text-base font-black text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(economiaResumo.resumo.reajustesBrutos)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{economiaResumo.resumo.qtdMaisCaros} itens com alta</div>
+                </div>
+
+                <div className="rounded-2xl p-3 bg-white/50 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-800">
+                  <div className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Total Comparado</div>
+                  <div className="text-base font-black tabular-nums mt-0.5">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(economiaResumo.resumo.totalComprado)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{economiaResumo.resumo.totalItensComparados} itens de NF</div>
+                </div>
+              </div>
+
+              {Array.isArray(economiaResumo.evolucaoMensal) && economiaResumo.evolucaoMensal.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Evolução mensal:</span>
+                  {economiaResumo.evolucaoMensal.map((m: any) => (
+                    <span
+                      key={m.mes}
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${
+                        m.saldoLiquido >= 0
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {m.mes}: {m.saldoLiquido >= 0 ? '+' : ''}
+                      {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(m.saldoLiquido)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-xs text-slate-400 py-2">Sem dados comparáveis disponíveis no momento.</div>
+          )}
+        </section>
+      )}
 
       
 
