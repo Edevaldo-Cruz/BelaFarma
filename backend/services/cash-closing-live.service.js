@@ -527,7 +527,7 @@ async function getLiveClosingData({
   const localDb = db || require('../database');
   const queryFn = queryDigifarmaFn || require('./digifarma.service').queryDigifarma;
   const businessDayInfo = getBusinessDayInfo(now);
-  const { businessDateYmd, businessDayStart, businessDayEnd } = businessDayInfo;
+  const { businessDateYmd, businessDayStart, businessDayEnd, nextDayYmd } = businessDayInfo;
 
   let digiVendas = 0;
   let digiFundoCaixa = 0;
@@ -596,17 +596,26 @@ async function getLiveClosingData({
               c.FICHARIO_DATACOMPRA AS PURCHASEDATE
             FROM FICHARIO c
             LEFT JOIN CLIENTES cli ON c.CLIENTE_ID = cli.CLIENTE_ID
-            WHERE c.FICHARIO_DATACOMPRA >= ? AND c.FICHARIO_DATACOMPRA < ?
+            LEFT JOIN CAB_VENDAS v ON c.VENDA_NOTA_ID = v.VENDA_NOTA_ID
+            WHERE (
+              (v.VENDA_DATA_HORA IS NOT NULL
+                AND v.VENDA_DATA_HORA >= ? AND v.VENDA_DATA_HORA < ?
+                AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S'))
+              OR
+              (v.VENDA_DATA_HORA IS NULL
+                AND CAST(c.FICHARIO_DATACOMPRA AS DATE) >= ? AND CAST(c.FICHARIO_DATACOMPRA AS DATE) < ?)
+            )
             ORDER BY c.FICHARIO_DATACOMPRA DESC
           `,
-          // Janela do dia comercial (03:00-03:00), igual à das vendas em
-          // CAB_VENDAS. A versão anterior usava CAST(... AS DATE) com o dia
-          // corrido (00:00-00:00): incluía crediário das 00:00-02:59 do dia
-          // (que pertence ao dia comercial anterior) e excluía o das
-          // 00:00-02:59 do dia seguinte (que pertence a este dia). A lista
-          // então divergia do bucket de crediário e o front, que soma a
-          // lista como totalCrediario, mostrava sobra/falta fantasma.
-          [businessDayStart, businessDayEnd],
+          // A janela do dia comercial (03:00-03:00) é aplicada sobre
+          // CAB_VENDAS.VENDA_DATA_HORA, não sobre FICHARIO_DATACOMPRA:
+          // no Digifarma real FICHARIO_DATACOMPRA é gravado sempre às
+          // 00:00:00 (sem hora), então filtrar por ele com 03:00-03:00
+          // retornaria 0 registros e sumiria com o crediário do dia.
+          // O fallback por data (CAST AS DATE) vale só para lançamento
+          // avulso no FICHARIO sem venda vinculada. Vendas canceladas
+          // ficam fora da lista, igual ao bucket de crediário.
+          [businessDayStart, businessDayEnd, businessDateYmd, nextDayYmd],
           5000
         );
         digiCrediarioList = (fichRows || []).map((r) => ({
