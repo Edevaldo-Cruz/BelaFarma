@@ -555,15 +555,19 @@ async function getLiveClosingData({
     ORDER BY fp.ORDEM_ID ASC, fp.CAB_VENDAS_FPAGTO_ID ASC
   `;
 
+  // Fundo de caixa: o último CAIXA aberto até o fim do dia comercial vigente.
+  // Sem o filtro, um CAIXA aberto depois (ex.: na madrugada seguinte, antes
+  // do fechamento) seria usado como fundo do dia anterior.
   const sqlFundoCaixa = `
     SELECT FIRST 1 VALOR_ABERTURA
     FROM CAIXA
+    WHERE ABERTURA <= ?
     ORDER BY ABERTURA DESC
   `;
 
   try {
     const pagResult = await queryFn(sqlPagamentos, [businessDayStart, businessDayEnd], 10000);
-    const fundoCaixaResult = await queryFn(sqlFundoCaixa, [], 5000);
+    const fundoCaixaResult = await queryFn(sqlFundoCaixa, [businessDayEnd], 5000);
 
     if (fundoCaixaResult && fundoCaixaResult.length > 0) {
       digiFundoCaixa = round2(parseFloat(fundoCaixaResult[0].VALOR_ABERTURA || 0) || 0);
@@ -592,10 +596,17 @@ async function getLiveClosingData({
               c.FICHARIO_DATACOMPRA AS PURCHASEDATE
             FROM FICHARIO c
             LEFT JOIN CLIENTES cli ON c.CLIENTE_ID = cli.CLIENTE_ID
-            WHERE CAST(c.FICHARIO_DATACOMPRA AS DATE) >= ? AND CAST(c.FICHARIO_DATACOMPRA AS DATE) < ?
+            WHERE c.FICHARIO_DATACOMPRA >= ? AND c.FICHARIO_DATACOMPRA < ?
             ORDER BY c.FICHARIO_DATACOMPRA DESC
           `,
-          [businessDateYmd, businessDayInfo.nextDayYmd],
+          // Janela do dia comercial (03:00-03:00), igual à das vendas em
+          // CAB_VENDAS. A versão anterior usava CAST(... AS DATE) com o dia
+          // corrido (00:00-00:00): incluía crediário das 00:00-02:59 do dia
+          // (que pertence ao dia comercial anterior) e excluía o das
+          // 00:00-02:59 do dia seguinte (que pertence a este dia). A lista
+          // então divergia do bucket de crediário e o front, que soma a
+          // lista como totalCrediario, mostrava sobra/falta fantasma.
+          [businessDayStart, businessDayEnd],
           5000
         );
         digiCrediarioList = (fichRows || []).map((r) => ({
