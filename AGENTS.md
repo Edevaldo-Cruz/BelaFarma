@@ -1,0 +1,46 @@
+# REGRAS PARA AGENTES AUXILIARES (MUSE / META) — BELAFARMA
+
+Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e qualquer outro agente auxiliar que trabalhe neste repositório em paralelo com a equipe principal.
+
+> **Atenção:** As instruções de push direto em `main` e deploy automático em `.agents/AGENTS.md` são **exclusivas do agente principal** e **NÃO** se aplicam ao Muse.
+
+---
+
+## 1. Isolamento no Git (Obrigatório)
+- **NUNCA** faça commit, push, merge ou rebase diretamente nas branches `main` ou `estavel-funcionando`.
+- **SEMPRE** trabalhe em uma branch própria com o prefixo `muse/` (ex.: `muse/fix-layout-tabela`, `muse/relatorio-vendas`).
+- Se estiver rodando localmente na mesma máquina, trabalhe preferencialmente em um `git worktree` separado (ex.: `../BelaFarma-muse`) para não interferir nos arquivos abertos ou no `git status` da pasta principal.
+- **NUNCA** use `git push --force`, `git reset --hard` em branches compartilhadas, nem apague branches existentes.
+- Ao finalizar uma tarefa, faça commit apenas das suas alterações na branch `muse/<tarefa>` e deixe pronto para revisão humana (ou Pull Request).
+
+## 2. Proibição Total de Produção e Deploy
+- **NUNCA** acesse ou execute comandos via SSH no servidor de produção (`192.168.1.70`) ou em qualquer servidor remoto.
+- **NUNCA** execute deploy, reinicie containers de produção ou altere `docker-compose.yml`, `nginx/` ou scripts de infraestrutura sem autorização explícita do usuário.
+
+## 3. Proteção de Dados Sensíveis, Financeiro e Compras Reais
+- **NUNCA** leia, modifique, exponha ou faça commit de:
+  - `.env`, `.jwt_secret`, `auth*.json`, credenciais ou tokens.
+  - Bancos de dados locais/produção (`*.db`, `*.db-wal`, `*.db-shm`, `backend/prod_data/`).
+  - Sessões de WhatsApp (`whatsapp-session-rpa/`).
+  - Arquivos financeiros ou pessoais na raiz (`*extrato*`, `*itau*`, `*cheque*`, `*cofre*`, `*.pdf`).
+- **BelaPed (Compras/Distribuidoras):** **NUNCA** execute robôs (`backend/belaped-robot-*.js`) contra portais reais, e **NUNCA** rode `limparCarrinho()` ou `adicionarAoCarrinho()` em testes — os carrinhos podem conter pedidos reais da farmácia em andamento.
+
+## 4. Escopo Estrito (Não Atrapalhar o Trabalho Paralelo)
+- Edite **somente** os arquivos diretamente relacionados à tarefa solicitada.
+- **Não** reformate, renomeie ou refatore arquivos fora do seu escopo (isso gera conflitos de merge desnecessários).
+- **Não** instale ou atualize dependências (`package.json` / `package-lock.json`) sem autorização explícita.
+- **Não** deixe arquivos temporários, logs ou scripts de teste soltos na raiz do projeto. Se precisar de rascunho temporário, use `tmp/` ou `scratch/` e remova antes do commit.
+- Evite alterar áreas críticas sem pedido explícito:
+  - `backend/belaped-robot-*.js` e `backend/belaped-endpoints.js`
+  - Rotinas financeiras, caixa, crediário e conciliação bancária
+  - Configurações de deploy (`docker-compose.yml`, `Dockerfile`, `nginx/`)
+
+## 5. Padrões de Código e UI do BelaFarma
+- Comunique-se sempre em **português**.
+- **Nunca use `alert()`** em produção: use **toast** para avisos simples e **modal** para confirmações.
+- **Tabelas de alta densidade:** use `whitespace-nowrap` em cabeçalhos (`<th>`), mantenha linhas compactas sem empilhamento vertical excessivo e priorize botões de ação por ícone com tooltip.
+- Antes de concluir, valide localmente (`npm run build` ou testes relacionados ao escopo alterado) e informe no resumo final:
+  1. Qual branch `muse/*` foi usada;
+  2. Quais arquivos foram modificados;
+  3. O resultado da validação/build;
+  4. Qualquer ponto que precise de revisão antes do merge na `main`.
