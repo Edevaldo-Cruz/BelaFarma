@@ -3261,7 +3261,7 @@ async function syncCrediarioPaymentToDigifarma(db, {
   let vendedorId = 11;
   if (!skipCash) {
     const caixas = await queryDigifarmaFn(
-      'SELECT FIRST 1 CAIXA_ID, OPERADOR_ABERTURA FROM CAIXA WHERE FECHAMENTO IS NULL ORDER BY CAIXA_ID DESC',
+      'SELECT FIRST 1 CAIXA_ID, OPERADOR_ABERTURA FROM CAIXA WHERE FECHAMENTO IS NULL AND CAIXA_ID > 0 ORDER BY CAIXA_ID DESC',
       [],
       8000
     );

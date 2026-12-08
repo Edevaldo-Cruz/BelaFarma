@@ -31,6 +31,7 @@ async function obterCaixaAbertoDigifarma(queryFn = queryDigifarma) {
         VENDAS_OUTROS
       FROM CAIXA 
       WHERE FECHAMENTO IS NULL 
+        AND CAIXA_ID > 0
       ORDER BY CAIXA_ID DESC
     `, [], 10000);
 
