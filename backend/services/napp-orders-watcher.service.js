@@ -446,6 +446,26 @@ async function processSingleOrder(orderSummary, token, todayStr) {
     return { success: true, code: orderCode, isToday: false, status: 'SKIPPED_PAST_DATE' };
   }
 
+  // Por padrão não cria Pré-Venda pendente no Digifarma (evita acúmulo de entregas pendentes lá;
+  // as vendas são fechadas diretamente no Belinha). Para reativar, definir NAPP_LAUNCH_DIGIFARMA_PREVENDA=true.
+  if (String(process.env.NAPP_LAUNCH_DIGIFARMA_PREVENDA || '').toLowerCase() !== 'true') {
+    db.prepare(`
+      INSERT OR REPLACE INTO napp_orders_sync (
+        order_id, code, order_date, customer_name, customer_document,
+        total_amount, is_today, prevenda_id, venda_nota_id, sync_status, error_log, synced_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, NULL, 'SUCCESS', NULL, ?)
+    `).run(
+      orderId,
+      orderCode,
+      orderDateStr,
+      detail.customer_name || '',
+      detail.customer_document || '',
+      parseFloat(detail.total_amount || 0),
+      new Date().toISOString()
+    );
+    return { success: true, code: orderCode, isToday: true, status: 'SKIPPED_DIGIFARMA_PREVENDA' };
+  }
+
   // O pedido é de HOJE: Processar lançamento no Digifarma
   const rawItems = extractOrderItems(detail);
   if (rawItems.length === 0) {
