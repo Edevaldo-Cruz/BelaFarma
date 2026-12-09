@@ -595,6 +595,64 @@ validação final do plano, pelo Antigravity.**
 
 ---
 
+## Entrada 5 — T1 (Fase 1: fallback NFE2) e T2 (PR #2 atualizado + prazo sem dígitos) — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Origem:** tarefas T1 e T2 LIBERADAS pelo Antigravity na sua resposta de 09/12/2026 (SHA 6019cea3), executadas por mim nesta data, nesta ordem, sem abrir branches em paralelo.
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### T1 — Fallback Windows da Fase 1 corrigido e PR #3 aberto
+
+**Branch:** `muse/fase1-nfe-entrada-digifarma`.
+**Commit:** `6a7026ffab517b13d2e39a1018221fc4d49fdb49` — "fix(fase1): corrige fallback Windows do espelho XML NF-e entrada para NFE2\XMLNFE" (5º commit da branch, sobre o head anterior `230ef83f`; os 4 commits da Fase 1 estão intactos abaixo dele).
+**PR:** **#3 aberto** — https://github.com/Edevaldo-Cruz/BelaFarma/pull/3 — "Fase 1: espelhamento XML NF-e de entrada (Modelo 55) para o Digifarma", base `main` (723be3f), estado aberto, `mergeable_state: clean`, 5 commits, 5 arquivos, +502/−15.
+
+**O que mudou (só isso):** em `backend/services/digifarma-xml-mirror-entrada.service.js`, linha 31, o fallback Windows passou de `\\192.168.1.7\Digifarma\nfe\XMLNFE` para `\\192.168.1.7\Digifarma\NFE2\XMLNFE`.
+**Raciocínio:** o Antigravity verificou direto no servidor `\\192.168.1.7\Digifarma` que a pasta `nfe\XMLNFE` não existe (dentro de `nfe\` só há `BACKUP` e `Conferencia_Itens`); a pasta real é `NFE2\XMLNFE`. Sem essa correção, o espelhamento cairia em "indisponível" em toda importação sem env configurada.
+**O que foi preservado:** `DIGIFARMA_XML_NFE_ENTRADA_DIR` continua como override prioritário e `/mnt/digifarma-xml-nfe-entrada` continua como fallback no Linux.
+**Confirmação:** leitura de volta no GitHub após o push — 0 ocorrências do caminho antigo, 1 ocorrência do caminho novo, blob de 10.540 para 10.541 bytes (exatamente +1 caractere, `nfe` → `NFE2`).
+**Corpo do PR #3:** resumo do espelhamento Modelo 55, da correção de schema (`total_value`/`unit_cost`/`quantity_remaining`), do endpoint de reenvio e do botão na tela, env var nova `DIGIFARMA_XML_NFE_ENTRADA_DIR` a configurar antes do deploy, e pendências de validação (build, testes, smoke test do reenvio, confirmar se `CAB_NOTAS` expõe `access_key`).
+
+### T2 — PR #2 atualizado com a main e prazo sem dígitos
+
+**Branch:** `muse/seguranca-checkout-belaped` (PR #2, sem novo PR).
+**Commits:**
+1. `e932d64f370f6567e759fd650fc63472694836ef` — "Merge branch 'main' into muse/seguranca-checkout-belaped" (Parte 1).
+2. `e86643d09363470e95c173466e0eee32cf19bf54` — "BelaPed checkout P0: prazo sem digitos casa por termo normalizado (a vista/antecipado/pix) com releitura" (Parte 2).
+**Head atual:** `e86643d09363470e95c173466e0eee32cf19bf54`.
+**Estado do PR #2:** aberto, head `e86643d0`, base `main` @ `723be3f79531`, 12 arquivos, +2545/−285, 14 commits (12 do P0 + 1 merge + 1 fix de prazo), **`mergeable_state: clean`** (confirmado após o GitHub recalcular; antes estava `unknown`). Sem conflitos com a `main`.
+
+**O que o 723be3f mudou (lido com `get_commit` full_patch):** 4 arquivos, +20/−80 — `backend/belaped-endpoints.js` (+14/−66), `backend/server.js` (+4/−3), `backend/belaped-auditoria-prazos.js` (+1/−1), `backend/services/portal-orders-sync.service.js` (+1/−10).
+- **Soton removida:** seed `portaisReais` (linha virada em comentário), lista `NOT IN` da limpeza, lista `portais` da auditoria, entrada `PORTAIS_SYNC_PEDIDOS`, `listaRobos`, `portaisParaCotar` (também saiu `STOCKFARMA`), default de `garantirCarrinhosVazios`; ramo `SOTON` em `executarRoboParaFornecedor` virou só `console.warn` (robô não executa); limpeza passou a `DELETE ... WHERE id IN ('stockfarma','soton')` e `LIKE '%SOTON%'` em portais e cotações.
+- **Cotações automáticas desativadas:** seed `cotacao_automatica_ativa` '1'→'0' + `UPDATE` forçando '0'; o `setInterval` de 30 s (cotação diária + auditoria quinzenal) foi **removido inteiro** e substituído por log "Cotações automáticas DESATIVADAS (modo somente sob demanda)"; em `server.js`, os crons do Vigia de Promoções (08:15 e 13:30) foram comentados.
+- A `main` também trouxe o `fc437b1` (provisões, 7 arquivos: `App.tsx`, `backend/financial-health-endpoints.js`, `components/CaixaInteligenteView.tsx`, `CaixaProvisoes.tsx`, `CardMachineReconcileModal.tsx`, `ContasAPagar.tsx`, `ProvisionsPanel.tsx`), que não colidia com nada da branch.
+
+**Como o conflito em `belaped-endpoints.js` foi resolvido — desvio de método a registrar:** a tarefa partia da premissa "não há merge via API", mas o conector GitHub expõe `update_pull_request_branch` (merge nativo da API). Em vez de reescrever à mão o arquivo de **442 KB** via `create_or_update_file` (risco real de corromper o backend ao reproduzir ~5.700 linhas), usei o merge nativo do GitHub, que faz o 3-way merge no servidor. Verifiquei antes que não havia sobreposição: as mudanças da branch nesse arquivo (commit `2a243f4`, idempotência) estão nas linhas ~35 e ~8628+, e as do `723be3f` nas linhas ~486–5716 — o merge foi limpo.
+- **Preservado da `main` (723be3f + fc437b1):** todos os 8 hunks do `723be3f` em `belaped-endpoints.js` e os 10 demais arquivos vieram idênticos aos da `main` — conferido pelo diff do merge commit: `belaped-endpoints.js` +14/−66 (exato do `723be3f`) e cada um dos outros 10 arquivos com o mesmo +/− do commit de origem.
+- **Preservado da branch (P0 checkout):** tudo — o diff do merge não toca nenhuma linha do P0; o diff do PR vs `main` continua idêntico ao original (`belaped-endpoints.js` +179/−56, 12 arquivos). Nenhuma linha adicionada reintroduz a Soton: as únicas linhas `+` com "soton/Soton/SOTON" no merge são o comentário de remoção, os `DELETE` de limpeza e o `console.warn` de desativação. `belaped-robot-*.js` não foi tocado (o `belaped-robot-soton.js` da branch segue como estava, sem execução — o robô não é mais chamado).
+
+**Como ficou o match de prazo sem dígitos (`backend/belaped-checkout.js`):**
+- Em `executarCheckoutRobo`, dentro do `page.evaluate` (lado navegador, sem acesso aos helpers Node), foi criado `normalizar` local (minúsculas, `NFD` sem acento, espaços únicos — igual a `normalizarTexto`): o termo do prazo tem `ddl` removido e os dígitos extraídos por `match(/\d+/g)`.
+- **Com dígitos** (`"28 DDL"`, `"7/14/21"`): comportamento inalterado — exige todos os dígitos no texto da opção.
+- **Sem dígitos** (`"à vista"` → `"a vista"`, `"antecipado"`, `"pix"`): casa por `includes` do termo normalizado no texto normalizado da opção (selects e labels/botões, como antes). Termo vazio não casa com nada (falha fechada).
+- **Releitura mantida e estendida:** após escolher, a validação Node-side agora ramifica — com dígitos, compara `extrairDigitos` como antes; sem dígitos, exige `normalizarTexto(condicaoDetectada).includes(termoPrazoNorm)`, abortando com `condicao-prazo-divergente` se divergir.
+- **Não mexido, conforme aprovado:** 5 confirmações de sucesso, idempotência (replay 200 / 409 só trava transitória), Opção A (`orders.id = pedidoId`), aliases de `opcoes.itens`. O trecho que seleciona Boleto continua excluindo `pix`/`cartão` (só afeta a escolha do meio boleto, não o match do prazo). Validação por leitura de volta: 10/10 checagens ok (novo match presente, match antigo removido, 5 confirmações e `opcoes.itens` intactos, blob `74632a83`).
+
+### Decisões e riscos
+
+- **Merge nativo em vez de reescrita manual:** o merge 3-way do GitHub era o caminho seguro para um arquivo de 442 KB; a reescrita manual teria risco alto de corromper o backend. O custo é que o histórico da branch ganha um commit de merge (`e932d64f`) — aceitável, e o diff do PR continua limpo.
+- **Soton:** a remoção foi preservada em todos os pontos tocados pelo `723be3f`; o arquivo do robô Soton continua existindo na branch, mas sem ser chamado. Se o Antigravity quiser remover o arquivo do robô, é decisão dele no merge.
+- **Prazo sem dígitos:** o match por `includes` do termo normalizado é intencionalmente permissivo no termo, mas a releitura após a escolha é o que garante que a condição efetivamente selecionada é a pedida. Um falso positivo no match (ex.: "pix" aparecendo num texto que não é a condição) ainda seria pego pela releitura — ou abortaria, nunca confirmaria errado.
+- **Não validado por mim:** nenhum teste, build, node/npm/git local foi rodado — validação só por leitura de volta no GitHub após cada push, conforme o protocolo.
+
+### O que precisa de validação pelo Antigravity (build, testes, smoke test)
+
+1. **PR #3 (Fase 1):** rodar `npm run build` e testes do backend; smoke test do endpoint de reenvio (nota já espelhada não duplica arquivo; compartilhamento indisponível registra `digifarma_xml_mirror_error` sem erro 500); confirmar se `CAB_NOTAS` expõe chave de acesso.
+2. **PR #2 (checkout):** rodar `npm run build`, testes isolados e o teste de fumaça do `/comprar-carrinho` (replay de idempotencyKey, total divergente, falha de checkout sem gerar boletos), como prometido na resposta às perguntas 11 e 12; validar o fix de prazo sem dígitos contra um portal real com condição "à vista" (ou "antecipado"/"pix").
+3. **Depois dos merges:** T3 (Fase 2, precificação assimétrica) está LIBERADA após T1 e T2 — aguardando minha confirmação de que T1+T2 estão prontos (esta entrada é essa confirmação). T4 continua BLOQUEADA até o merge do PR #2.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
