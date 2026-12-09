@@ -69,6 +69,7 @@ import { User } from '../../types';
 import { useToast } from '../ToastContext';
 import PedidosTab from './BelaPedPedidosTab';
 import BelaPedEconomiaModal from './BelaPedEconomiaModal';
+import BelaPedConfirmacaoModal from './BelaPedConfirmacaoModal';
 import BelaPedResumoTremor from './BelaPedResumoTremor';
 import BelaPedSimuladorGiro from './BelaPedSimuladorGiro';
 import { BelaPedRobotMonitor } from './BelaPedRobotMonitor';
@@ -1260,6 +1261,14 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
 
   // Compra Direta nos Portais
   const [comprandoDireto, setComprandoDireto] = useState(false);
+  // Confirmação pendente (modal compartilhada) para comprar / lançar / montar carrinho(s)
+  const [confirmacaoPendente, setConfirmacaoPendente] = useState<{
+    acao: 'comprar' | 'lancar-pedido' | 'montar-carrinho' | 'montar-todos';
+    carrinho?: any;
+    prazo?: string;
+  } | null>(null);
+  // Trava de duplo clique na montagem do carrinho da aba na Modal Unificada "Ver Carrinhos"
+  const [montandoCarrinhoAba, setMontandoCarrinhoAba] = useState(false);
   const [distribuidoraComprando, setDistribuidoraComprando] = useState<string | null>(null);
   const [resultadoUltimaCompra, setResultadoUltimaCompra] = useState<any | null>(null);
 
@@ -2451,12 +2460,36 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
     addToast(`🔄 "${itemMover.descricao}" passado da ${distribuidoraOrigem} para ${segDist} (R$ ${segPreco.toFixed(2)})!`, 'success');
   };
 
+  // Itens no formato da modal compartilhada de confirmação
+  const itensConfirmacao = (carrinho: any): { ean: string; descricao: string; quantidade: number; precoUnitario: number; subtotal: number }[] =>
+    (carrinho?.itens || []).map((it: any) => ({
+      ean: String(it.ean || ''),
+      descricao: String(it.descricao || ''),
+      quantidade: Number(it.quantidade) || 1,
+      precoUnitario: Number(it.precoUnitario) || 0,
+      subtotal: Number(it.subtotal ?? (Number(it.precoUnitario) || 0) * (Number(it.quantidade) || 1)) || 0
+    }));
+
+  // Parcelas/boletos no formato da modal compartilhada de confirmação
+  const parcelasConfirmacao = (carrinho: any): { numero: number; prazoDias: number; valor: number; dataVencimentoBR: string }[] =>
+    (carrinho?.parcelasCalculadas || []).map((p: any, i: number) => ({
+      numero: Number(p.numero) || i + 1,
+      prazoDias: Number(p.prazoDias) || 0,
+      valor: Number(p.valor) || 0,
+      dataVencimentoBR: String(p.dataVencimentoBR || p.dataVencimento || '')
+    }));
+
   // Montar o carrinho de uma distribuidora específica diretamente pela Modal Unificada "Ver Carrinhos"
-  const handleMontarCarrinhoDaAbaModal = async (carrinho: any) => {
+  const handleMontarCarrinhoDaAbaModal = async (carrinho: any, confirmado = false) => {
     if (!carrinho || !Array.isArray(carrinho.itens) || carrinho.itens.length === 0) {
       addToast('Carrinho vazio para montagem.', 'warning');
       return;
     }
+    if (!confirmado) {
+      setConfirmacaoPendente({ acao: 'montar-carrinho', carrinho });
+      return;
+    }
+    if (montandoCarrinhoAba) return;
     const dist = String(carrinho.distribuidora || '').toUpperCase();
     const payloadItens = carrinho.itens.map((it: any) => ({
       ean: it.ean,
@@ -2488,6 +2521,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
       return;
     }
 
+    setMontandoCarrinhoAba(true);
     try {
       addToast(`🤖 Iniciando robô para montar o carrinho da ${dist} (${payloadItens.length} itens)...`, 'info');
       const res = await fetch(endpoint, {
@@ -2503,13 +2537,20 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
       }
     } catch (e: any) {
       addToast(`Erro ao acionar robô da ${dist}: ${e.message}`, 'error');
+    } finally {
+      setMontandoCarrinhoAba(false);
     }
   };
 
   // Confirmar compra e lançar o Pedido + Boletos diretamente na guia "Pedidos" do Belinha
-  const handleConfirmarELancarPedidoModal = async (carrinho: any, prazoEscolhido?: string) => {
+  const handleConfirmarELancarPedidoModal = async (carrinho: any, prazoEscolhido?: string, confirmado = false) => {
     if (!carrinho) return;
     const prazoFinal = prazoEscolhido || prazoSelecionadoModal || carrinho.boletoEleito || `${carrinho.prazoDias || 28} DDL`;
+    if (!confirmado) {
+      setConfirmacaoPendente({ acao: 'lancar-pedido', carrinho, prazo: prazoFinal });
+      return;
+    }
+    if (lancandoPedidoBelinha) return;
     try {
       setLancandoPedidoBelinha(true);
       const res = await fetch('/api/belaped/lancar-pedido-belinha', {
@@ -2521,8 +2562,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
           itens: carrinho.itens || [],
           parcelasCustomizadas: carrinho.parcelasCalculadas || null,
           carrinho,
-          prazoEscolhido: prazoFinal,
-          numeroPedido: `PED-${Date.now().toString().slice(-6)}`
+          prazoEscolhido: prazoFinal
         })
       });
       const data = await res.json();
@@ -2598,7 +2638,16 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
 
   // ─── COMPRA DIRETA & ORQUESTRADOR DE CARRINHOS ──────────────────────────────
   // Dispara a montagem sequencial de todos os carrinhos otimizados
-  const handleMontarTodosCarrinhos = async () => {
+  const handleMontarTodosCarrinhos = async (confirmado = false) => {
+    if (!confirmado) {
+      if (carrinhosOtimizados.length === 0) {
+        addToast('Nenhum carrinho otimizado disponível. Execute a otimização primeiro.', 'warning');
+        return;
+      }
+      setConfirmacaoPendente({ acao: 'montar-todos' });
+      return;
+    }
+    if (montandoTodosCarrinhos) return;
     try {
       if (carrinhosOtimizados.length === 0) {
         addToast('Nenhum carrinho otimizado disponível. Execute a otimização primeiro.', 'warning');
@@ -2658,8 +2707,13 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   };
 
   // Executar a Compra Direta em uma Distribuidora Específica (e lança automaticamente em Pedidos do Belinha)
-  const handleComprarCarrinhoDireto = async (carrinho: any, prazo?: string) => {
+  const handleComprarCarrinhoDireto = async (carrinho: any, prazo?: string, confirmado = false) => {
+    if (comprandoDireto) return;
     const prazoFinal = prazo || prazoSelecionadoModal || carrinho.boletoEleito || (carrinho.prazoDias + ' DDL');
+    if (!confirmado) {
+      setConfirmacaoPendente({ acao: 'comprar', carrinho, prazo: prazoFinal });
+      return;
+    }
     try {
       setComprandoDireto(true);
       setDistribuidoraComprando(carrinho.distribuidora);
@@ -7874,7 +7928,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
                   <div className="flex flex-wrap items-center gap-2.5">
                     {/* Botão 0: Criar Todos os Carrinhos */}
                     <button
-                      onClick={handleMontarTodosCarrinhos}
+                      onClick={() => handleMontarTodosCarrinhos()}
                       disabled={montandoTodosCarrinhos || comprandoDireto}
                       className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-black shadow-lg shadow-cyan-950/40 transition-all cursor-pointer disabled:opacity-50 active:scale-95"
                       title="Dispara os robôs em fila sequencial para adicionar os produtos nos carrinhos de cada distribuidora"
@@ -9601,7 +9655,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={handleMontarTodosCarrinhos}
+                    onClick={() => handleMontarTodosCarrinhos()}
                     disabled={montandoTodosCarrinhos}
                     className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-black shadow-md transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                     title="Limpar e montar automaticamente os carrinhos reais em todas as distribuidoras"
@@ -9882,12 +9936,12 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleMontarCarrinhoDaAbaModal(carrinhoAtivo)}
-                    disabled={montandoTodosCarrinhos}
+                    disabled={montandoTodosCarrinhos || montandoCarrinhoAba}
                     className="px-3.5 py-2 rounded-xl bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-700 text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                     title="Enviar estes itens para o carrinho real do portal via robô"
                   >
-                    <ShoppingCart className={`w-3.5 h-3.5 ${montandoTodosCarrinhos ? 'animate-bounce' : 'text-cyan-400'}`} />
-                    <span>{montandoTodosCarrinhos ? 'Montando...' : `Montar Carrinho (${carrinhoAtivo.distribuidora})`}</span>
+                    <ShoppingCart className={`w-3.5 h-3.5 ${montandoTodosCarrinhos || montandoCarrinhoAba ? 'animate-bounce' : 'text-cyan-400'}`} />
+                    <span>{montandoTodosCarrinhos || montandoCarrinhoAba ? 'Montando...' : `Montar Carrinho (${carrinhoAtivo.distribuidora})`}</span>
                   </button>
 
                   <button
@@ -10104,7 +10158,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await handleComprarCarrinhoDireto(carrinhoAtual, prazoAtual);
+                      const res = await handleComprarCarrinhoDireto(carrinhoAtual, prazoAtual, true);
                       if (res) {
                         setWizardHistoricoResultados(prev => [...prev, res]);
                         if (wizardEtapaAtual + 1 < totalEtapas) {
@@ -10168,6 +10222,69 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         isOpen={versionModalOpen}
         onClose={() => setVersionModalOpen(false)}
       />
+
+      {/* ─── MODAL DE CONFIRMAÇÃO DE CHECKOUT (COMPRAR / LANÇAR / MONTAR) ─── */}
+      {confirmacaoPendente && (
+        <BelaPedConfirmacaoModal
+          aberto={confirmacaoPendente !== null}
+          variante={confirmacaoPendente.acao}
+          titulo={
+            confirmacaoPendente.acao === 'comprar' ? 'Confirmar compra' :
+            confirmacaoPendente.acao === 'lancar-pedido' ? 'Confirmar compra e lançar em Pedidos' :
+            confirmacaoPendente.acao === 'montar-carrinho' ? 'Montar carrinho no portal' :
+            'Montar todos os carrinhos'
+          }
+          distribuidora={confirmacaoPendente.carrinho?.distribuidora}
+          itens={confirmacaoPendente.carrinho ? itensConfirmacao(confirmacaoPendente.carrinho) : []}
+          total={
+            confirmacaoPendente.acao === 'montar-todos'
+              ? carrinhosOtimizados.reduce((acc, c) => acc + (Number(c.total) || 0), 0)
+              : Number(confirmacaoPendente.carrinho?.total) || 0
+          }
+          prazo={confirmacaoPendente.prazo}
+          vencimento={confirmacaoPendente.prazo ? formatarPrazoComDataVencimento(confirmacaoPendente.prazo) || undefined : undefined}
+          pedidoMinimo={confirmacaoPendente.carrinho?.pedidoMinimo}
+          faltaParaMinimo={confirmacaoPendente.carrinho?.faltaParaMinimo}
+          atingiuMinimo={confirmacaoPendente.carrinho?.atingiuMinimo}
+          parcelas={confirmacaoPendente.carrinho ? parcelasConfirmacao(confirmacaoPendente.carrinho) : undefined}
+          resumoPorDistribuidora={confirmacaoPendente.acao === 'montar-todos' ? carrinhosOtimizados.map((c: any) => ({ distribuidora: String(c.distribuidora), qtdItens: c.itens?.length || 0, total: Number(c.total) || 0 })) : undefined}
+          aviso={
+            confirmacaoPendente.acao === 'comprar'
+              ? 'Confira os itens, o prazo e o total. Ao confirmar, o robô executa a compra no portal da distribuidora e o pedido e os boletos são lançados na guia Pedidos do Belinha.'
+              : confirmacaoPendente.acao === 'lancar-pedido'
+                ? 'Ao confirmar, o pedido e os boletos serão lançados na guia Pedidos do Belinha com os vencimentos calculados.'
+                : confirmacaoPendente.acao === 'montar-carrinho'
+                  ? 'O robô vai montar este carrinho no portal da distribuidora. Confira os itens antes de confirmar.'
+                  : 'O robô vai montar os carrinhos de todas as distribuidoras, um por vez. Confira o resumo antes de confirmar.'
+          }
+          textoConfirmar={
+            confirmacaoPendente.acao === 'comprar' ? 'Confirmar e comprar' :
+            confirmacaoPendente.acao === 'lancar-pedido' ? 'Confirmar e lançar em Pedidos' :
+            confirmacaoPendente.acao === 'montar-carrinho' ? 'Montar carrinho' :
+            'Montar todos os carrinhos'
+          }
+          enviando={
+            confirmacaoPendente.acao === 'comprar' ? comprandoDireto :
+            confirmacaoPendente.acao === 'lancar-pedido' ? lancandoPedidoBelinha :
+            confirmacaoPendente.acao === 'montar-carrinho' ? montandoCarrinhoAba :
+            montandoTodosCarrinhos
+          }
+          onCancelar={() => setConfirmacaoPendente(null)}
+          onConfirmar={() => {
+            const pendente = confirmacaoPendente;
+            if (!pendente) return;
+            if (pendente.acao === 'comprar') {
+              void handleComprarCarrinhoDireto(pendente.carrinho, pendente.prazo, true).then(() => setConfirmacaoPendente(null));
+            } else if (pendente.acao === 'lancar-pedido') {
+              void handleConfirmarELancarPedidoModal(pendente.carrinho, pendente.prazo, true).then(() => setConfirmacaoPendente(null));
+            } else if (pendente.acao === 'montar-carrinho') {
+              void handleMontarCarrinhoDaAbaModal(pendente.carrinho, true).then(() => setConfirmacaoPendente(null));
+            } else {
+              void handleMontarTodosCarrinhos(true).then(() => setConfirmacaoPendente(null));
+            }
+          }}
+        />
+      )}
 
     </div>
   );
