@@ -4,6 +4,7 @@ const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 function findChromeExecutable() {
   const candidates = [
@@ -25,8 +26,8 @@ function findChromeExecutable() {
  */
 class DpcRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || '47378578000140';
-    this.senha = options.senha || 'Primus2022@';
+    this.usuario = options.usuario || requiredEnv('BELAPED_DPC_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_DPC_SENHA');
     this.headless = options.headless !== undefined ? options.headless : true;
     this.browser = null;
     this.page = null;
