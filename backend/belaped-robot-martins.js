@@ -5,6 +5,7 @@ const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require('./belaped-config');
 
 function findChromeExecutable() {
   const candidates = [
@@ -54,10 +55,10 @@ function extrairTermoLimpo(descricao) {
  */
 class MartinsRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || '47.378.578/0001-40';
-    this.senha = options.senha || 'Drogaria2022@';
+    this.usuario = options.usuario || requiredEnv('BELAPED_MARTINS_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_MARTINS_SENHA');
     this.headless = options.headless !== undefined ? options.headless : true;
-    this.sessionDir = options.sessionDir || path.join(__dirname, '../data/puppeteer_martins');
+    this.sessionDir = options.sessionDir || optionalEnv('BELAPED_MARTINS_SESSION_DIR', path.join(__dirname, '../data/puppeteer_martins'));
     this.browser = null;
     this.page = null;
   }
@@ -199,7 +200,7 @@ class MartinsRobot {
     const codLimpo = String(codigo || '').trim();
     if (!codLimpo) throw new Error('Código de verificação vazio.');
 
-    console.log(`[MartinsRobot] Digitando código de 2FA: ${codLimpo}...`);
+    console.log('[MartinsRobot] Digitando código de 2FA recebido...');
 
     await this.page.evaluate((cod) => {
       const inputs = Array.from(document.querySelectorAll('input'));
