@@ -37,6 +37,7 @@ const { auditarPortalSeguro, auditarTodasDistribuidoras } = require('./belaped-a
 const { executarCheckoutRobo } = require('./belaped-checkout');
 const radarIaService = require('./services/radar-ia.service');
 const { exec } = require('child_process');
+const { optionalEnv } = require('./belaped-config');
 
 function limparNavegadoresZumbis() {
   if (process.platform === 'win32') {
@@ -474,19 +475,27 @@ function belapedEndpoints(db) {
     }
 
     // Cadastra e sincroniza as 13 distribuidoras oficiais configuradas
+    // Seguranca: nenhum usuario de portal existe como literal no codigo.
+    // O usuario de cada portal vem de variavel de ambiente (BELAPED_<PORTAL>_USUARIO,
+    // lida via optionalEnv em ./belaped-config.js). Se a variavel nao estiver
+    // definida, o seed NAO sobrescreve o usuario ja gravado no banco (ver
+    // COALESCE no upsert abaixo); em instalacao nova o campo fica NULL ate
+    // a variavel ser definida no .env do servidor. Pendencia: verificar se
+    // os portais Panpharma e MG Medicamentos servem HTTPS (URLs alteradas
+    // de http para https neste seed sem verificacao de disponibilidade).
     const portaisReais = [
-      { id: 'profarma', nome: 'PROFARMA', url: 'https://pedido.profarma.com.br/?callbackUrl=%2Fnovo-pedido', usuario: '47378578000140', min: 150.0, prazo: 35, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
-      { id: 'dpc', nome: 'DPC DISTRIBUIDORA', url: 'https://cliente.dpcnet.com.br/?redirect=https%3A%2F%2Fdpcnet.com.br%2F', usuario: '47378578000140', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
-      { id: 'soton', nome: 'SOTON FARMA', url: 'https://sotonfarma.meuspedidos.com.br/entrar', usuario: 'belafarmasul@gmail.com', min: 300.0, prazo: 21, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica de carrinho produto a produto' },
-      { id: 'distrimed', nome: 'DISTRIMED', url: 'https://inovacao.distrimed.com.br/login?referencia=/solicitacaoSac', usuario: 'bela farma sul', min: 350.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação automática via modal' },
-      { id: 'divimed', nome: 'DIVIMED', url: 'https://divimed.artpedidoweb.com.br/#/', usuario: 'belafarmasul@gmail.com', min: 400.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica produto por produto por nome' },
-      { id: 'martins', nome: 'MARTINS ATACADO', url: 'https://www.martinsatacado.com.br/login/pessoa-juridica?pathName=%2F', usuario: '47.378.578/0001-40', min: 200.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Pedido mínimo R$ 200,00 - Filtro estrito: apenas produtos faturados em MG' },
-      { id: 'oriente', nome: 'ORIENTE FARMA', url: 'https://pedidoweb.orientefarma.com.br/auth/login', usuario: 'belafarmasul@gmail.com', min: 150.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Condições: Geral (96), Verão (4774) e Unilever (18)' },
-      { id: 'panpharma', nome: 'PANPHARMA', url: 'http://digitadorpan.stcruz.com.br', usuario: '528854', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - ePan Pedido Eletrônico e cotação via API direta' },
-      { id: 'mgmedicamentos', nome: 'MG MEDICAMENTOS', url: 'http://www.mgmedicamentos.com.br/pedido/criar/az/00', usuario: 'DSAPPWJ', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Catálogo instantâneo em memória e pedido online' },
-      { id: 'orgafarma', nome: 'ORGAFARMA', url: 'https://grupoorgafarma.com.br/pedido/criar/89699/4939', usuario: 'primusdrogaria2022@gmail.com', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Catálogo AZ e campanha Germed online' },
-      { id: 'farmix', nome: 'FARMIX', url: 'https://portal.farmixon.com.br/pedido/criar/TABPE/76', usuario: 'belafarmasul@gmail.com', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Portal Farmix Pedido Eletrônico' },
-      { id: 'hympar', nome: 'HYMPARHUB', url: 'https://hymparhub.com.br/', usuario: 'primusdrogaria2022@gmail.com', min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Hypera Pharma B2B' }
+      { id: 'profarma', nome: 'PROFARMA', url: 'https://pedido.profarma.com.br/?callbackUrl=%2Fnovo-pedido', usuario: optionalEnv('BELAPED_PROFARMA_USUARIO'), min: 150.0, prazo: 35, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
+      { id: 'dpc', nome: 'DPC DISTRIBUIDORA', url: 'https://cliente.dpcnet.com.br/?redirect=https%3A%2F%2Fdpcnet.com.br%2F', usuario: optionalEnv('BELAPED_DPC_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
+      { id: 'soton', nome: 'SOTON FARMA', url: 'https://sotonfarma.meuspedidos.com.br/entrar', usuario: optionalEnv('BELAPED_SOTON_USUARIO'), min: 300.0, prazo: 21, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica de carrinho produto a produto' },
+      { id: 'distrimed', nome: 'DISTRIMED', url: 'https://inovacao.distrimed.com.br/login?referencia=/solicitacaoSac', usuario: optionalEnv('BELAPED_DISTRIMED_USUARIO'), min: 350.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação automática via modal' },
+      { id: 'divimed', nome: 'DIVIMED', url: 'https://divimed.artpedidoweb.com.br/#/', usuario: optionalEnv('BELAPED_DIVIMED_USUARIO'), min: 400.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica produto por produto por nome' },
+      { id: 'martins', nome: 'MARTINS ATACADO', url: 'https://www.martinsatacado.com.br/login/pessoa-juridica?pathName=%2F', usuario: optionalEnv('BELAPED_MARTINS_USUARIO'), min: 200.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Pedido mínimo R$ 200,00 - Filtro estrito: apenas produtos faturados em MG' },
+      { id: 'oriente', nome: 'ORIENTE FARMA', url: 'https://pedidoweb.orientefarma.com.br/auth/login', usuario: optionalEnv('BELAPED_ORIENTE_USUARIO'), min: 150.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Condições: Geral (96), Verão (4774) e Unilever (18)' },
+      { id: 'panpharma', nome: 'PANPHARMA', url: 'https://digitadorpan.stcruz.com.br', usuario: optionalEnv('BELAPED_PANPHARMA_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - ePan Pedido Eletrônico e cotação via API direta' },
+      { id: 'mgmedicamentos', nome: 'MG MEDICAMENTOS', url: 'https://www.mgmedicamentos.com.br/pedido/criar/az/00', usuario: optionalEnv('BELAPED_MGMEDICAMENTOS_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Catálogo instantâneo em memória e pedido online' },
+      { id: 'orgafarma', nome: 'ORGAFARMA', url: 'https://grupoorgafarma.com.br/pedido/criar/89699/4939', usuario: optionalEnv('BELAPED_ORGAFARMA_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Catálogo AZ e campanha Germed online' },
+      { id: 'farmix', nome: 'FARMIX', url: 'https://portal.farmixon.com.br/pedido/criar/TABPE/76', usuario: optionalEnv('BELAPED_FARMIX_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Portal Farmix Pedido Eletrônico' },
+      { id: 'hympar', nome: 'HYMPARHUB', url: 'https://hymparhub.com.br/', usuario: optionalEnv('BELAPED_HYMPAR_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Hypera Pharma B2B' }
     ];
 
     const stmtUpsert = db.prepare(`
@@ -495,7 +504,7 @@ function belapedEndpoints(db) {
       ON CONFLICT(id) DO UPDATE SET
         nome = excluded.nome,
         url_portal = excluded.url_portal,
-        usuario = excluded.usuario,
+        usuario = COALESCE(excluded.usuario, belaped_portais.usuario),
         pedido_minimo = excluded.pedido_minimo,
         is_ativo = 1,
         observacoes = excluded.observacoes
