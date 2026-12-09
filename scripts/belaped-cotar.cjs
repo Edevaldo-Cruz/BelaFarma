@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const security = require('../backend/security.js');
+const { requiredEnv, optionalEnv } = require('../backend/belaped-config');
 
 async function main() {
   const args = process.argv.slice(2);
@@ -13,10 +13,11 @@ async function main() {
   console.log('=========================================\n');
 
   try {
-    const token = security.signToken({ id: 1, name: 'Admin', role: 'admin' });
+    const apiBaseUrl = optionalEnv('BELAPED_API_BASE_URL', 'http://localhost:3001');
+    const token = requiredEnv('BELAPED_API_TOKEN');
 
     console.log('1. Disparando lote para os robôs...');
-    const res = await fetch('http://localhost:3001/api/belaped/cotar-ao-vivo', {
+    const res = await fetch(apiBaseUrl + '/api/belaped/cotar-ao-vivo', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -41,7 +42,7 @@ async function main() {
     let ultimoProgresso = -1;
     let timer = setInterval(async () => {
       try {
-        const sRes = await fetch('http://localhost:3001/api/belaped/status-cotacao', {
+        const sRes = await fetch(apiBaseUrl + '/api/belaped/status-cotacao', {
           headers: { 'Authorization': 'Bearer ' + token }
         });
         const sData = await sRes.json();
