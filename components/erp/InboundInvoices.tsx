@@ -19,6 +19,7 @@ import {
   AlertCircle,
   HelpCircle,
   Search,
+  Send,
   RefreshCw
 } from 'lucide-react';
 import { useToast } from '../ToastContext';
@@ -90,6 +91,8 @@ interface HistoricalInvoice {
   series?: string;
   total_items?: number;
   total_units?: number;
+  digifarma_xml_mirrored?: number;
+  digifarma_xml_mirror_error?: string | null;
 }
 
 export const InboundInvoices: React.FC = () => {
@@ -115,6 +118,7 @@ export const InboundInvoices: React.FC = () => {
   const [historySearch, setHistorySearch] = useState('');
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<any | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [reenvioXmlId, setReenvioXmlId] = useState<string | null>(null);
 
   // Carrega histórico quando muda de aba
   useEffect(() => {
@@ -365,6 +369,27 @@ export const InboundInvoices: React.FC = () => {
       addToast('Erro ao carregar detalhes da nota fiscal.', 'error');
     } finally {
       setIsLoadingDetail(false);
+    }
+  };
+
+  const reenviarXmlAoDigifarma = async (invoice: HistoricalInvoice) => {
+    if (reenvioXmlId) return;
+    setReenvioXmlId(invoice.id);
+    try {
+      const res = await fetch(`/api/erp/invoices/${encodeURIComponent(invoice.id)}/reenviar-xml-digifarma`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Falha ao reenviar o XML ao Digifarma.');
+      }
+      addToast(`XML da NF #${invoice.invoice_number} enviado ao Digifarma.`, 'success');
+      carregarHistorico();
+    } catch (err: any) {
+      console.error('Erro ao reenviar XML ao Digifarma:', err);
+      addToast(err.message || 'Falha ao reenviar o XML ao Digifarma.', 'error');
+    } finally {
+      setReenvioXmlId(null);
     }
   };
 
@@ -875,20 +900,21 @@ export const InboundInvoices: React.FC = () => {
                     <th className="py-2.5 px-3 whitespace-nowrap text-center">Itens / Unidades</th>
                     <th className="py-2.5 px-3 whitespace-nowrap text-right">Valor Total</th>
                     <th className="py-2.5 px-3 whitespace-nowrap text-center">Status</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap text-center">XML Digifarma</th>
                     <th className="py-2.5 px-3 whitespace-nowrap text-center w-20">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
                   {isLoadingHistory ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-8 text-slate-400">
+                      <td colSpan={8} className="text-center py-8 text-slate-400">
                         <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-400" />
                         Carregando histórico de notas fiscais...
                       </td>
                     </tr>
                   ) : historyList.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-8 text-slate-400">
+                      <td colSpan={8} className="text-center py-8 text-slate-400">
                         Nenhuma nota fiscal encontrada.
                       </td>
                     </tr>
@@ -917,14 +943,43 @@ export const InboundInvoices: React.FC = () => {
                             {inv.status}
                           </span>
                         </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap" title={inv.digifarma_xml_mirror_error || undefined}>
+                          {inv.digifarma_xml_mirrored ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              Espelhado
+                            </span>
+                          ) : inv.digifarma_xml_mirror_error ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
+                              Falha
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                              Pendente
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <button
-                            onClick={() => visualizarDetalhesNota(inv.id)}
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-                            title="Ver itens da nota"
-                          >
-                            <Eye className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              onClick={() => visualizarDetalhesNota(inv.id)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
+                              title="Ver itens da nota"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => reenviarXmlAoDigifarma(inv)}
+                              disabled={reenvioXmlId === inv.id}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors disabled:opacity-50"
+                              title="Reenviar XML ao Digifarma"
+                            >
+                              {reenvioXmlId === inv.id ? (
+                                <RefreshCw className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Send className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1022,6 +1077,16 @@ export const InboundInvoices: React.FC = () => {
                 </h3>
                 <p className="text-xs text-slate-400">
                   {selectedInvoiceDetail.supplier_name} • Emissão: {selectedInvoiceDetail.issue_date}
+                </p>
+                <p className="text-xs text-slate-400">
+                  XML Digifarma:{' '}
+                  {selectedInvoiceDetail.digifarma_xml_mirrored ? (
+                    <span className="font-semibold text-emerald-400">Espelhado</span>
+                  ) : selectedInvoiceDetail.digifarma_xml_mirror_error ? (
+                    <span className="font-semibold text-red-400">Falha — {selectedInvoiceDetail.digifarma_xml_mirror_error}</span>
+                  ) : (
+                    <span className="font-semibold text-amber-400">Pendente</span>
+                  )}
                 </p>
               </div>
               <button

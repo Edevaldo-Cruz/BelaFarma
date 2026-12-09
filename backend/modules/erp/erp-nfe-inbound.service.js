@@ -11,6 +11,7 @@ const { db, initErpDatabase } = require('./erp-database');
 const { obterProdutoPorCodigo, obterProdutoPorCodigoSync, cadastrarProduto } = require('./erp-products.service');
 const { roundUpToAcceptedCents, calcularPrecoSugeridoMarkup } = require('../../services/pricing-customizations.service');
 const { atualizarPrecoVendaDigifarma } = require('../../services/digifarma.service');
+const { espelharXmlNfeEntrada } = require('../../services/digifarma-xml-mirror-entrada.service');
 
 // Garante colunas adicionais para NF-e em invoices e invoice_items
 function ensureNfeColumns() {
@@ -723,6 +724,39 @@ async function confirmarImportacaoNfe(payload) {
 
   executeImportTransaction();
 
+  // 4b. Espelhamento do XML original da NF-e de Entrada para o Digifarma.
+  // Resiliente por desenho: se o compartilhamento estiver indisponível ou o
+  // espelhamento falhar, a importação NÃO é abortada — o status/erro fica
+  // registrado na nota (digifarma_xml_mirrored / digifarma_xml_mirror_error)
+  // e o XML pode ser reenviado depois pela tela de Entrada de Notas Fiscais.
+  let digifarmaXmlMirror = { status: 'skipped', reason: 'sem_xml_ou_chave' };
+  try {
+    if (access_key && xml_raw) {
+      digifarmaXmlMirror = espelharXmlNfeEntrada({ accessKey: access_key, xmlContent: xml_raw });
+      const espelhado = digifarmaXmlMirror.status === 'copied'
+        || digifarmaXmlMirror.reason === 'already_exists'
+        || digifarmaXmlMirror.reason === 'duplicate_nf_number';
+      try {
+        db.prepare(`UPDATE invoices SET digifarma_xml_mirrored = ?, digifarma_xml_mirror_error = ? WHERE id = ?`).run(
+          espelhado ? 1 : 0,
+          espelhado ? null : String(digifarmaXmlMirror.reason || digifarmaXmlMirror.status || 'erro_espelhamento').slice(0, 500),
+          invoiceId
+        );
+      } catch (updErr) {
+        console.warn('[NF-e Inbound] Aviso ao registrar status do espelhamento do XML:', updErr.message);
+      }
+    }
+  } catch (mirrorErr) {
+    digifarmaXmlMirror = { status: 'error', reason: mirrorErr.message };
+    try {
+      db.prepare(`UPDATE invoices SET digifarma_xml_mirrored = 0, digifarma_xml_mirror_error = ? WHERE id = ?`).run(
+        String(mirrorErr.message || 'erro_espelhamento').slice(0, 500),
+        invoiceId
+      );
+    } catch (_) {}
+    console.warn('[NF-e Inbound] Aviso: falha ao espelhar XML da NF-e para o Digifarma:', mirrorErr.message);
+  }
+
   // 5. Envia as atualizações de preço ao ERP Digifarma (Firebird) de forma assíncrona
   if (repricingEvents.length > 0) {
     Promise.allSettled(
@@ -749,7 +783,64 @@ async function confirmarImportacaoNfe(payload) {
     items_imported: items.length,
     total_quantity_added: totalItensAdicionados,
     new_products_created: totalProdutosNovos,
-    prices_updated: totalPrecosAtualizados
+    prices_updated: totalPrecosAtualizados,
+    digifarma_xml_mirrored: digifarmaXmlMirror.status === 'copied'
+      || digifarmaXmlMirror.reason === 'already_exists'
+      || digifarmaXmlMirror.reason === 'duplicate_nf_number' ? 1 : 0,
+    digifarma_xml_mirror_status: digifarmaXmlMirror.status,
+    digifarma_xml_mirror_error: digifarmaXmlMirror.status === 'copied'
+      || digifarmaXmlMirror.reason === 'already_exists'
+      || digifarmaXmlMirror.reason === 'duplicate_nf_number' ? null : (digifarmaXmlMirror.reason || null)
+  };
+}
+
+/**
+ * Reenvia o XML original de uma NF-e de entrada já importada para a pasta
+ * de NF-e de entrada do Digifarma. Usado pelo botão "Reenviar XML ao
+ * Digifarma" da tela de Entrada de Notas Fiscais. Nunca grava em
+ * CAB_NOTAS / ITEM_NOTAS no Firebird — só copia o arquivo XML.
+ * @param {string} invoiceId - id da nota em `invoices`
+ */
+async function reenviarXmlNfeEntradaAoDigifarma(invoiceId) {
+  ensureNfeColumns();
+
+  const invoice = db.prepare('SELECT id, invoice_number, access_key, xml_raw FROM invoices WHERE id = ?').get(invoiceId);
+  if (!invoice) {
+    throw new Error('Nota fiscal não encontrada.');
+  }
+  if (!invoice.access_key || !invoice.xml_raw) {
+    return {
+      success: false,
+      invoice_id: invoiceId,
+      invoice_number: invoice.invoice_number,
+      status: 'skipped',
+      reason: 'sem_xml_ou_chave',
+      error: 'Esta nota não possui XML original ou chave de acesso para espelhar ao Digifarma.'
+    };
+  }
+
+  const resultado = espelharXmlNfeEntrada({ accessKey: invoice.access_key, xmlContent: invoice.xml_raw });
+  const espelhado = resultado.status === 'copied'
+    || resultado.reason === 'already_exists'
+    || resultado.reason === 'duplicate_nf_number';
+  try {
+    db.prepare(`UPDATE invoices SET digifarma_xml_mirrored = ?, digifarma_xml_mirror_error = ? WHERE id = ?`).run(
+      espelhado ? 1 : 0,
+      espelhado ? null : String(resultado.reason || resultado.status || 'erro_espelhamento').slice(0, 500),
+      invoiceId
+    );
+  } catch (updErr) {
+    console.warn('[NF-e Inbound] Aviso ao registrar status do reenvio do XML:', updErr.message);
+  }
+
+  return {
+    success: espelhado,
+    invoice_id: invoiceId,
+    invoice_number: invoice.invoice_number,
+    status: resultado.status,
+    reason: resultado.reason || null,
+    file_name: resultado.fileName || null,
+    error: espelhado ? null : (resultado.reason || 'Falha ao espelhar o XML ao Digifarma.')
   };
 }
 
@@ -892,6 +983,19 @@ async function sincronizarComprasDigifarma({ competencia, dias = 35 } = {}) {
       ufForn = supRow.uf || 'MG';
     }
 
+    // Deduplicação por chave de acesso quando o Digifarma a devolver (o
+    // SELECT de CAB_NOTAS hoje não expõe a chave; nesse caso o fallback
+    // número+fornecedor abaixo continua valendo, e a importação via XML
+    // bloqueia a mesma NF pelo número em confirmarImportacaoNfe).
+    const chaveAcessoDigifarma = cab.CHAVE_ACESSO || cab.CHAVE || cab.ACCESS_KEY || null;
+    if (chaveAcessoDigifarma) {
+      const porChave = db.prepare('SELECT id FROM invoices WHERE access_key = ?').get(String(chaveAcessoDigifarma).trim());
+      if (porChave) {
+        jaExistentes++;
+        continue;
+      }
+    }
+
     // Checar se a nota já foi lançada no SQLite
     const notaExistente = db.prepare(`
       SELECT id FROM invoices 
@@ -935,10 +1039,11 @@ async function sincronizarComprasDigifarma({ competencia, dias = 35 } = {}) {
       db.prepare(`
         INSERT INTO invoices (
           id, invoice_number, supplier_name, cnpj_supplier, supplier_ie, supplier_uf,
-          issue_date, total_amount, source, status, created_at
+          issue_date, total_value, status, created_at, created_by, notes
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
-          ?, ?, 'DIGIFARMA', 'Confirmada', datetime('now', 'localtime')
+          ?, ?, 'Confirmada', datetime('now', 'localtime'), 'Digifarma',
+          'Sincronizada do Digifarma via CAB_NOTAS/ITEM_NOTAS'
         )
       `).run(
         invoiceId,
@@ -954,10 +1059,12 @@ async function sincronizarComprasDigifarma({ competencia, dias = 35 } = {}) {
       const insertItemStmt = db.prepare(`
         INSERT INTO invoice_items (
           id, invoice_id, product_code, barcode, product_name,
-          quantity, cost_price, total_cost, cfop_original, cfop_entrada, cst_csosn
+          quantity, unit_cost, total_cost, quantity_sold, quantity_remaining,
+          cfop_original, cfop_entrada, cst_csosn
         ) VALUES (
           ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?
+          ?, ?, ?, 0, ?,
+          ?, ?, ?
         )
       `);
 
@@ -980,6 +1087,7 @@ async function sincronizarComprasDigifarma({ competencia, dias = 35 } = {}) {
           qtd,
           prCompra,
           totalItem,
+          qtd,
           isMedicamentoST ? '5405' : '5102',
           cfopEntrada,
           cstEntrada
@@ -1006,6 +1114,7 @@ async function sincronizarComprasDigifarma({ competencia, dias = 35 } = {}) {
 module.exports = {
   processarPreviewNfe,
   confirmarImportacaoNfe,
+  reenviarXmlNfeEntradaAoDigifarma,
   listarNotasEntrada,
   obterNotaDetalhada,
   converterCfopEntrada,

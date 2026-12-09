@@ -51,7 +51,8 @@ const {
   confirmarImportacaoNfe,
   listarNotasEntrada,
   obterNotaDetalhada,
-  sincronizarComprasDigifarma
+  sincronizarComprasDigifarma,
+  reenviarXmlNfeEntradaAoDigifarma
 } = require('./erp-nfe-inbound.service');
 
 const {
@@ -984,6 +985,24 @@ router.get('/invoices/:id', (req, res) => {
     }
     res.json({ success: true, data: nota });
   } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Reenvia o XML original da NF-e de entrada para a pasta de NF-e de entrada
+// do Digifarma (espelhamento). Usado pelo botão "Reenviar XML ao Digifarma"
+// da tela de Entrada de Notas Fiscais. Nunca grava em CAB_NOTAS / ITEM_NOTAS
+// no Firebird — só copia o arquivo XML. O reenvio nunca aborta por falha de
+// compartilhamento: o status/erro fica registrado na nota e é devolvido aqui.
+router.post('/invoices/:id/reenviar-xml-digifarma', async (req, res) => {
+  try {
+    const resultado = await reenviarXmlNfeEntradaAoDigifarma(req.params.id);
+    res.json({ success: resultado.success, data: resultado, ...resultado });
+  } catch (err) {
+    console.error('[Inbound API] Erro ao reenviar XML ao Digifarma:', err);
+    if (err.message === 'Nota fiscal não encontrada.') {
+      return res.status(404).json({ success: false, error: err.message });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
