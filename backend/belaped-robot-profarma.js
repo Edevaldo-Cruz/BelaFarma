@@ -6,6 +6,7 @@ const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require('./belaped-config');
 
 function findChromeExecutable() {
   const candidates = [
@@ -49,8 +50,8 @@ function extrairTermoLimpo(descricao) {
  */
 class ProfarmaRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || '47378578000140';
-    this.senha = options.senha || 'Primusdrogaria2022@';
+    this.usuario = options.usuario || requiredEnv("BELAPED_PROFARMA_USUARIO");
+    this.senha = options.senha || requiredEnv("BELAPED_PROFARMA_SENHA");
     this.headless = options.headless !== undefined ? options.headless : true;
     this.browser = null;
     this.page = null;
@@ -123,7 +124,7 @@ class ProfarmaRobot {
       timeout: 45000
     });
 
-    console.log('[ProfarmaRobot] Efetuando login com CNPJ ' + this.usuario + '...');
+    console.log('[ProfarmaRobot] login Profarma iniciado');
     await this.page.waitForSelector('input#email', { timeout: 15000 });
     await this.page.focus('input#email').catch(() => {});
     await this.page.type('input#email', this.usuario, { delay: 10 });
