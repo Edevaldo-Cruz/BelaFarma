@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { ClipboardList, RefreshCw, AlertTriangle, TrendingDown, Sparkles } from 'lucide-react';
 import BelaPedEconomiaModal from './BelaPedEconomiaModal';
+import BelaPedConfirmacaoModal from './BelaPedConfirmacaoModal';
 import { useToast } from '../ToastContext';
 
 interface Pedido {
@@ -42,6 +43,10 @@ const PedidosTab: React.FC = () => {
   const [alertas, setAlertas] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [economiaModalOpen, setEconomiaModalOpen] = useState(false);
+  const [salvandoConferencia, setSalvandoConferencia] = useState(false);
+  const [mudandoStatus, setMudandoStatus] = useState(false);
+  const [statusPendente, setStatusPendente] = useState<{ pedido: Pedido; status: string } | null>(null);
+  const [nfPendente, setNfPendente] = useState('');
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -82,34 +87,67 @@ const PedidosTab: React.FC = () => {
   };
 
   const salvarConferencia = async () => {
-    if (!confId) return;
-    const r = await fetch(`/api/belaped/pedidos/${confId}/conferencia`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        itens: confItens.map(i => ({ ean: i.ean, qtd_faturada: Number(i.qtd_faturada), preco_cobrado: Number(i.preco_cobrado) }))
-      })
-    });
-    if (r.ok) {
-      setConfResultado(await r.json());
-      addToast('Conferência salva.', 'success');
-    } else {
+    if (!confId || salvandoConferencia) return;
+    setSalvandoConferencia(true);
+    try {
+      const r = await fetch(`/api/belaped/pedidos/${confId}/conferencia`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itens: confItens.map(i => ({ ean: i.ean, qtd_faturada: Number(i.qtd_faturada), preco_cobrado: Number(i.preco_cobrado) }))
+        })
+      });
+      if (r.ok) {
+        setConfResultado(await r.json());
+        addToast('Conferência salva.', 'success');
+      } else {
+        addToast('Falha ao salvar conferência.', 'error');
+      }
+    } catch {
       addToast('Falha ao salvar conferência.', 'error');
+    } finally {
+      setSalvandoConferencia(false);
     }
   };
 
-  const mudarStatus = async (id: string, status: string) => {
-    let nf: string | undefined;
-    if (status === 'FATURADO' || status === 'RECEBIDO') {
-      nf = window.prompt('Número da NF (opcional):') || undefined;
+  const executarMudancaStatus = async (id: string, status: string, nf?: string) => {
+    if (mudandoStatus) return;
+    setMudandoStatus(true);
+    try {
+      const r = await fetch(`/api/belaped/pedidos/${id}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, nf })
+      });
+      if (r.ok) { addToast('Status atualizado.', 'success'); carregar(); }
+      else addToast('Falha ao atualizar status.', 'error');
+    } catch {
+      addToast('Falha ao atualizar status.', 'error');
+    } finally {
+      setMudandoStatus(false);
     }
-    const r = await fetch(`/api/belaped/pedidos/${id}/status`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, nf })
-    });
-    if (r.ok) { addToast('Status atualizado.', 'success'); carregar(); }
-    else addToast('Falha ao atualizar status.', 'error');
+  };
+
+  // CANCELADO, FATURADO e RECEBIDO passam pela modal de confirmação; os demais seguem direto.
+  const mudarStatus = (pedido: Pedido, status: string) => {
+    if (status === 'CANCELADO' || status === 'FATURADO' || status === 'RECEBIDO') {
+      setNfPendente('');
+      setStatusPendente({ pedido, status });
+      return;
+    }
+    executarMudancaStatus(pedido.id, status);
+  };
+
+  const confirmarMudancaStatus = async () => {
+    if (!statusPendente) return;
+    await executarMudancaStatus(
+      statusPendente.pedido.id,
+      statusPendente.status,
+      statusPendente.status === 'FATURADO' || statusPendente.status === 'RECEBIDO'
+        ? (nfPendente.trim() || undefined)
+        : undefined
+    );
+    setStatusPendente(null);
   };
 
   return (
@@ -195,7 +233,7 @@ const PedidosTab: React.FC = () => {
                     </button>
                     <select
                       value=""
-                      onChange={e => e.target.value && mudarStatus(p.id, e.target.value)}
+                      onChange={e => e.target.value && mudarStatus(p, e.target.value)}
                       className="bg-[#080d18] border border-slate-700 rounded-lg text-xs text-slate-200 px-2 py-1 cursor-pointer"
                     >
                       <option value="">Marcar como…</option>
@@ -244,8 +282,8 @@ const PedidosTab: React.FC = () => {
                       </tbody>
                     </table>
                     <div className="flex items-center gap-3 mt-3">
-                      <button onClick={salvarConferencia} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer">
-                        Salvar conferência
+                      <button onClick={salvarConferencia} disabled={salvandoConferencia} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer disabled:opacity-50">
+                        {salvandoConferencia ? 'Salvando...' : 'Salvar conferência'}
                       </button>
                       {confResultado && (
                         <span className="text-xs text-slate-300">
@@ -264,6 +302,23 @@ const PedidosTab: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {statusPendente && (
+        <BelaPedConfirmacaoModal
+          aberto={statusPendente !== null}
+          variante={statusPendente.status === 'CANCELADO' ? 'cancelar-pedido' : 'lancar-pedido'}
+          titulo={statusPendente.status === 'CANCELADO' ? 'Cancelar pedido' : `Marcar como ${STATUS_LABEL[statusPendente.status] || statusPendente.status}`}
+          distribuidora={statusPendente.pedido.distribuidora}
+          itens={[]}
+          total={statusPendente.pedido.total}
+          aviso={`Pedido com ${statusPendente.pedido.qtd_itens} ${statusPendente.pedido.qtd_itens === 1 ? 'item' : 'itens'} • Status atual: ${STATUS_LABEL[statusPendente.pedido.status] || statusPendente.pedido.status}. ${statusPendente.status === 'CANCELADO' ? 'O pedido será marcado como cancelado.' : 'Confirme para atualizar o status do pedido.'}`}
+          textoConfirmar={statusPendente.status === 'CANCELADO' ? 'Confirmar cancelamento' : `Marcar como ${STATUS_LABEL[statusPendente.status] || statusPendente.status}`}
+          enviando={mudandoStatus}
+          onCancelar={() => setStatusPendente(null)}
+          onConfirmar={confirmarMudancaStatus}
+          campoNF={(statusPendente.status === 'FATURADO' || statusPendente.status === 'RECEBIDO') ? { valor: nfPendente, onChange: setNfPendente } : undefined}
+        />
+      )}
     </div>
   );
 };
