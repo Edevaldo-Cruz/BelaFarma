@@ -272,16 +272,12 @@ export const ContasAPagar: React.FC<ContasAPagarProps> = ({
           const salesVal = Math.max(0, (Number(c.totalSales) || 0) - cred);
           
           const valProlabore = salesVal * 0.12;
-          const valTax = salesVal * 0.04;
-          const valReserve = salesVal * 0.01;
 
           const isProlaborePaid = paidProvisionsDates.includes(`prolabore-${dateKey}`) || paidProvisionsDates.includes(`prolabore-${c.date}`);
-          const isTaxPaid = paidProvisionsDates.includes(`tax-${dateKey}`) || paidProvisionsDates.includes(`tax-${c.date}`);
-          const isReservePaid = paidProvisionsDates.includes(`reserve-${dateKey}`) || paidProvisionsDates.includes(`reserve-${c.date}`);
 
           const formatBRL = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
 
-          // 1. Pró-labore (12%)
+          // Pró-labore (12%)
           list.push({
             id: `provision-prolabore-${c.date}`,
             type: 'provision',
@@ -290,28 +286,6 @@ export const ContasAPagar: React.FC<ContasAPagarProps> = ({
             value: valProlabore,
             status: isProlaborePaid ? 'Pago' : 'Pendente',
             provisionDetails: `12% de ${formatBRL(salesVal)}`
-          });
-
-          // 2. Impostos (4%)
-          list.push({
-            id: `provision-tax-${c.date}`,
-            type: 'provision',
-            supplierName: `Provisão Impostos (4%) - Fechamento: ${dateBr}`,
-            dueDate: dueDateStr,
-            value: valTax,
-            status: isTaxPaid ? 'Pago' : 'Pendente',
-            provisionDetails: `4% de ${formatBRL(salesVal)}`
-          });
-
-          // 3. Reserva (1%)
-          list.push({
-            id: `provision-reserve-${c.date}`,
-            type: 'provision',
-            supplierName: `Provisão Reserva (1%) - Fechamento: ${dateBr}`,
-            dueDate: dueDateStr,
-            value: valReserve,
-            status: isReservePaid ? 'Pago' : 'Pendente',
-            provisionDetails: `1% de ${formatBRL(salesVal)}`
           });
         }
       });

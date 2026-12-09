@@ -41,26 +41,12 @@ function getPaidProvisions(db, startDate, endDate) {
       if (salesVal <= 0) return;
       const dateKey = c.date ? c.date.split('T')[0] : '';
 
-      // Pró-labore (12%)
+      // Pró-labore (12%) — única provisão mantida ativa
       if (paidArr.includes(`prolabore-${dateKey}`) || paidArr.includes(`prolabore-${c.date}`)) {
         const val = salesVal * 0.12;
         prolabore += val;
         total += val;
         items.push({ tipo: 'Pró-labore (12%)', data: dateKey, valor: Math.round(val * 100) / 100 });
-      }
-      // Impostos (4%)
-      if (paidArr.includes(`tax-${dateKey}`) || paidArr.includes(`tax-${c.date}`)) {
-        const val = salesVal * 0.04;
-        tax += val;
-        total += val;
-        items.push({ tipo: 'Impostos (4%)', data: dateKey, valor: Math.round(val * 100) / 100 });
-      }
-      // Reserva de Lucro (1%)
-      if (paidArr.includes(`reserve-${dateKey}`) || paidArr.includes(`reserve-${c.date}`)) {
-        const val = salesVal * 0.01;
-        reserve += val;
-        total += val;
-        items.push({ tipo: 'Reserva de Lucro (1%)', data: dateKey, valor: Math.round(val * 100) / 100 });
       }
     });
 

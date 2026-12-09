@@ -120,36 +120,6 @@ const getDateKey = (rawDate: string): string => {
   return getLocalDateKey(rawDate);
 };
 
-// Retorna true se já passou do 2º dia útil após a data de fechamento
-const isDatePastSecondDay = (rawDate: string): boolean => {
-  if (!rawDate) return true;
-  const cleanDate = getLocalDateKey(rawDate);
-  const parts = cleanDate.split('-');
-  if (parts.length !== 3) return true;
-  const [y, m, d] = parts.map(Number);
-
-  const fromDate = new Date(y, m - 1, d);
-  fromDate.setHours(0, 0, 0, 0);
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  if (fromDate >= today) return false;
-
-  let businessDays = 0;
-  const cur = new Date(fromDate);
-  while (cur < today) {
-    cur.setDate(cur.getDate() + 1);
-    const day = cur.getDay(); // 0 = Domingo, 6 = Sábado
-    if (day !== 0 && day !== 6) {
-      businessDays++;
-    }
-  }
-
-  // 1º dia útil = 1, 2º dia útil = 2. Depois do 2º dia útil = businessDays > 2
-  return businessDays > 2;
-};
-
 const formatClosingDate = (rawDate: string): { dateFormatted: string; weekday: string } => {
   if (!rawDate) return { dateFormatted: '--/--/----', weekday: '' };
   const dateOnly = getLocalDateKey(rawDate);
@@ -504,7 +474,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     return totalMonthSales * activeRates.cmv;
   }, [totalMonthSales, activeRates]);
 
-  const grandTotalProvisions = prolaboreTotal + taxTotal + reserveTotal + custoFixoTotal;
+  const grandTotalProvisions = prolaboreTotal;
 
   // Percentuais efetivos para exibição nos cabeçalhos e cards
   const displayProlaborePct = useMemo(() => {
@@ -542,88 +512,37 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     return activeRates.reservePctDisplay;
   }, [provisionRateMode, salesMixData, activeRates]);
 
-  // Totais Pagos / Separados (desconsiderando pendências descartadas após o 2º dia útil e excluindo crediário)
+  // Totais Pagos / Separados (apenas Pró-labore, sem regra de validade/expiração, excluindo crediário)
   const paidStats = useMemo(() => {
     let paidProlabore = 0;
     let pendingProlabore = 0;
-    let paidTax = 0;
-    let pendingTax = 0;
-    let paidReserve = 0;
-    let pendingReserve = 0;
-    let paidFixed = 0;
-    let pendingFixed = 0;
-    let paidCmv = 0;
-    let pendingCmv = 0;
 
     monthClosings.forEach(c => {
       const cred = Number(c.totalCrediario) || 0;
       const netSales = Math.max(0, (Number(c.totalSales) || 0) - cred);
       const key = getDateKey(c.date);
-      const isPast2ndDay = isDatePastSecondDay(c.date);
 
       let valP = netSales * activeRates.prolabore;
-      let valT = netSales * activeRates.tax;
-      let valR = netSales * activeRates.reserve;
-      let valF = netSales * activeRates.custoFixo;
-      let valC = netSales * activeRates.cmv;
 
       if (provisionRateMode === 'mix' && salesMixData?.dailyBreakdown?.[key]) {
         const d = salesMixData.dailyBreakdown[key];
         valP = netSales * ((d.effectiveProlaborePct || 12) / 100);
-        valT = netSales * ((d.effectiveImpostosPct || 4) / 100);
-        valR = netSales * ((d.effectiveLucroPct || 1) / 100);
       }
 
       const pPaid = paidProvisionsDates.includes(`prolabore-${key}`) || paidProvisionsDates.includes(`prolabore-${c.date}`);
-      const tPaid = paidProvisionsDates.includes(`tax-${key}`) || paidProvisionsDates.includes(`tax-${c.date}`);
-      const rPaid = paidProvisionsDates.includes(`reserve-${key}`) || paidProvisionsDates.includes(`reserve-${c.date}`);
-      const fPaid = paidProvisionsDates.includes(`fixed-${key}`) || paidProvisionsDates.includes(`fixed-${c.date}`);
-      const cPaid = paidProvisionsDates.includes(`cmv-${key}`) || paidProvisionsDates.includes(`cmv-${c.date}`);
 
       if (pPaid) {
         paidProlabore += valP;
-      } else if (!isPast2ndDay) {
+      } else {
         pendingProlabore += valP;
-      }
-
-      if (tPaid) {
-        paidTax += valT;
-      } else if (!isPast2ndDay) {
-        pendingTax += valT;
-      }
-
-      if (rPaid) {
-        paidReserve += valR;
-      } else if (!isPast2ndDay) {
-        pendingReserve += valR;
-      }
-
-      if (fPaid) {
-        paidFixed += valF;
-      } else if (!isPast2ndDay) {
-        pendingFixed += valF;
-      }
-
-      if (cPaid) {
-        paidCmv += valC;
-      } else if (!isPast2ndDay) {
-        pendingCmv += valC;
       }
     });
 
     return {
       paidProlabore,
       pendingProlabore,
-      paidTax,
-      pendingTax,
-      paidReserve,
-      pendingReserve,
-      paidFixed,
-      pendingFixed,
-      paidCmv,
-      pendingCmv,
-      totalPaid: paidProlabore + paidTax + paidReserve + paidFixed + paidCmv,
-      totalPending: pendingProlabore + pendingTax + pendingReserve + pendingFixed + pendingCmv
+      totalPaid: paidProlabore,
+      totalPending: pendingProlabore
     };
   }, [monthClosings, paidProvisionsDates, activeRates, provisionRateMode, salesMixData]);
 
@@ -631,26 +550,12 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     const key = getDateKey(date);
     return (
       paidProvisionsDates.includes(`prolabore-${key}`) ||
-      paidProvisionsDates.includes(`tax-${key}`) ||
-      paidProvisionsDates.includes(`reserve-${key}`) ||
-      paidProvisionsDates.includes(`fixed-${key}`) ||
-      paidProvisionsDates.includes(`cmv-${key}`) ||
-      paidProvisionsDates.includes(`prolabore-${date}`) ||
-      paidProvisionsDates.includes(`tax-${date}`) ||
-      paidProvisionsDates.includes(`reserve-${date}`) ||
-      paidProvisionsDates.includes(`fixed-${date}`) ||
-      paidProvisionsDates.includes(`cmv-${date}`)
+      paidProvisionsDates.includes(`prolabore-${date}`)
     );
   };
 
   const isClosingFullyProvisioned = (date: string) => {
-    const key = getDateKey(date);
-    const p = paidProvisionsDates.includes(`prolabore-${key}`) || paidProvisionsDates.includes(`prolabore-${date}`);
-    const t = paidProvisionsDates.includes(`tax-${key}`) || paidProvisionsDates.includes(`tax-${date}`);
-    const r = paidProvisionsDates.includes(`reserve-${key}`) || paidProvisionsDates.includes(`reserve-${date}`);
-    const f = paidProvisionsDates.includes(`fixed-${key}`) || paidProvisionsDates.includes(`fixed-${date}`);
-    const c = paidProvisionsDates.includes(`cmv-${key}`) || paidProvisionsDates.includes(`cmv-${date}`);
-    return p && t && r && f && c;
+    return isClosingProvisioned(date);
   };
 
   const provisionedClosingsCount = useMemo(() => {
@@ -658,7 +563,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
   }, [monthClosings, paidProvisionsDates]);
 
   const pendingClosingsCount = useMemo(() => {
-    return monthClosings.filter(c => !isClosingFullyProvisioned(c.date) && !isDatePastSecondDay(c.date)).length;
+    return monthClosings.filter(c => !isClosingFullyProvisioned(c.date)).length;
   }, [monthClosings, paidProvisionsDates]);
 
   const displayedClosings = useMemo(() => {
@@ -666,8 +571,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
       return monthClosings.filter(c => isClosingProvisioned(c.date));
     }
     if (filterMode === 'pending') {
-      // Se não foi provisionado e já passou do 2º dia útil, descarta e não exibe!
-      return monthClosings.filter(c => !isClosingFullyProvisioned(c.date) && !isDatePastSecondDay(c.date));
+      return monthClosings.filter(c => !isClosingFullyProvisioned(c.date));
     }
     return monthClosings;
   }, [monthClosings, filterMode, paidProvisionsDates]);
@@ -727,7 +631,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
             <PiggyBank className="w-7 h-7 text-emerald-600" /> Caixinhas de Provisão
           </h1>
           <p className="text-slate-500 font-medium text-sm mt-1">
-            Separação diária sobre o faturamento à vista (s/ crediário): Contas Fixas ({activeRates.custoFixoPctDisplay.toFixed(1)}%), Pró-labore ({displayProlaborePct.toFixed(1)}%), Impostos ({displayTaxPct.toFixed(1)}%), Fornecedores/CMV ({activeRates.cmvPctDisplay.toFixed(1)}%) e Lucro/Reserva ({displayReservePct.toFixed(1)}%).
+            Separação diária de Pró-labore ({displayProlaborePct.toFixed(1)}%) sobre o faturamento à vista (s/ crediário).
           </p>
         </div>
         
@@ -801,7 +705,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1">
-                Use estas porcentagens para saber exatamente quanto separar em espécie para cada sócio, lucro e tributos (vendas no crediário desconsideradas).
+                Use esta porcentagem para saber exatamente quanto separar para o Pró-labore dos sócios (vendas no crediário desconsideradas).
               </p>
             </div>
           </div>
@@ -820,78 +724,53 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
 
         {isPricingExpanded && (
           <div className="space-y-5 pt-2 border-t border-slate-800">
-            {/* Grid dos 4 Percentuais de Referência */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* 1. Pró-labore dos Sócios */}
+            {/* Percentual de Referência do Pró-labore */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Pró-labore Total dos Sócios */}
               <div className="bg-slate-800/80 border border-emerald-500/30 rounded-2xl p-4 relative overflow-hidden">
                 <div className="flex justify-between items-start">
                   <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1">
-                    <UserCheck className="w-3.5 h-3.5" /> Pró-labore dos Sócios
+                    <UserCheck className="w-3.5 h-3.5" /> Pró-labore Total dos Sócios
                   </span>
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                    60% da sobra
+                    Mix / Ref.
                   </span>
                 </div>
                 <div className="mt-2 text-2xl font-black text-white">
-                  {(pricingAverages?.simpleAverages.proLaboreTotalPct ?? 12).toFixed(1)}%
-                </div>
-                <div className="mt-2 pt-2 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-300">
-                  <span>👤 Sócio 1: <strong className="text-emerald-300">{(pricingAverages?.simpleAverages.proLabore1Pct ?? 6).toFixed(1)}%</strong></span>
-                  <span>👤 Sócio 2: <strong className="text-emerald-300">{(pricingAverages?.simpleAverages.proLabore2Pct ?? 6).toFixed(1)}%</strong></span>
-                </div>
-              </div>
-
-              {/* 2. Lucro Líquido / Reserva */}
-              <div className="bg-slate-800/80 border border-purple-500/30 rounded-2xl p-4 relative overflow-hidden">
-                <div className="flex justify-between items-start">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-purple-400 flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Lucro Líquido / Reserva
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
-                    40% da sobra
-                  </span>
-                </div>
-                <div className="mt-2 text-2xl font-black text-white">
-                  {(pricingAverages?.simpleAverages.margemLiquidaPct ?? 1).toFixed(1)}%
+                  {displayProlaborePct.toFixed(1)}%
                 </div>
                 <p className="text-[11px] text-slate-400 mt-2">
-                  Destinado a investimentos, reserva ou divisão de lucros.
+                  Percentual efetivo sobre o faturamento à vista (s/ crediário).
                 </p>
               </div>
 
-              {/* 3. Impostos / DAS */}
-              <div className="bg-slate-800/80 border border-blue-500/30 rounded-2xl p-4 relative overflow-hidden">
+              {/* Sócio 1 */}
+              <div className="bg-slate-800/80 border border-teal-500/30 rounded-2xl p-4 relative overflow-hidden">
                 <div className="flex justify-between items-start">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-400 flex items-center gap-1">
-                    <Landmark className="w-3.5 h-3.5" /> Impostos / DAS
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300">
-                    Simples
+                  <span className="text-[10px] font-black uppercase tracking-wider text-teal-400 flex items-center gap-1">
+                    <UserCheck className="w-3.5 h-3.5" /> Sócio 1 (Edevaldo)
                   </span>
                 </div>
                 <div className="mt-2 text-2xl font-black text-white">
-                  {(pricingAverages?.simpleAverages.impostoPct ?? 4).toFixed(1)}%
+                  {displaySocio1Pct.toFixed(1)}%
                 </div>
                 <p className="text-[11px] text-slate-400 mt-2">
-                  Alíquota configurada para pagamento da guia mensal de DAS.
+                  Cota do Sócio 1 na provisão de Pró-labore.
                 </p>
               </div>
 
-              {/* 4. Custo Fixo Operacional */}
-              <div className="bg-slate-800/80 border border-amber-500/30 rounded-2xl p-4 relative overflow-hidden">
+              {/* Sócio 2 */}
+              <div className="bg-slate-800/80 border border-teal-500/30 rounded-2xl p-4 relative overflow-hidden">
                 <div className="flex justify-between items-start">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1">
-                    <DollarSign className="w-3.5 h-3.5" /> Custo Fixo (Ref.)
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
-                    Operação
+                  <span className="text-[10px] font-black uppercase tracking-wider text-teal-400 flex items-center gap-1">
+                    <UserCheck className="w-3.5 h-3.5" /> Sócio 2 (Nayane)
                   </span>
                 </div>
                 <div className="mt-2 text-2xl font-black text-white">
-                  {(pricingAverages?.simpleAverages.custoFixoPct ?? 15.7).toFixed(1)}%
+                  {displaySocio2Pct.toFixed(1)}%
                 </div>
                 <p className="text-[11px] text-slate-400 mt-2">
-                  Aluguel, energia, funcionários e despesas fixas da loja.
+                  Cota do Sócio 2 na provisão de Pró-labore.
                 </p>
               </div>
             </div>
@@ -962,143 +841,67 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                 let simProlabore = 0;
                 let simSocio1 = 0;
                 let simSocio2 = 0;
-                let simTax = 0;
-                let simReserve = 0;
-                let simCustoFixo = 0;
-                let simCmv = 0;
-                let simTotal = 0;
-                let effectiveTotalPct = 0;
                 let displayPcts = {
                   prolabore: activeRates.prolaborePctDisplay,
                   socio1: activeRates.socio1PctDisplay,
-                  socio2: activeRates.socio2PctDisplay,
-                  tax: activeRates.taxPctDisplay,
-                  reserve: activeRates.reservePctDisplay,
-                  custoFixo: activeRates.custoFixoPctDisplay,
-                  cmv: activeRates.cmvPctDisplay
+                  socio2: activeRates.socio2PctDisplay
                 };
 
                 if (latestDayMix) {
                   simProlabore = latestDayMix.prolabore;
                   simSocio1 = latestDayMix.socio1;
                   simSocio2 = latestDayMix.socio2;
-                  simTax = latestDayMix.impostos;
-                  simReserve = latestDayMix.lucro;
-                  simCustoFixo = calcBase * activeRates.custoFixo;
-                  simCmv = Math.max(0, calcBase - (simProlabore + simTax + simReserve + simCustoFixo));
-                  simTotal = Number((simProlabore + simTax + simReserve + simCustoFixo).toFixed(2));
-                  effectiveTotalPct = calcBase > 0 ? (simTotal / calcBase) * 100 : 0;
                   displayPcts = {
                     prolabore: latestDayMix.effectiveProlaborePct,
                     socio1: latestDayMix.effectiveSocio1Pct,
-                    socio2: latestDayMix.effectiveSocio2Pct,
-                    tax: latestDayMix.effectiveImpostosPct,
-                    reserve: latestDayMix.effectiveLucroPct,
-                    custoFixo: activeRates.custoFixoPctDisplay,
-                    cmv: activeRates.cmvPctDisplay
+                    socio2: latestDayMix.effectiveSocio2Pct
                   };
                 } else {
                   simProlabore = calcBase * activeRates.prolabore;
                   simSocio1 = calcBase * activeRates.socio1;
                   simSocio2 = calcBase * activeRates.socio2;
-                  simTax = calcBase * activeRates.tax;
-                  simReserve = calcBase * activeRates.reserve;
-                  simCustoFixo = calcBase * activeRates.custoFixo;
-                  simCmv = calcBase * activeRates.cmv;
-                  simTotal = simProlabore + simTax + simReserve + simCustoFixo;
-                  effectiveTotalPct = (activeRates.prolabore + activeRates.reserve + activeRates.tax + activeRates.custoFixo) * 100;
                 }
 
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 mt-4">
-                    {/* Caixinha Pró-labore */}
-                    <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                    {/* Caixinha Pró-labore Total */}
+                    <div className="bg-emerald-950/40 border-2 border-emerald-500/50 rounded-xl p-3.5 shadow-lg">
                       <div className="flex justify-between items-center text-xs font-black text-emerald-300">
-                        <span>🟣 Pró-labore ({displayPcts.prolabore.toFixed(1)}%)</span>
+                        <span>💰 Pró-labore a Separar ({displayPcts.prolabore.toFixed(1)}%)</span>
                       </div>
-                      <div className="text-xl font-black text-white mt-1">
+                      <div className="text-2xl font-black text-white mt-1">
                         {formatBRL(simProlabore)}
                       </div>
-                      <div className="mt-2 pt-2 border-t border-emerald-500/30 space-y-0.5 text-[11px] text-emerald-200">
-                        <div className="flex justify-between">
-                          <span>S1: <strong>{formatBRL(simSocio1)}</strong></span>
-                          <span>S2: <strong>{formatBRL(simSocio2)}</strong></span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Caixinha Lucro / Reserva */}
-                    <div className="bg-purple-950/40 border border-purple-500/40 rounded-xl p-3.5">
-                      <div className="flex justify-between items-center text-xs font-black text-purple-300">
-                        <span>🟢 Lucro / Reserva ({displayPcts.reserve.toFixed(1)}%)</span>
-                      </div>
-                      <div className="text-xl font-black text-white mt-1">
-                        {formatBRL(simReserve)}
-                      </div>
-                      <p className="text-[11px] text-purple-200 mt-2 pt-2 border-t border-purple-500/30">
-                        Reserva em conta 100% CDI.
-                      </p>
-                    </div>
-
-                    {/* Caixinha Impostos */}
-                    <div className="bg-blue-950/40 border border-blue-500/40 rounded-xl p-3.5">
-                      <div className="flex justify-between items-center text-xs font-black text-blue-300">
-                        <span>🔵 Impostos / DAS ({displayPcts.tax.toFixed(1)}%)</span>
-                      </div>
-                      <div className="text-xl font-black text-white mt-1">
-                        {formatBRL(simTax)}
-                      </div>
-                      <p className="text-[11px] text-blue-200 mt-2 pt-2 border-t border-blue-500/30">
-                        Pagar o DAS Simples no dia 20.
-                      </p>
-                    </div>
-
-                    {/* Caixinha Contas Fixas */}
-                    <div className="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3.5">
-                      <div className="flex justify-between items-center text-xs font-black text-amber-300">
-                        <span>🟠 Contas Fixas ({displayPcts.custoFixo.toFixed(1)}%)</span>
-                      </div>
-                      <div className="text-xl font-black text-white mt-1">
-                        {formatBRL(simCustoFixo)}
-                      </div>
-                      <p className="text-[11px] text-amber-200 mt-2 pt-2 border-t border-amber-500/30 flex items-center justify-between">
-                        <span>PRONAMPE, Aluguel e energia.</span>
-                        {creditCardInvoice > 0 && (
-                          <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
-                            Cartão: {formatBRL(creditCardInvoice)}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-
-                    {/* Caixinha Boletos Fornecedores / CMV */}
-                    <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-3.5">
-                      <div className="flex justify-between items-center text-xs font-black text-slate-300">
-                        <span>📦 Boletos / Mercadorias ({displayPcts.cmv.toFixed(1)}%)</span>
-                      </div>
-                      <div className="text-xl font-black text-white mt-1">
-                        {formatBRL(simCmv)}
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-700">
-                        Distribuidoras & Contrato Geraldo.
-                      </p>
-                    </div>
-
-                    {/* Total a Separar Hoje */}
-                    <div className="bg-indigo-900/60 border-2 border-indigo-400/60 rounded-xl p-3.5 shadow-lg">
-                      <div className="flex justify-between items-center text-xs font-black text-indigo-300">
-                        <span>💰 Total Caixinhas Fixas+Sócios</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200">
-                          {effectiveTotalPct.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="text-xl font-black text-emerald-300 mt-1">
-                        {formatBRL(simTotal)}
-                      </div>
-                      <div className="mt-2 pt-2 border-t border-indigo-500/30 text-[11px] text-indigo-200 flex justify-between">
-                        <span>{latestDayMix ? `Fechamento (Mix Real):` : 'Faturamento base:'}</span>
+                      <div className="mt-2 pt-2 border-t border-emerald-500/30 text-[11px] text-emerald-200 flex justify-between">
+                        <span>{latestDayMix ? 'Fechamento (Mix Real):' : 'Faturamento base:'}</span>
                         <strong>{formatBRL(calcBase)}</strong>
                       </div>
+                    </div>
+
+                    {/* Sócio 1 */}
+                    <div className="bg-slate-900/60 border border-teal-500/30 rounded-xl p-3.5">
+                      <div className="flex justify-between items-center text-xs font-black text-teal-300">
+                        <span>👤 Sócio 1 — Edevaldo ({displayPcts.socio1.toFixed(1)}%)</span>
+                      </div>
+                      <div className="text-2xl font-black text-white mt-1">
+                        {formatBRL(simSocio1)}
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-800">
+                        Parcela individual sobre o fechamento.
+                      </p>
+                    </div>
+
+                    {/* Sócio 2 */}
+                    <div className="bg-slate-900/60 border border-teal-500/30 rounded-xl p-3.5">
+                      <div className="flex justify-between items-center text-xs font-black text-teal-300">
+                        <span>👤 Sócio 2 — Nayane ({displayPcts.socio2.toFixed(1)}%)</span>
+                      </div>
+                      <div className="text-2xl font-black text-white mt-1">
+                        {formatBRL(simSocio2)}
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-2 pt-2 border-t border-slate-800">
+                        Parcela individual sobre o fechamento.
+                      </p>
                     </div>
                   </div>
                 );
@@ -1108,8 +911,8 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
         )}
       </div>
 
-      {/* Resumo Geral de Faturamento e Total Provisionado */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      {/* Resumo Geral de Faturamento e Provisão de Pró-labore */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card Faturamento Total */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm relative overflow-hidden">
           <div className="flex justify-between items-start">
@@ -1121,16 +924,16 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           <div className="mt-2">
             <h3 className="text-xl font-black text-slate-900 tracking-tight">{formatBRL(totalMonthSales)}</h3>
             <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-              {monthClosings.length} fechamentos
+              {monthClosings.length} fechamentos (s/ crediário)
             </p>
           </div>
         </div>
 
-        {/* Card 1: Pró-labore */}
+        {/* Card 1: Pró-labore Total Calculado */}
         <div className="bg-gradient-to-br from-emerald-50 to-teal-50/50 rounded-2xl p-5 border border-emerald-100 shadow-sm relative overflow-hidden">
           <div className="flex justify-between items-start">
             <span className="text-[10px] font-black text-emerald-800 uppercase tracking-widest flex items-center gap-1">
-              <PiggyBank className="w-3.5 h-3.5 text-emerald-600" /> Pró-labore
+              <PiggyBank className="w-3.5 h-3.5 text-emerald-600" /> Pró-labore Calculado
             </span>
             <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded">
               {displayProlaborePct.toFixed(1)}%
@@ -1145,84 +948,39 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           </div>
         </div>
 
-        {/* Card 2: Impostos */}
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50/50 rounded-2xl p-5 border border-blue-100 shadow-sm relative overflow-hidden">
+        {/* Card 2: Pró-labore Já Reservado */}
+        <div className="bg-white rounded-2xl p-5 border border-emerald-200 shadow-sm relative overflow-hidden">
           <div className="flex justify-between items-start">
-            <span className="text-[10px] font-black text-blue-800 uppercase tracking-widest flex items-center gap-1">
-              <Landmark className="w-3.5 h-3.5 text-blue-600" /> Impostos / DAS
+            <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Já Reservado
             </span>
-            <span className="text-[9px] font-bold px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded">
-              {displayTaxPct.toFixed(1)}%
+            <span className="text-[9px] font-bold px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded">
+              {provisionedClosingsCount}/{monthClosings.length} dias
             </span>
           </div>
           <div className="mt-2">
-            <h3 className="text-xl font-black text-blue-950 tracking-tight">{formatBRL(taxTotal)}</h3>
-            <p className="text-[10px] text-blue-600 mt-1">Guia DAS Dia 20</p>
+            <h3 className="text-xl font-black text-emerald-600 tracking-tight">{formatBRL(paidStats.paidProlabore)}</h3>
+            <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+              Separado na caixinha no mês
+            </p>
           </div>
         </div>
 
-        {/* Card 3: Lucro / Reserva */}
-        <div className="bg-gradient-to-br from-purple-50 to-violet-50/50 rounded-2xl p-5 border border-purple-100 shadow-sm relative overflow-hidden">
+        {/* Card 3: Pró-labore Pendente */}
+        <div className="bg-white rounded-2xl p-5 border border-amber-200 shadow-sm relative overflow-hidden">
           <div className="flex justify-between items-start">
-            <span className="text-[10px] font-black text-purple-800 uppercase tracking-widest flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-purple-600" /> Lucro / Reserva
+            <span className="text-[10px] font-black text-amber-700 uppercase tracking-widest flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-amber-600" /> Pendente a Reservar
             </span>
-            <span className="text-[9px] font-bold px-1.5 py-0.5 bg-purple-100 text-purple-800 rounded">
-              {displayReservePct.toFixed(1)}%
+            <span className="text-[9px] font-bold px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded">
+              {pendingClosingsCount} dias
             </span>
           </div>
           <div className="mt-2">
-            <h3 className="text-xl font-black text-purple-950 tracking-tight">{formatBRL(reserveTotal)}</h3>
-            <p className="text-[10px] text-purple-600 mt-1">Reserva 100% CDI</p>
-          </div>
-        </div>
-
-        {/* Card 4: Contas Fixas Operacionais */}
-        <div className="bg-gradient-to-br from-amber-50 to-orange-50/50 rounded-2xl p-5 border border-amber-100 shadow-sm relative overflow-hidden flex flex-col justify-between">
-          <div>
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-black text-amber-800 uppercase tracking-widest flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5 text-amber-600" /> Contas Fixas
-              </span>
-              <span className="text-[9px] font-bold px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded">
-                {activeRates.custoFixoPctDisplay.toFixed(1)}%
-              </span>
-            </div>
-            <div className="mt-2">
-              <h3 className="text-xl font-black text-amber-950 tracking-tight">{formatBRL(custoFixoTotal)}</h3>
-              <p className="text-[10px] text-amber-700 mt-1">Aluguel, PRONAMPE, Luz e Cartão</p>
-            </div>
-          </div>
-          {creditCardInvoice > 0 && (
-            <div className="mt-3 pt-2 border-t border-amber-200/60 flex items-center justify-between text-[10px]">
-              <span className="text-amber-900 font-bold flex items-center gap-1 truncate">
-                💳 Cartão (Dia 16): <strong>{formatBRL(creditCardInvoice)}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('belafarma_open_credit_card_modal'))}
-                className="text-[9px] font-black text-amber-800 hover:text-amber-950 bg-amber-200/80 hover:bg-amber-300 px-2 py-0.5 rounded-lg transition-all shadow-xs shrink-0 ml-1"
-                title="Clique para alterar o valor da fatura do cartão"
-              >
-                Alterar
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Card 5: Boletos / Reposição de Mercadorias (CMV) */}
-        <div className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl p-5 border border-slate-200 shadow-sm relative overflow-hidden">
-          <div className="flex justify-between items-start">
-            <span className="text-[10px] font-black text-slate-700 uppercase tracking-widest flex items-center gap-1">
-              <Package className="w-3.5 h-3.5 text-slate-600" /> Fornecedores/CMV
-            </span>
-            <span className="text-[9px] font-bold px-1.5 py-0.5 bg-slate-200 text-slate-800 rounded">
-              {activeRates.cmvPctDisplay.toFixed(1)}%
-            </span>
-          </div>
-          <div className="mt-2">
-            <h3 className="text-xl font-black text-slate-900 tracking-tight">{formatBRL(cmvTotal)}</h3>
-            <p className="text-[10px] text-slate-500 mt-1">Distribuidoras & Geraldo</p>
+            <h3 className="text-xl font-black text-amber-700 tracking-tight">{formatBRL(paidStats.pendingProlabore)}</h3>
+            <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+              Disponível para provisão sem prazo limite
+            </p>
           </div>
         </div>
       </div>
@@ -1230,13 +988,13 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
       {/* Card de Total Acumulado Provisionado */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
             <Layers className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-lg font-black text-slate-900 tracking-tight">Total Geral de Provisões do Mês</h3>
+            <h3 className="text-lg font-black text-slate-900 tracking-tight">Total Geral de Provisão de Pró-labore do Mês</h3>
             <p className="text-xs text-slate-500 font-medium">
-              Soma das reservas destinadas a pró-labore ({displayProlaborePct.toFixed(1)}%), impostos ({displayTaxPct.toFixed(1)}%) e lucro/reserva ({displayReservePct.toFixed(1)}%). Total: {((displayProlaborePct + displayTaxPct + displayReservePct)).toFixed(1)}%.
+              Reserva destinada exclusivamente ao pró-labore dos sócios ({displayProlaborePct.toFixed(1)}% sobre o faturamento à vista).
             </p>
           </div>
         </div>
@@ -1248,7 +1006,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           </div>
           <div className="h-8 w-px bg-slate-200" />
           <div className="text-right">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Total Provisionado</span>
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Total Calculado</span>
             <span className="text-2xl font-black text-slate-900">{formatBRL(grandTotalProvisions)}</span>
           </div>
         </div>
@@ -1540,22 +1298,13 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                 <tr className="bg-slate-50/80 border-b border-slate-100">
                   <th className="px-3.5 py-3.5 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">Data</th>
                   <th className="px-3.5 py-3.5 text-[10px] font-black text-slate-500 uppercase tracking-widest text-right whitespace-nowrap">Faturamento (s/ Crediário)</th>
-                  <th className="px-3.5 py-3.5 text-[10px] font-black text-amber-700 uppercase tracking-widest text-center whitespace-nowrap">
-                    Contas Fixas ({activeRates.custoFixoPctDisplay.toFixed(1)}%)
-                  </th>
                   <th className="px-3.5 py-3.5 text-[10px] font-black text-emerald-700 uppercase tracking-widest text-center whitespace-nowrap">
                     Pró-labore ({displayProlaborePct.toFixed(1)}%)
                   </th>
-                  <th className="px-3.5 py-3.5 text-[10px] font-black text-blue-700 uppercase tracking-widest text-center whitespace-nowrap">
-                    Impostos ({displayTaxPct.toFixed(1)}%)
+                  <th className="px-3.5 py-3.5 text-[10px] font-black text-teal-700 uppercase tracking-widest text-right whitespace-nowrap">
+                    Sócio 1 / Sócio 2
                   </th>
-                  <th className="px-3.5 py-3.5 text-[10px] font-black text-slate-700 uppercase tracking-widest text-center whitespace-nowrap">
-                    Fornecedores/CMV ({activeRates.cmvPctDisplay.toFixed(1)}%)
-                  </th>
-                  <th className="px-3.5 py-3.5 text-[10px] font-black text-purple-700 uppercase tracking-widest text-center whitespace-nowrap">
-                    Reserva/Lucro ({displayReservePct.toFixed(1)}%)
-                  </th>
-                  <th className="px-3.5 py-3.5 text-[10px] font-black text-slate-700 uppercase tracking-widest text-right whitespace-nowrap">Total Provisionado (Dia)</th>
+                  <th className="px-3.5 py-3.5 text-[10px] font-black text-slate-700 uppercase tracking-widest text-right whitespace-nowrap">Status (Dia)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1567,59 +1316,31 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
 
                   const sales = netSales;
                   const dayProlaborePct = dayMix ? dayMix.effectiveProlaborePct : activeRates.prolaborePctDisplay;
-                  const dayTaxPct = dayMix ? dayMix.effectiveImpostosPct : activeRates.taxPctDisplay;
-                  const dayReservePct = dayMix ? dayMix.effectiveLucroPct : activeRates.reservePctDisplay;
-                  const dayFixedPct = activeRates.custoFixoPctDisplay;
-                  const dayCmvPct = activeRates.cmvPctDisplay;
+                  const daySocio1Pct = dayMix ? dayMix.effectiveSocio1Pct : activeRates.socio1PctDisplay;
+                  const daySocio2Pct = dayMix ? dayMix.effectiveSocio2Pct : activeRates.socio2PctDisplay;
 
-                  const valFixed = sales * (dayFixedPct / 100);
                   const valProlabore = sales * (dayProlaborePct / 100);
-                  const valTax = sales * (dayTaxPct / 100);
-                  const valCmv = sales * (dayCmvPct / 100);
-                  const valReserve = sales * (dayReservePct / 100);
-                  const valDayTotal = valFixed + valProlabore + valTax + valCmv + valReserve;
+                  const valSocio1 = sales * (daySocio1Pct / 100);
+                  const valSocio2 = sales * (daySocio2Pct / 100);
 
                   const { dateFormatted, weekday } = formatClosingDate(c.date);
 
-                  const isFixedPaid = paidProvisionsDates.includes(`fixed-${dateKey}`) || paidProvisionsDates.includes(`fixed-${c.date}`);
                   const isProlaborePaid = paidProvisionsDates.includes(`prolabore-${dateKey}`) || paidProvisionsDates.includes(`prolabore-${c.date}`);
-                  const isTaxPaid = paidProvisionsDates.includes(`tax-${dateKey}`) || paidProvisionsDates.includes(`tax-${c.date}`);
-                  const isCmvPaid = paidProvisionsDates.includes(`cmv-${dateKey}`) || paidProvisionsDates.includes(`cmv-${c.date}`);
-                  const isReservePaid = paidProvisionsDates.includes(`reserve-${dateKey}`) || paidProvisionsDates.includes(`reserve-${c.date}`);
-
-                  const valDayProvisioned = 
-                    (isFixedPaid ? valFixed : 0) +
-                    (isProlaborePaid ? valProlabore : 0) +
-                    (isTaxPaid ? valTax : 0) +
-                    (isCmvPaid ? valCmv : 0) +
-                    (isReservePaid ? valReserve : 0);
-
-                  const isFullyPaid = isFixedPaid && isProlaborePaid && isTaxPaid && isCmvPaid && isReservePaid;
-                  const isAnyPaid = isFixedPaid || isProlaborePaid || isTaxPaid || isCmvPaid || isReservePaid;
-                  const isPast2ndDay = isDatePastSecondDay(c.date);
 
                   return (
                     <tr 
                       key={c.id || c.date} 
                       className={`transition-colors ${
-                        isFullyPaid 
+                        isProlaborePaid 
                           ? 'bg-emerald-50/25 hover:bg-emerald-50/50' 
-                          : isAnyPaid 
-                            ? 'bg-slate-50/70 hover:bg-slate-100/70' 
-                            : isPast2ndDay
-                              ? 'opacity-65 hover:bg-slate-50/40'
-                              : 'hover:bg-slate-50/60'
+                          : 'hover:bg-slate-50/60'
                       }`}
                     >
                       {/* Data */}
                       <td className="px-3.5 py-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-3">
-                          {isFullyPaid ? (
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-xs" title="100% Provisionado" />
-                          ) : isAnyPaid ? (
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" title="Parcialmente Provisionado" />
-                          ) : isPast2ndDay ? (
-                            <span className="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0" title="Descartado (> 2 dias sem provisão)" />
+                          {isProlaborePaid ? (
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-xs" title="Provisionado" />
                           ) : (
                             <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0" title="Pendente para Separação" />
                           )}
@@ -1662,67 +1383,25 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                         )}
                       </td>
 
-                      {/* Contas Fixas */}
-                      <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
-                        {isFixedPaid ? (
-                          <button
-                            onClick={() => handleToggleProvision(`fixed-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-amber-600 text-white border-amber-600 hover:bg-amber-700"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{formatBRL(valFixed)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Separado)</span>
-                          </button>
-                        ) : isPast2ndDay ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="Não provisionado no prazo de 2 dias (descartado)">
-                            <XCircle className="w-3 h-3 text-slate-400" />
-                            <span className="line-through opacity-70">{formatBRL(valFixed)}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Descartado</span>
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleProvision(`fixed-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-amber-600" />
-                            <span>{formatBRL(valFixed)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Pendente)</span>
-                          </button>
-                        )}
-                        <span className="text-[10px] text-slate-400 font-semibold block mt-0.5">
-                          {dayFixedPct.toFixed(1)}%
-                        </span>
-                      </td>
-
-                      {/* Pró-labore */}
+                      {/* Pró-labore (sempre ativo, sem regra de validade) */}
                       <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
                         {isProlaborePaid ? (
                           <button
                             onClick={() => handleToggleProvision(`prolabore-${dateKey}`)}
                             disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 cursor-pointer"
                             title="Clique para alternar entre Separado e Pendente"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>{formatBRL(valProlabore)}</span>
                             <span className="text-[10px] opacity-75 font-medium">(Separado)</span>
                           </button>
-                        ) : isPast2ndDay ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="Não provisionado no prazo de 2 dias (descartado)">
-                            <XCircle className="w-3 h-3 text-slate-400" />
-                            <span className="line-through opacity-70">{formatBRL(valProlabore)}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Descartado</span>
-                          </span>
                         ) : (
                           <button
                             onClick={() => handleToggleProvision(`prolabore-${dateKey}`)}
                             disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
-                            title="Clique para alternar entre Separado e Pendente"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                            title="Clique para marcar como Separado"
                           >
                             <Clock className="w-3.5 h-3.5 text-emerald-600" />
                             <span>{formatBRL(valProlabore)}</span>
@@ -1744,125 +1423,22 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                         )}
                       </td>
 
-                      {/* Impostos */}
-                      <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
-                        {isTaxPaid ? (
-                          <button
-                            onClick={() => handleToggleProvision(`tax-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{formatBRL(valTax)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Separado)</span>
-                          </button>
-                        ) : isPast2ndDay ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="Não provisionado no prazo de 2 dias (descartado)">
-                            <XCircle className="w-3 h-3 text-slate-400" />
-                            <span className="line-through opacity-70">{formatBRL(valTax)}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Descartado</span>
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleProvision(`tax-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-blue-600" />
-                            <span>{formatBRL(valTax)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Pendente)</span>
-                          </button>
-                        )}
-                        <span className="text-[10px] text-slate-400 font-semibold block mt-0.5">
-                          {dayTaxPct.toFixed(1)}%
-                        </span>
+                      {/* Sócio 1 / Sócio 2 */}
+                      <td className="px-3.5 py-3.5 text-right whitespace-nowrap text-xs">
+                        <div className="inline-flex items-center gap-2 font-bold text-slate-700">
+                          <span>S1: <strong className="text-emerald-700">{formatBRL(valSocio1)}</strong></span>
+                          <span className="text-slate-300">|</span>
+                          <span>S2: <strong className="text-emerald-700">{formatBRL(valSocio2)}</strong></span>
+                        </div>
                       </td>
 
-                      {/* Fornecedores / Boletos CMV */}
-                      <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
-                        {isCmvPaid ? (
-                          <button
-                            onClick={() => handleToggleProvision(`cmv-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-slate-700 text-white border-slate-700 hover:bg-slate-800"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{formatBRL(valCmv)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Separado)</span>
-                          </button>
-                        ) : isPast2ndDay ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="Não provisionado no prazo de 2 dias (descartado)">
-                            <XCircle className="w-3 h-3 text-slate-400" />
-                            <span className="line-through opacity-70">{formatBRL(valCmv)}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Descartado</span>
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleProvision(`cmv-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-slate-600" />
-                            <span>{formatBRL(valCmv)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Pendente)</span>
-                          </button>
-                        )}
-                        <span className="text-[10px] text-slate-400 font-semibold block mt-0.5">
-                          {dayCmvPct.toFixed(1)}%
-                        </span>
-                      </td>
-
-                      {/* Reserva */}
-                      <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
-                        {isReservePaid ? (
-                          <button
-                            onClick={() => handleToggleProvision(`reserve-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-purple-600 text-white border-purple-600 hover:bg-purple-700"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{formatBRL(valReserve)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Separado)</span>
-                          </button>
-                        ) : isPast2ndDay ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" title="Não provisionado no prazo de 2 dias (descartado)">
-                            <XCircle className="w-3 h-3 text-slate-400" />
-                            <span className="line-through opacity-70">{formatBRL(valReserve)}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Descartado</span>
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleProvision(`reserve-${dateKey}`)}
-                            disabled={isUpdating}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-xs bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100"
-                            title="Clique para alternar entre Separado e Pendente"
-                          >
-                            <Clock className="w-3.5 h-3.5 text-purple-600" />
-                            <span>{formatBRL(valReserve)}</span>
-                            <span className="text-[10px] opacity-75 font-medium">(Pendente)</span>
-                          </button>
-                        )}
-                        <span className="text-[10px] text-slate-400 font-semibold block mt-0.5">
-                          {dayReservePct.toFixed(1)}%
-                        </span>
-                      </td>
-
-                      {/* Total Dia */}
+                      {/* Status / Total Dia */}
                       <td className="px-3.5 py-3.5 text-right whitespace-nowrap">
-                        <span className={`font-black text-sm block ${valDayProvisioned > 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
-                          {formatBRL(valDayProvisioned > 0 ? valDayProvisioned : valDayTotal)}
+                        <span className={`font-black text-sm block ${isProlaborePaid ? 'text-emerald-700' : 'text-slate-700'}`}>
+                          {formatBRL(valProlabore)}
                         </span>
                         <span className="text-[10px] text-slate-400 font-medium block">
-                          {valDayProvisioned === valDayTotal 
-                            ? '100% provisionado' 
-                            : valDayProvisioned > 0 
-                              ? `de ${formatBRL(valDayTotal)} calculado` 
-                              : 'a provisionar'}
+                          {isProlaborePaid ? '100% provisionado' : 'a provisionar'}
                         </span>
                       </td>
                     </tr>

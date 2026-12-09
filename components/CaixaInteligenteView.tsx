@@ -223,9 +223,9 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
   // Entrada diária estimada no banco (Pix + Cartões Débito/Crédito)
   const entradaDigitalDiaria = mediaDiariaVendas * percentualDigital;
 
-  // Provisões pendentes acumuladas do mês atual que ainda não foram retiradas/pagas
+  // Provisão de Pró-labore pendente acumulada do mês atual que ainda não foi retirada/paga
   const { provisoesPendentesAcumuladas, provisaoDiariaMedia } = useMemo(() => {
-    const provDiaria = (mediaDiariaVendas || 0) * (((prolaborePct || 0) + (reservePct || 0)) / 100);
+    const provDiaria = (mediaDiariaVendas || 0) * ((prolaborePct || 0) / 100);
 
     if (!cashClosings || cashClosings.length === 0) {
       return { provisoesPendentesAcumuladas: 0, provisaoDiariaMedia: provDiaria };
@@ -250,20 +250,16 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
       if (netSales <= 0) return;
 
       const valProlabore = netSales * ((prolaborePct || 0) / 100);
-      const valReserve = netSales * ((reservePct || 0) / 100);
-
       const isProlaborePaid = isPaidArray && (paidProvisionsDates.includes(`prolabore-${dateKey}`) || paidProvisionsDates.includes(`prolabore-${rawDateStr}`));
-      const isReservePaid = isPaidArray && (paidProvisionsDates.includes(`reserve-${dateKey}`) || paidProvisionsDates.includes(`reserve-${rawDateStr}`));
 
       if (!isProlaborePaid) pendingTotal += valProlabore;
-      if (!isReservePaid) pendingTotal += valReserve;
     });
 
     return {
       provisoesPendentesAcumuladas: isNaN(pendingTotal) ? 0 : pendingTotal,
       provisaoDiariaMedia: isNaN(provDiaria) ? 0 : provDiaria
     };
-  }, [cashClosings, paidProvisionsDates, prolaborePct, reservePct, mediaDiariaVendas]);
+  }, [cashClosings, paidProvisionsDates, prolaborePct, mediaDiariaVendas]);
 
   // ─── Mapeamento de Contas e Boletos ──────────────────────────────
   const contasDetalhadas = useMemo(() => {
@@ -342,14 +338,14 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
         }
       }
 
-      // Provisão diária estimada que precisa ser retida/separada para Pró-Labore e Reserva
+      // Provisão diária estimada que precisa ser retida/separada para Pró-Labore
       // (somente em dias úteis com vendas estimadas)
       let provisaoCaixinhasDia = 0;
       if (considerarProvisoes && !isFimDeSemana) {
         const vendasEstimadasDia = totalEntradasPrevistas > 0 
           ? (totalEntradasPrevistas / (percentualDigital || 0.68)) 
           : mediaDiariaVendas;
-        provisaoCaixinhasDia = vendasEstimadasDia * ((prolaborePct + reservePct) / 100);
+        provisaoCaixinhasDia = vendasEstimadasDia * (prolaborePct / 100);
       }
 
       const totalSaidas = contasDoDia.reduce((acc, c) => acc + c.valor, 0) + provisaoCaixinhasDia;
@@ -531,10 +527,10 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40 hover:bg-emerald-500/30' 
                     : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
                 }`}
-                title="Clique para alternar se o cálculo deve considerar as caixinhas de provisões (Pró-labore e Reserva)"
+                title="Clique para alternar se o cálculo deve considerar a provisão de Pró-labore"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Provisões das Caixinhas: {considerarProvisoes ? 'CONSIDERADAS NO CÁLCULO' : 'IGNORADAS'}</span>
+                <span>Provisão Pró-labore: {considerarProvisoes ? 'CONSIDERADA NO CÁLCULO' : 'IGNORADA'}</span>
               </button>
 
               <div
@@ -550,7 +546,7 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
 
             {considerarProvisoes && (
               <div className="text-[11px] text-indigo-200/90 flex flex-wrap items-center gap-3 bg-indigo-950/60 px-3.5 py-2 rounded-xl border border-indigo-500/30">
-                <span>🛡️ <strong>Pró-Labore ({prolaborePct.toFixed(1)}%) + Reserva ({reservePct.toFixed(1)}%)</strong> retidos na projeção: ~R$ {provisaoDiariaMedia.toFixed(2)}/dia</span>
+                <span>🛡️ <strong>Pró-Labore ({prolaborePct.toFixed(1)}%)</strong> retido na projeção: ~R$ {provisaoDiariaMedia.toFixed(2)}/dia</span>
                 {provisoesPendentesAcumuladas > 0 && (
                   <span className="text-amber-300 font-bold">• Pendente de separação acumulado: R$ {provisoesPendentesAcumuladas.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 )}
@@ -765,10 +761,10 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
           <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
               <PiggyBank className="w-4 h-4 text-indigo-500" />
-              Caixinhas (Pró+Reserva)
+              Provisão Pró-labore
             </span>
             <span className="text-[10px] bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full font-bold">
-              {(prolaborePct + reservePct).toFixed(1)}% das vendas
+              {prolaborePct.toFixed(1)}% das vendas
             </span>
           </div>
           <div className="text-2xl font-black font-mono text-indigo-600 dark:text-indigo-400">
@@ -1074,10 +1070,10 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
                           {considerarProvisoes && d.provisaoCaixinhas > 0 && (
                             <span 
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-[10px] text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40"
-                              title={`Provisão diária retida para Pró-Labore (${prolaborePct.toFixed(1)}%) e Reserva (${reservePct.toFixed(1)}%)`}
+                              title={`Provisão diária retida para Pró-Labore (${prolaborePct.toFixed(1)}%)`}
                             >
                               <PiggyBank className="w-3 h-3 text-emerald-600" />
-                              <span className="font-bold">Caixinhas</span>
+                              <span className="font-bold">Pró-labore</span>
                               <span className="font-mono font-bold">(R$ {d.provisaoCaixinhas.toFixed(0)})</span>
                             </span>
                           )}
@@ -1089,8 +1085,8 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
                         <div>
                           <div>- R$ {d.totalSaidas.toFixed(2)}</div>
                           {considerarProvisoes && d.provisaoCaixinhas > 0 && (
-                            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold block" title="Retenção de Pró-labore e Reserva">
-                              (incl. R$ {d.provisaoCaixinhas.toFixed(0)} caixinhas)
+                            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold block" title="Retenção de Pró-labore">
+                              (incl. R$ {d.provisaoCaixinhas.toFixed(0)} pró-labore)
                             </span>
                           )}
                         </div>
