@@ -392,6 +392,20 @@ class SotonRobot {
     const qtdNum = Math.max(1, parseInt(quantidade) || 1);
 
     try {
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[SotonRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[SotonRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
       let urlBusca = `https://sotonfarma.meuspedidos.com.br/?busca=${encodeURIComponent(ean)}`;
       await this.page.goto(urlBusca, { waitUntil: 'networkidle2', timeout: 25000 });
       await new Promise(r => setTimeout(r, 1800));
@@ -413,10 +427,13 @@ class SotonRobot {
         const input = document.querySelector('input[type="number"]');
         if (!input) return { sucesso: false, motivo: 'Campo de quantidade não encontrado no item' };
 
-        // 1. Remove classe hidden do container
+        // 1. Remove a classe "hidden" do container para revelar o botão.
+        // Antes usava o hash de CSS Modules
+        // (AddToCartButton__addToCartContainerHidden___<hash>); agora remove
+        // qualquer classe com "hidden" no nome, sem depender do hash.
         const container = input.closest('div');
         if (container) {
-          container.className = container.className.replace(/AddToCartButton__addToCartContainerHidden___\w+/g, '');
+          container.className = container.className.split(' ').filter(c => !/hidden/i.test(c)).join(' ');
         }
 
         // 2. React Native Value Setter para atualizar o state interno do React no Mercos
@@ -439,15 +456,68 @@ class SotonRobot {
         return { sucesso: false, motivo: 'Botão de adicionar não encontrado' };
       }, qtdNum);
 
-      if (adicionou.sucesso) {
-        await new Promise(r => setTimeout(r, 2500));
+      if (!adicionou.sucesso) {
+        return {
+          sucesso: false,
+          ean,
+          quantidade: qtdNum,
+          motivo: adicionou.motivo || 'Botão de adicionar não encontrado'
+        };
+      }
+
+      // P0 checkout: o clique no botão COMPRAR não é confirmação. Aguarda
+      // uma condição (botão revelado / item sinalizado no carrinho) e confirma
+      // relendo o carrinho.
+      await new Promise(r => setTimeout(r, 2500));
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const bodyText = document.body.innerText || '';
+          if (/adicionado|no carrinho/i.test(bodyText)) return true;
+          const input = document.querySelector('input[type="number"]');
+          if (input) {
+            const container = input.closest('div');
+            if (container && !/hidden/i.test(container.className || '')) return true;
+          }
+          const matchItens = bodyText.match(/(\d+)\s*ITENS?/i);
+          if (matchItens && parseInt(matchItens[1], 10) !== qtdAntes) return true;
+          return false;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[SotonRobot] Timeout aguardando sinal de adição no carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[SotonRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, ean, descricaoProduto));
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, ean, descricaoProduto));
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
+        return {
+          sucesso: true,
+          ean,
+          quantidade: qtdNum,
+          motivo: 'Adicionado com sucesso no carrinho da Soton (confirmado pela releitura do carrinho)'
+        };
       }
 
       return {
-        sucesso: adicionou.sucesso,
+        sucesso: false,
         ean,
         quantidade: qtdNum,
-        motivo: adicionou.motivo || 'Adicionado com sucesso no carrinho da Soton'
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho da Soton (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
       };
 
     } catch (err) {
@@ -460,11 +530,47 @@ class SotonRobot {
     }
   }
 
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
   /**
-   * Conta quantos itens existem no carrinho da Soton Farma
-   * @returns {Promise<number>}
+   * Lista as linhas do carrinho da Soton Farma ({ ean, quantidade, descricao }).
+   * Navega para a tela do carrinho (/carrinho) e extrai uma linha por item do
+   * checkout, por estrutura/texto — sem nenhum seletor com hash de CSS Modules:
+   * usa .b2b-checkout-item / [class*="CheckoutItem"] (substrings estáveis do
+   * nome local, sem hash), ancestrais dos botões de excluir identificados por
+   * aria-label/título/texto ("excluir"/"remover", exceto o "Excluir carrinho"
+   * do rodapé) e ancestrais dos inputs de quantidade.
+   * A tela do carrinho nem sempre exibe o EAN de cada linha: o EAN é extraído
+   * quando aparece no texto da linha (13/14 dígitos, padrão 789...); quando
+   * não aparece, a linha é identificada pela descrição normalizada +
+   * quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
    */
-  async contarItensCarrinho() {
+  async listarItensCarrinho() {
     if (!this.page) throw new Error('Robô Soton não iniciado.');
     try {
       await this.page.goto('https://sotonfarma.meuspedidos.com.br/carrinho', {
@@ -473,7 +579,104 @@ class SotonRobot {
       });
       await new Promise(r => setTimeout(r, 1500));
 
-      const qtd = await this.page.evaluate(() => {
+      const itens = await this.page.evaluate(() => {
+        const bodyText = document.body.innerText || '';
+        if (
+          bodyText.includes('Seu carrinho está vazio') ||
+          bodyText.includes('Nenhum item no carrinho') ||
+          bodyText.includes('Carrinho vazio')
+        ) {
+          return [];
+        }
+
+        const linhas = [];
+        const vistos = new Set();
+        const extrair = (raiz) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || texto.length > 1500 || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const inputQtd = raiz.querySelector ? raiz.querySelector('input[type="number"]') : null;
+          const quantidade = inputQtd ? Math.max(1, parseInt(inputQtd.value, 10) || 1) : 1;
+          const descricao = texto.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade,
+            descricao
+          });
+        };
+
+        // 1. Itens do checkout por estrutura (substring estável, sem hash).
+        const rows = Array.from(document.querySelectorAll('.b2b-checkout-item, [class*="CheckoutItem"]'));
+        if (rows.length > 0) {
+          for (const row of rows) extrair(row);
+          if (linhas.length > 0) return linhas;
+        }
+
+        // 2. Ancestrais dos botões de excluir (aria-label/título/texto).
+        const delBtns = Array.from(document.querySelectorAll('button')).filter(b => {
+          const t = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.innerText || '')).toLowerCase();
+          if (t.includes('excluir carrinho')) return false; // botão do rodapé, não é linha
+          return /excluir|remover/.test(t);
+        });
+        if (delBtns.length > 0) {
+          for (const btn of delBtns) {
+            let raiz = btn;
+            for (let i = 0; i < 7 && raiz.parentElement; i++) {
+              raiz = raiz.parentElement;
+              if (raiz.querySelector && raiz.querySelector('input[type="number"]')) break;
+            }
+            extrair(raiz);
+          }
+          if (linhas.length > 0) return linhas;
+        }
+
+        // 3. Ancestrais dos inputs de quantidade da tela do carrinho.
+        const inputs = Array.from(document.querySelectorAll('input[type="number"]'));
+        for (const input of inputs) {
+          let raiz = input;
+          for (let i = 0; i < 7 && raiz.parentElement; i++) {
+            raiz = raiz.parentElement;
+            if (/R\$/.test(raiz.innerText || '')) break;
+          }
+          extrair(raiz);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[SotonRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    }
+  }
+
+  /**
+   * Conta quantos itens existem no carrinho da Soton Farma
+   * @returns {Promise<number>}
+   */
+  async contarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Soton não iniciado.');
+    try {
+      // Já padronizado (P0 checkout): vai primeiro à tela do carrinho do
+      // portal (/carrinho) e só então conta.
+      // Seletores com hash de CSS Modules removidos (ex.:
+      // .OrderItem__deleteButton___x2z1N): a contagem agora usa
+      // listarItensCarrinho() (estrutura/texto) e o texto da tela; os
+      // substrings [class*="deleteButton"] / [class*="CheckoutItem"] que
+      // restam como fallback em listarItensCarrinho são nomes locais
+      // estáveis, sem hash, com fallback por texto.
+      await this.page.goto('https://sotonfarma.meuspedidos.com.br/carrinho', {
+        waitUntil: 'networkidle2',
+        timeout: 25000
+      });
+      await new Promise(r => setTimeout(r, 1500));
+
+      const itens = await this.listarItensCarrinho();
+      if (itens.length > 0) return itens.length;
+
+      const qtdTexto = await this.page.evaluate(() => {
         const bodyText = document.body.innerText || '';
         if (
           bodyText.includes('Seu carrinho está vazio') ||
@@ -488,20 +691,14 @@ class SotonRobot {
           return parseInt(matchItens[1], 10);
         }
 
-        const linhas = document.querySelectorAll('.OrderItem__deleteButton___x2z1N, button[class*="deleteButton"], .b2b-checkout-item, [class*="CheckoutItem"]');
-        if (linhas && linhas.length > 0) {
-          return linhas.length;
-        }
-
-        const btnDanger = document.querySelector('button[class*="CartOrderFooter__danger"], button[class*="danger"]');
-        if (btnDanger) {
-          return 1;
-        }
-
-        return 0;
+        // Fallback por texto: há botão "Excluir carrinho" (rodapé) mas nenhuma
+        // linha foi lida => ao menos 1 item.
+        const btnExcluir = Array.from(document.querySelectorAll('button'))
+          .some(b => (b.innerText || '').toLowerCase().includes('excluir carrinho'));
+        return btnExcluir ? 1 : 0;
       });
 
-      return qtd;
+      return qtdTexto;
     } catch (err) {
       console.error('[SotonRobot] Erro ao contar itens no carrinho:', err.message);
       throw err;
@@ -521,7 +718,11 @@ class SotonRobot {
       });
       await new Promise(r => setTimeout(r, 2000));
 
-      const btnDangerSelector = 'button[class*="CartOrderFooter__danger"], button[class*="danger"]';
+      // Sem hash de CSS Modules: o seletor anterior usava
+      // button[class*="CartOrderFooter__danger"]; o botão "Excluir carrinho"
+      // agora é localizado por texto (fallback abaixo) e, secundariamente,
+      // pelo substring estável "danger" (nome local sem hash).
+      const btnDangerSelector = 'button[class*="danger"]';
       let temBotaoExcluir = await this.page.$(btnDangerSelector);
 
       if (!temBotaoExcluir) {
