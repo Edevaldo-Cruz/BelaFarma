@@ -440,6 +440,28 @@ class ProfarmaRobot {
 
     try {
       const eanLimpo = String(ean || '').trim();
+
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[ProfarmaRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[ProfarmaRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
+      // A captura do "antes" navega para /carrinho-compras; volta à tela de
+      // novo pedido, onde fica a busca usada por _executarBuscaNoPortalDom.
+      await this.page.goto('https://pedido.profarma.com.br/novo-pedido', {
+        waitUntil: 'networkidle2',
+        timeout: 25000
+      }).catch(() => {});
+
       // A inclusão no carrinho precisa da linha do produto renderizada na tela -> usa a busca visual
       const itens = await this._executarBuscaNoPortalDom(eanLimpo);
       if (!itens || itens.length === 0) {
@@ -486,12 +508,59 @@ class ProfarmaRobot {
 
       await new Promise(r => setTimeout(r, 1800));
 
-      console.log(`[ProfarmaRobot] ✅ EAN ${eanLimpo} - ${qtdNum} un adicionado com sucesso via Enter no input!`);
+      // P0 checkout: aguarda a contagem mudar (badge do carrinho) em vez de
+      // assumir sucesso; a confirmação é feita relendo o carrinho abaixo.
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const btn = document.querySelector('button[aria-label="Abrir Carrinho de Compras"], button[aria-label*="Carrinho" i]');
+          if (btn) {
+            const badge = btn.querySelector('[class*="MuiBadge-badge"]');
+            if (badge && badge.innerText.trim()) {
+              const n = parseInt(badge.innerText.trim(), 10);
+              if (!isNaN(n)) return n !== qtdAntes;
+            }
+            const m = (btn.innerText || '').match(/^(\d+)\s*(?:\n+|\s+)*R\$/i);
+            if (m) return parseInt(m[1], 10) !== qtdAntes;
+          }
+          return false;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[ProfarmaRobot] Timeout aguardando mudança na contagem do carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[ProfarmaRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoProduto || (itens[0] && itens[0].descricao)));
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoProduto || (itens[0] && itens[0].descricao)));
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
+        console.log(`[ProfarmaRobot] ✅ EAN ${eanLimpo} - ${qtdNum} un adicionado com sucesso via Enter no input (confirmado pela releitura do carrinho)!`);
+        return {
+          sucesso: true,
+          ean: eanLimpo,
+          quantidade: qtdNum,
+          motivo: 'Adicionado com sucesso no carrinho da Profarma (confirmado pela releitura do carrinho)'
+        };
+      }
+
       return {
-        sucesso: true,
+        sucesso: false,
         ean: eanLimpo,
         quantidade: qtdNum,
-        motivo: 'Adicionado com sucesso no carrinho da Profarma'
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho da Profarma (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
       };
     } catch (err) {
       return {
@@ -579,6 +648,110 @@ class ProfarmaRobot {
     }
   }
 
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho da Profarma ({ ean, quantidade, descricao }).
+   * Navega para a tela do carrinho (/carrinho-compras) e extrai uma linha por
+   * input de quantidade (input.MuiOutlinedInput-input, excluindo a barra de
+   * busca), reaproveitando o seletor que adicionarAoCarrinho já usa; o
+   * fallback usa um botão "menos" por linha (svg path com '104.11', mesmo
+   * seletor de limparCarrinho).
+   * A tela do carrinho nem sempre exibe o EAN de cada linha: o EAN é extraído
+   * quando aparece no texto da linha (13/14 dígitos, padrão 789...); quando
+   * não aparece, a linha é identificada pela descrição normalizada +
+   * quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Profarma não iniciado.');
+    try {
+      await this.page.goto('https://pedido.profarma.com.br/carrinho-compras', {
+        waitUntil: 'networkidle2',
+        timeout: 25000
+      }).catch(() => {});
+      await new Promise(r => setTimeout(r, 1500));
+
+      const itens = await this.page.evaluate(() => {
+        const corpo = document.body ? document.body.innerText : '';
+        if (corpo.includes('Total (0 itens)') || corpo.includes('Carrinho vazio')) return [];
+
+        const linhas = [];
+        const vistos = new Set();
+        const extrair = (raiz, qtd) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const descricao = texto.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade: Math.max(1, qtd || 1),
+            descricao
+          });
+        };
+
+        const inputs = Array.from(document.querySelectorAll('input.MuiOutlinedInput-input:not([placeholder*="buscando"])'));
+        if (inputs.length > 0) {
+          for (const input of inputs) {
+            let row = input;
+            for (let i = 0; i < 8 && row.parentElement; i++) {
+              row = row.parentElement;
+              if (/R\$/.test(row.innerText || '') || row.tagName === 'TR') break;
+            }
+            extrair(row, parseInt(input.value, 10));
+          }
+          return linhas;
+        }
+
+        // Fallback: um botão "menos" por linha do carrinho.
+        const menos = Array.from(document.querySelectorAll('button')).filter(b => {
+          const path = b.querySelector('svg path');
+          return path && path.getAttribute('d') && path.getAttribute('d').includes('104.11');
+        });
+        for (const btn of menos) {
+          let row = btn;
+          for (let i = 0; i < 8 && row.parentElement; i++) {
+            row = row.parentElement;
+            if (/R\$/.test(row.innerText || '')) break;
+          }
+          extrair(row, 1);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[ProfarmaRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    }
+  }
+
   /**
    * Conta quantos itens existem no carrinho da Profarma
    * @returns {Promise<number>}
@@ -586,45 +759,20 @@ class ProfarmaRobot {
   async contarItensCarrinho() {
     if (!this.page) throw new Error('Robô Profarma não iniciado.');
     try {
-      const qtd = await this.page.evaluate(() => {
-        // 1. Procura especificamente o botão do carrinho de compras
-        const btnCart = document.querySelector('button[aria-label="Abrir Carrinho de Compras"], button[aria-label*="Carrinho" i]');
-        if (btnCart) {
-          const t = (btnCart.innerText || '').trim();
-          // Se o texto for "R$ 0,00" ou "0\n\nR$ 0,00", está vazio
-          if (t === 'R$ 0,00' || t.includes('0,00') && !t.match(/R\$\s*[1-9]/)) {
-            return 0;
-          }
+      // Padronizado (P0 checkout): vai primeiro à tela do carrinho do portal
+      // (/carrinho-compras) e só então conta as linhas lidas.
+      const itens = await this.listarItensCarrinho();
+      if (itens.length > 0) return itens.length;
 
-          // Se tem valor monetário diferente de 0, tenta ler a badge ou deduzir
-          const m = t.match(/^(\d+)\s*(?:\n+|\s+)*R\$/i);
-          if (m) return parseInt(m[1], 10);
-
-          const badge = btnCart.querySelector('[class*="MuiBadge-badge"]');
-          if (badge && badge.innerText.trim()) {
-            const num = parseInt(badge.innerText.trim(), 10);
-            if (!isNaN(num)) return num;
-          }
-
-          // Se há valor em R$ maior que zero, tem ao menos 1 item
-          if (t.includes('R$')) return 1;
-        }
-
-        // Se estiver na tela de /carrinho-compras, lê o total de itens
+      // Se a leitura das linhas voltou vazia, confere o total exibido na
+      // tela antes de afirmar 0 (evita um falso "vazio" se a leitura falhou).
+      const total = await this.page.evaluate(() => {
         const corpo = document.body ? document.body.innerText : '';
+        if (corpo.includes('Total (0 itens)') || corpo.includes('Carrinho vazio')) return 0;
         const mTotal = corpo.match(/Total\s*\(\s*(\d+)\s*itens?\s*\)/i);
-        if (mTotal) {
-          return parseInt(mTotal[1], 10);
-        }
-
-        if (corpo.includes('Carrinho de compras atualizado!\nTotal (0 itens)') || corpo.includes('Total (0 itens)')) {
-          return 0;
-        }
-
-        return 0;
-      });
-
-      return qtd;
+        return mTotal ? parseInt(mTotal[1], 10) : 0;
+      }).catch(() => 0);
+      return total;
     } catch (err) {
       console.error('[ProfarmaRobot] Erro ao contar itens no carrinho:', err.message);
       throw err;
