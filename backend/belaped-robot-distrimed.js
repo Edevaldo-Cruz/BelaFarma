@@ -5,6 +5,7 @@ const os = require('os');
 const farmacoMatcher = require('./belaped-farmaco-matcher');
 const motorEssencia = require('./belaped-motor-essencia');
 const pedidosHelper = require('./belaped-pedidos-helper');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 function findChromeExecutable() {
   const candidates = [
@@ -48,8 +49,8 @@ function extrairTermoLimpo(descricao) {
  */
 class DistrimedRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'bela farma sul';
-    this.senha = options.senha || 'Bfs@882494';
+    this.usuario = options.usuario || requiredEnv('BELAPED_DISTRIMED_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_DISTRIMED_SENHA');
     this.headless = options.headless !== undefined ? options.headless : true;
     this.browser = null;
     this.page = null;
@@ -85,7 +86,7 @@ class DistrimedRobot {
     }
     await this.page.setViewport({ width: 1440, height: 900 });
 
-    this.apiParams = { codCliente: '022132', tabelaPreco: '1', idCarrinho: '022132-1' };
+    this.apiParams = { codCliente: optionalEnv('BELAPED_DISTRIMED_COD_CLIENTE', '022132'), tabelaPreco: optionalEnv('BELAPED_DISTRIMED_TABELA_PRECO', '1'), idCarrinho: optionalEnv('BELAPED_DISTRIMED_ID_CARRINHO', '022132-1') };
     this.apiHeaders = {};
 
     // Otimização de Performance: Bloqueia imagens, mídias e fontes para cotações ultra-rápidas
@@ -236,7 +237,7 @@ class DistrimedRobot {
     if (!this.page || !termo) return [];
 
     // 1. MODO TURBO: Requisição direta na API JSON da Distrimed (~300ms)
-    const params = this.apiParams || { codCliente: '022132', tabelaPreco: '1', idCarrinho: '022132-1' };
+    const params = this.apiParams || { codCliente: optionalEnv('BELAPED_DISTRIMED_COD_CLIENTE', '022132'), tabelaPreco: optionalEnv('BELAPED_DISTRIMED_TABELA_PRECO', '1'), idCarrinho: optionalEnv('BELAPED_DISTRIMED_ID_CARRINHO', '022132-1') };
     const headers = this.apiHeaders || {};
     try {
       const resApi = await this.page.evaluate(async (termoBusca, p, h) => {
@@ -943,12 +944,12 @@ class DistrimedRobot {
       this.page.off('response', onResp);
 
       if (!apiDados) {
-        apiDados = await this.page.evaluate(async () => {
-          const r = await fetch('/api/pedidos/022132', { credentials: 'include' });
+        apiDados = await this.page.evaluate(async (codCliente) => {
+          const r = await fetch('/api/pedidos/' + codCliente, { credentials: 'include' });
           if (!r.ok) return null;
           const j = await r.json().catch(() => null);
           return Array.isArray(j?.dados) ? j.dados : null;
-        });
+        }, (this.apiParams && this.apiParams.codCliente) || '022132');
       }
 
       if (!Array.isArray(apiDados)) {
