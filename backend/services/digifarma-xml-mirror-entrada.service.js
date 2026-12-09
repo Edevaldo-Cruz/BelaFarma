@@ -4,7 +4,8 @@
  * pasta de XML de NF-e de entrada do Digifarma, seguindo o mesmo padrão seguro
  * de backend/services/digifarma-xml-mirror.service.js (NFC-e de saída):
  * validação do XML, nomeação padronizada pela chave de acesso, escrita
- * atômica (tmp -> rename) e anti-duplicidade por chave e por Modelo+Série+Número.
+ * atômica (tmp -> rename) e anti-duplicidade por chave e por
+ * CNPJ+Modelo+Série+Número.
  *
  * O espelhamento é resiliente por desenho: nenhuma função aqui lança exceção
  * para o chamador — indisponibilidade do compartilhamento, XML inválido ou
@@ -75,10 +76,17 @@ function getYearMonthFromKey(accessKey) {
 }
 
 /**
- * Extrai o identificador único Modelo+Série+Número (posições 20..34 = 14 dígitos).
+ * Extrai o identificador único CNPJ+Modelo+Série+Número
+ * (posições 6..34 = 28 dígitos).
+ * Na NF-e de entrada (Modelo 55) cada fornecedor tem seu próprio CNPJ
+ * (posições 6..20 da chave), então Modelo+Série+Número sozinho (posições
+ * 20..34) NÃO é único entre fornecedores: dois fornecedores com mesma série
+ * e número no mesmo mês gerariam falso positivo de duplicidade e a segunda
+ * nota seria marcada como espelhada sem gravar o XML. Por isso a
+ * anti-duplicidade usa CNPJ+Modelo+Série+Número.
  */
-function getModSerieNumberFromKey(accessKey) {
-  return String(accessKey).trim().slice(20, 34);
+function getCnpjModSerieNumberFromKey(accessKey) {
+  return String(accessKey).trim().slice(6, 34);
 }
 
 /**
@@ -103,9 +111,9 @@ function checkMirrorEntradaAvailability() {
 /**
  * Espelha um único XML de NF-e de Entrada autorizado para a pasta YYYY-MM
  * do Digifarma sem nunca duplicar. Nunca lança exceção.
- * @param {{ accessKey: string, xmlContent: string, existingFilesCache?: Set<string>, existingModSerieCache?: Set<string> }} params
+ * @param {{ accessKey: string, xmlContent: string, existingFilesCache?: Set<string>, existingCnpjModSerieCache?: Set<string> }} params
  */
-function espelharXmlNfeEntradaNoDigifarma({ accessKey, xmlContent, existingFilesCache, existingModSerieCache }) {
+function espelharXmlNfeEntradaNoDigifarma({ accessKey, xmlContent, existingFilesCache, existingCnpjModSerieCache }) {
   const key = String(accessKey || '').trim();
   if (!isAuthorizedNfeEntradaXml(xmlContent, key)) {
     return { status: 'skipped', reason: 'not_authorized_xml', key };
@@ -120,7 +128,7 @@ function espelharXmlNfeEntradaNoDigifarma({ accessKey, xmlContent, existingFiles
   const targetDir = path.join(avail.baseDir, yearMonth);
   const fileName = `${key}-nfe.xml`;
   const targetFile = path.join(targetDir, fileName);
-  const modSerieNum = getModSerieNumberFromKey(key);
+  const cnpjModSerieNum = getCnpjModSerieNumberFromKey(key);
 
   try {
     if (!fs.existsSync(targetDir)) {
@@ -132,16 +140,16 @@ function espelharXmlNfeEntradaNoDigifarma({ accessKey, xmlContent, existingFiles
       return { status: 'skipped', reason: 'already_exists', key, fileName };
     }
 
-    // 2. Checagem anti-duplicidade por Modelo + Série + Número da NF
-    if (existingModSerieCache) {
-      if (existingModSerieCache.has(modSerieNum)) {
-        return { status: 'skipped', reason: 'duplicate_nf_number', key, modSerieNum };
+    // 2. Checagem anti-duplicidade por CNPJ + Modelo + Série + Número da NF
+    if (existingCnpjModSerieCache) {
+      if (existingCnpjModSerieCache.has(cnpjModSerieNum)) {
+        return { status: 'skipped', reason: 'duplicate_nf_number', key, cnpjModSerieNum };
       }
     } else {
       const files = fs.readdirSync(targetDir);
       const conflict = files.find(f => {
         const m = f.match(/^(\d{44})-nfe\.xml$/i);
-        return m && m[1].slice(20, 34) === modSerieNum;
+        return m && m[1].slice(6, 34) === cnpjModSerieNum;
       });
       if (conflict) {
         return { status: 'skipped', reason: 'duplicate_nf_number', key, conflict };
@@ -158,7 +166,7 @@ function espelharXmlNfeEntradaNoDigifarma({ accessKey, xmlContent, existingFiles
     fs.renameSync(tmpFile, targetFile);
 
     if (existingFilesCache) existingFilesCache.add(fileName);
-    if (existingModSerieCache) existingModSerieCache.add(modSerieNum);
+    if (existingCnpjModSerieCache) existingCnpjModSerieCache.add(cnpjModSerieNum);
 
     return { status: 'copied', key, fileName, yearMonth };
   } catch (err) {
@@ -215,15 +223,15 @@ function sincronizarXmlsNfeEntradaMesComDigifarma(erpDb, competencia = null) {
     if (dirCaches.has(ym)) return dirCaches.get(ym);
     const dir = path.join(avail.baseDir, ym);
     const fileSet = new Set();
-    const modSerieSet = new Set();
+    const cnpjModSerieSet = new Set();
     if (fs.existsSync(dir)) {
       for (const f of fs.readdirSync(dir)) {
         fileSet.add(f);
         const m = f.match(/^(\d{44})-nfe\.xml$/i);
-        if (m) modSerieSet.add(m[1].slice(20, 34));
+        if (m) cnpjModSerieSet.add(m[1].slice(6, 34));
       }
     }
-    const cache = { fileSet, modSerieSet };
+    const cache = { fileSet, cnpjModSerieSet };
     dirCaches.set(ym, cache);
     return cache;
   };
@@ -241,12 +249,12 @@ function sincronizarXmlsNfeEntradaMesComDigifarma(erpDb, competencia = null) {
       continue;
     }
     const ym = getYearMonthFromKey(key);
-    const { fileSet, modSerieSet } = getCachesForMonth(ym);
+    const { fileSet, cnpjModSerieSet } = getCachesForMonth(ym);
     const res = espelharXmlNfeEntradaNoDigifarma({
       accessKey: key,
       xmlContent: r.xml_raw,
       existingFilesCache: fileSet,
-      existingModSerieCache: modSerieSet,
+      existingCnpjModSerieCache: cnpjModSerieSet,
     });
     if (res.status === 'copied') {
       copied++;
@@ -260,7 +268,17 @@ function sincronizarXmlsNfeEntradaMesComDigifarma(erpDb, competencia = null) {
         erpDb.prepare(`UPDATE invoices SET digifarma_xml_mirrored = 1, digifarma_xml_mirror_error = NULL WHERE id = ?`).run(r.id);
       } catch (_) {}
     } else if (res.status === 'skipped') skippedInvalid++;
-    else errors++;
+    else {
+      errors++;
+      // Registra o motivo do erro na nota, como já fazem
+      // confirmarImportacaoNfe e reenviarXmlNfeEntradaAoDigifarma, para o
+      // erro aparecer na tela de entrada de NF-e em vez de só no contador.
+      if (res.status === 'error') {
+        try {
+          erpDb.prepare(`UPDATE invoices SET digifarma_xml_mirrored = 0, digifarma_xml_mirror_error = ? WHERE id = ?`).run(res.reason || 'Erro ao espelhar XML no Digifarma', r.id);
+        } catch (_) {}
+      }
+    }
   }
 
   if (copied > 0 || duplicateBlocked > 0) {
