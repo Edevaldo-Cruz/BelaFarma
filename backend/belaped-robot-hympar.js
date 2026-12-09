@@ -15,6 +15,7 @@ const puppeteer = require('puppeteer');
 const fs = require('fs');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 function findChromeExecutable() {
   const candidates = [
@@ -32,8 +33,8 @@ function findChromeExecutable() {
 
 class HymparRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'primusdrogaria2022@gmail.com';
-    this.senha = options.senha || 'Nc7!2450';
+    this.usuario = options.usuario || requiredEnv('BELAPED_HYMPAR_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_HYMPAR_SENHA');
     this.baseUrl = 'https://hymparhub.com.br';
     this.urlLogin = `${this.baseUrl}/login`;
 
