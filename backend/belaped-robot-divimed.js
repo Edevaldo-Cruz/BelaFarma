@@ -3,6 +3,7 @@ const fs = require('fs');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 function findChromeExecutable() {
   const candidates = [
@@ -48,8 +49,8 @@ function extrairTermoLimpo(descricao) {
  */
 class DivimedRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'belafarmasul@gmail.com';
-    this.senha = options.senha || '992240';
+    this.usuario = options.usuario || requiredEnv('BELAPED_DIVIMED_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_DIVIMED_SENHA');
     this.headless = options.headless !== undefined ? options.headless : true;
     this.browser = null;
     this.page = null;
