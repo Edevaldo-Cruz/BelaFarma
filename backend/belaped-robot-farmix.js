@@ -15,11 +15,12 @@ const https = require('https');
 const querystring = require('querystring');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 class FarmixRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'belafarmasul@gmail.com';
-    this.senha = options.senha || 'Bfs@882494';
+    this.usuario = options.usuario || requiredEnv('BELAPED_FARMIX_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_FARMIX_SENHA');
     this.baseUrl = 'https://portal.farmixon.com.br';
     this.urlLogin = `${this.baseUrl}/login`;
     this.urlPedido = `${this.baseUrl}/pedido/criar/TABPE/76`;
@@ -43,7 +44,6 @@ class FarmixRobot {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           ...options.headers
         },
-        rejectUnauthorized: false
       };
 
       if (this.cookie) {
