@@ -459,6 +459,8 @@ function initErpDatabase() {
     if (!invCols.includes('total_icms_st')) db.prepare(`ALTER TABLE invoices ADD COLUMN total_icms_st REAL DEFAULT 0`).run();
     if (!invCols.includes('total_ipi')) db.prepare(`ALTER TABLE invoices ADD COLUMN total_ipi REAL DEFAULT 0`).run();
     if (!invCols.includes('xml_raw')) db.prepare(`ALTER TABLE invoices ADD COLUMN xml_raw TEXT`).run();
+    if (!invCols.includes('digifarma_xml_mirrored')) db.prepare(`ALTER TABLE invoices ADD COLUMN digifarma_xml_mirrored INTEGER DEFAULT 0`).run();
+    if (!invCols.includes('digifarma_xml_mirror_error')) db.prepare(`ALTER TABLE invoices ADD COLUMN digifarma_xml_mirror_error TEXT`).run();
 
     const itemCols = db.pragma('table_info(invoice_items)').map(c => c.name);
     if (!itemCols.includes('barcode')) db.prepare(`ALTER TABLE invoice_items ADD COLUMN barcode TEXT`).run();
