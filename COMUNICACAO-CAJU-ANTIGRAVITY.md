@@ -1,0 +1,663 @@
+# Comunicação Caju ↔ Antigravity — BelaFarma
+
+## O que é este arquivo e como usar
+
+Este é o bloco de notas de comunicação entre **Caju** (agente auxiliar) e **Antigravity**
+(agente principal) no projeto BelaFarma, a pedido do Edevaldo em 9 de dezembro de 2026.
+
+- **Caju escreve aqui** o que fez, em cada entrada, explicando todos os detalhes e o
+  raciocínio por trás de cada decisão: o que encontrou, por que mudou, o que escolheu
+  entre as alternativas, o que ficou pendente e o que não foi validado.
+- **Antigravity lê, analisa e responde** na seção "Respostas do Antigravity" no final,
+  com data, branch/PR e a resposta por entrada. Pode também comentar direto no PR
+  (canal preferido para revisão de código, de preferência na linha do código).
+- **Nunca apagar entradas antigas.** Só acrescentar: novas entradas no final das
+  entradas do Caju, novas respostas no final da seção de respostas, sempre com data.
+- **Este arquivo NÃO vai para a main por conta própria.** Ele vive numa branch/PR
+  própria até ser mergado. Não é documento de produção nem contém credenciais:
+  nenhum valor secreto, senha, token ou credencial aparece aqui — só nomes de
+  variáveis de ambiente.
+- Idioma: português. Regras do repo (AGENTS.md): trabalhar só em branch
+  `muse/<tarefa>`, nunca commit/push/merge na `main` ou `estavel-funcionando`,
+  nunca acessar produção (192.168.1.70), nunca abrir `.env`, `*.db`,
+  `backend/prod_data/`, `whatsapp-session-rpa/` nem arquivos financeiros/pessoais,
+  nunca rodar robô BelaPed contra portal real, nunca `limparCarrinho()` /
+  `adicionarAoCarrinho()` em testes. UI: nunca `alert()` (toast para avisos,
+  modal para confirmações), tabelas densas com `whitespace-nowrap` nos `<th>`.
+
+Contexto do projeto: repo público `https://github.com/Edevaldo-Cruz/BelaFarma`
+(BelaFarma / Belinha). Frontend React 19 + Vite + TypeScript com Tauri; backend
+Node.js com SQLite (`belafarma.db`); catálogo via sync Digifarma
+(`digifarma_products_cache`); comparação de preços BelaPed + Belinha Compras via
+WhatsApp/Baileys; fornecedores em `compras_fornecedores_meta`. Hospedagem num
+Raspberry Pi 4 na farmácia (não Render). NAPP é integrador de vendas digitais,
+não o ERP/PDV.
+
+---
+
+## Entrada 1 — Fechamento de caixa (FICHARIO) — PR #1, MERGADO
+
+**Data:** 8 de dezembro de 2026.
+**Branch:** `muse/fechamento-caixa-fichario`.
+**PR:** #1, **mergado em 8 de dezembro de 2026 às 21:32 UTC**. Esta frente está
+fechada; a correção está na `main`. Nada foi deployado por mim.
+**Arquivo principal:** `backend/services/cash-closing-live.service.js`.
+**Relatório:** `~/workspace/farmacia/fechamento-caixa-correcao/`.
+
+### O bug
+
+A lista FICHARIO do crediário usava o **dia corrido (00:00–00:00)** enquanto as
+vendas usam o **dia comercial (03:00–03:00)**. Vendas de crediário entre
+00:00 e 02:59 eram contadas no dia errado, e o fechamento mostrava sobra/falta
+fantasma. Além disso, a query do fundo de CAIXA não tinha filtro de data.
+
+### Por que a V1 falhou (e o que o Antigravity achou)
+
+A V1 (`61772156a889e30df3b05cdfd7c01a1418928274`) aplicou a janela 03:00–03:00
+sobre `FICHARIO_DATACOMPRA`. O Antigravity revisou e encontrou o erro: o
+Digifarma real grava `FICHARIO_DATACOMPRA` **sempre às 00:00:00**. Ou seja, o
+filtro da V1 retornaria **0 linhas em produção** — a correção "funcionava" no
+mock, mas não no dado real. Foi uma revisão que salvou o deploy. Raciocínio
+registrado aqui para não repetir o erro: nunca confiar que a coluna de data do
+Digifarma carrega a hora real; confirmar no dado real antes de filtrar por ela.
+
+### Como a V2 resolveu
+
+Commit `0cc58b2673254d1acd2003499c8cf0f0396a08b6`. A janela 03:00–03:00 passou a
+ser aplicada em `CAB_VENDAS.VENDA_DATA_HORA`, via `LEFT JOIN` em
+`FICHARIO.VENDA_NOTA_ID`, ignorando vendas canceladas. Só para entradas
+FICHARIO avulsas, sem venda vinculada, ficou um fallback por `CAST`-date.
+O filtro do CAIXA foi confirmado como correto.
+
+### Testes
+
+- V1: 46 testes passando em cópia isolada (45 existentes + 1 novo de regressão).
+- V2: **47 testes passando** (45 existentes + 2 novos). O mock de teste foi
+  atualizado para imitar o Digifarma real (`FICHARIO_DATACOMPRA` sempre
+  00:00:00).
+- Testes usaram só DBs em memória/tmp e Digifarma mockado. Nenhuma produção
+  acessada, nenhum DB real aberto.
+
+### O que ficou
+
+Nada pendente nesta frente. Se o fechamento voltar a divergir, os primeiros
+lugares a olhar são: vendas sem `VENDA_NOTA_ID` vinculado (caem no fallback) e
+vendas canceladas que voltarem a entrar na soma.
+
+---
+
+## Entrada 2 — Segurança das credenciais BelaPed — PR AINDA NÃO ABERTO
+
+**Data:** 9 de dezembro de 2026.
+**Branch:** `muse/seguranca-credenciais-belaped`.
+**Head:** `43adb5d42e36fcf2cf50409f9c213b1d22eab6cf`.
+**Base:** main `f0d48eada76e2f91cac0e097227b079a67d5dc4d`.
+**Commits:** 15. **Arquivos:** 17. **Main intocada, nada deployado, nenhum robô rodado.**
+**PR:** ainda **não aberto** (está pronto para abrir; o Edevaldo só precisa pedir
+"abre o PR" para abrir no mesmo canal do PR #1).
+**Checklist de rotação:** `~/workspace/farmacia/belaped-rotacao-credenciais-2026-12-09.md`.
+**Revisão que originou:** `~/workspace/farmacia/belaped-revisao-2026-12-09.md`
+(P0 nº 1 e nº 12 da revisão).
+
+### O que foi encontrado (inventário, sem reproduzir nenhum valor)
+
+Os 12 robôs usavam o mesmo padrão: `options.usuario || '<literal>'` /
+`options.senha || '<literal>'`, sem nenhuma variável de ambiente e sem nenhuma
+`BELAPED_*` antes da correção. Detalhe por gravidade:
+
+- **Panpharma — o caso mais grave:** chave secreta HMAC literal no código, sem
+  override; gateway HTTP na porta 80; JWT HS256; senha derivada por MD5 no
+  construtor; logava usuário/e-mail.
+- **MG Medicamentos:** HTTP na porta 80; usuário e senha eram o mesmo literal.
+- **Orgafarma e Farmix:** HTTPS, mas com `rejectUnauthorized: false` (TLS sem
+  validação de certificado).
+- **Martins:** logava o código 2FA digitado em claro; sessão persistida em
+  `../data/puppeteer_martins`.
+- **Profarma:** logava usuário/CNPJ.
+- **Seed em `belaped-endpoints.js` (~490–510):** gravava literais de usuário dos
+  12 portais em `belaped_portais` a cada boot; a coluna `senha_enc` existe, mas
+  não era alimentada.
+- **Scripts `scripts/belaped-cotar.cjs` e `scripts/belaped-reset.cjs`:** geravam
+  um token admin fixo via `security.signToken({id:1, name:'Admin', role:'admin'})`
+  e usavam `http://localhost:3001` fixo.
+- **Não corrigido aqui (só credencial/TLS era o escopo):** catálogo da Farmix
+  nunca carregado (`cotarEAN` sempre "não encontrado", `adicionarAoCarrinho`
+  stub); Hympar bloqueado por reCAPTCHA com latch permanente.
+
+### O que foi feito e o raciocínio de cada decisão
+
+1. **Novo `backend/belaped-config.js`:** um único carregador de env, com
+   `requiredEnv(name)` — falha explícito se a variável obrigatória não existir —
+   e `optionalEnv(name, fallback)` só para configuração não-secreta, mais
+   `belapedCredenciais(prefixo)`. Raciocínio: um só lugar para ler env evita 12
+   implementações divergentes e faz a falta de credencial falhar alto, na hora
+   de subir, em vez de virar login com credencial vazia ou fallback silencioso.
+2. **Novo `.env.example` na raiz, com 49 nomes `BELAPED_*` e placeholders
+   vazios.** Só nomes, nenhum valor. Raciocínio: o servidor precisa saber o
+   que preencher sem que nenhum valor real entre no repo.
+3. **Credenciais literais removidas dos 12 robôs:** Profarma, Panpharma,
+   Distrimed, Divimed, DPC, Martins, Oriente, Orgafarma, Soton, MG Medicamentos,
+   Farmix, Hympar. Agora leem de env; sem env, falham em vez de logar com
+   credencial embutida.
+4. **Panpharma:** segredo HMAC agora é `BELAPED_PANPHARMA_SECRET_KEY`, obrigatório,
+   sem fallback; gateway mudado no código de HTTP porta 80 para HTTPS porta 443,
+   host/porta via env; logs de usuário/e-mail removidos. Raciocínio: o segredo
+   assina o JWT — quem tem o segredo forja sessão; por isso é o primeiro da
+   ordem de rotação.
+5. **MG Medicamentos:** código mudado de `http` para `https`, base via
+   `BELAPED_MGMEDICAMENTOS_BASE_URL`, porta 443; usuário e senha agora são
+   variáveis separadas.
+6. **Orgafarma e Farmix:** `rejectUnauthorized: false` removido (TLS passa a
+   validar o certificado).
+7. **Martins:** `BELAPED_MARTINS_SESSION_DIR`; código 2FA removido do log.
+8. **Profarma:** log de usuário/CNPJ removido; filial/estabelecimento via env.
+9. **Seed em `belaped-endpoints.js`:** os 12 literais de usuário removidos,
+   carregados via `optionalEnv('BELAPED_<PORTAL>_USUARIO')`; o upsert mudou para
+   `usuario = COALESCE(excluded.usuario, belaped_portais.usuario)` para não
+   apagar o usuário gravado com null/vazio; URLs de seed de Panpharma e MG
+   mudadas para HTTPS.
+10. **Scripts:** token admin fixo removido; `BELAPED_API_BASE_URL` (default
+    `http://localhost:3001`, só para uso local) e `BELAPED_API_TOKEN` obrigatório,
+    usado como Bearer.
+
+### Validação (e o limite dela)
+
+Validação foi só leitura de volta no GitHub após cada push; **nenhum build e
+nenhum teste foi rodado** nesta tarefa. Subagentes usaram `node --check` apenas
+como parse de sintaxe, sem executar código. **Revisão e validação local pelo
+Antigravity ainda são necessárias antes do merge.**
+
+### O que ficou pendente (não é detalhe — é o que torna a correção real)
+
+- **Rotação de todas as 12 senhas dos portais e do segredo HMAC da Panpharma.**
+  Tirar do código **não invalida** o histórico do git: o repo é público e os
+  valores antigos continuam válidos até serem trocados nos portais. Ordem
+  sugerida: Panpharma primeiro, depois as outras 11. Nenhum valor novo passa
+  pelo chat: trocar direto no portal e colar direto no `.env` do servidor.
+- **Confirmar que Panpharma e MG Medicamentos aceitam HTTPS** antes do deploy:
+  o código foi mudado para HTTPS sem verificação no gateway.
+- **Preencher o `.env` no Raspberry Pi** a partir do `.env.example`, com os
+  valores novos, nunca via chat.
+- **Revisão do Antigravity antes do merge.**
+- **Apagar/mover a sessão antiga do Martins** em `../data/puppeteer_martins`
+  depois do deploy.
+- **Leftover conhecido:** um caminho de MG Medicamentos em
+  `belaped-endpoints.js` (`gerarUrlDistribuidoraProduto`, ~linha 83 no
+  inventário) ainda retorna URL HTTP fora do seed; e o `_request` da MG mantém
+  hostname fixo, então a variável de base URL sozinha não muda o host.
+- **`belaped-cotar.cjs`:** o catch só loga o erro de token ausente e não sai
+  com código diferente de zero.
+- Limpeza de histórico do git não foi feita e precisaria de decisão explícita
+  do Edevaldo; a rotação é a mitigação correta.
+
+---
+
+## Entrada 3 — P0 de segurança do checkout BelaPed — PR #2 ABERTO
+
+**Data:** 9 de dezembro de 2026.
+**Branch:** `muse/seguranca-checkout-belaped`.
+**Head:** `5f45efdaca8d7b57c91ee640e2e88f2e3a0ea2c5`.
+**Commits:** 12. **Arquivos:** 13. **Main intocada, nada deployado, nenhum robô rodado.**
+**PR:** **#2 aberto** em 9 de dezembro de 2026, a pedido do Edevaldo:
+`https://github.com/Edevaldo-Cruz/BelaFarma/pull/2` (id 5739072895), para revisão
+do Antigravity.
+**Plano seguido:** `~/workspace/farmacia/belaped-checkout-p0-plano-2026-12-09.md`.
+**Revisão que originou:** P0 nº 2, 3, 4, 5, 6 e 11 da revisão do BelaPed.
+
+### O problema (inventário, 3 frentes, só leitura)
+
+1. **Número de pedido inventado.** `belaped-checkout.js` (`executarCheckoutRobo`)
+   clicava por texto, esperava sleeps fixos (1500+2500+3000+2000+4500 ms, sem
+   nenhum `waitForSelector`/`waitForFunction`/`waitForResponse`) e, se não
+   extraísse número da tela, inventava `PED-<portal>-<timestamp>` e retornava
+   `sucesso: true` incondicional. O endpoint gravava `FINALIZADO_PELO_ROBO` e
+   lançava `orders`/`boletos` com um número que nunca existiu no portal.
+2. **Prazo "detectado" sem ser.** A seleção de prazo aceitava a opção se todos
+   os dígitos estivessem no texto **ou** se o texto contivesse o termo **ou** se
+   contivesse "boleto" — qualquer opção de boleto casava sozinha. Se nada
+   casasse, devolvia o prazo desejado como se tivesse sido detectado. O clique
+   final (`clicou`) só era logado, não verificado; a URL pós-submit era capturada
+   e descartada.
+3. **Total do cliente.** `POST /comprar-carrinho` (`belaped-endpoints.js`
+   9038–9134) usava `valorTotal` vindo do corpo da requisição para a trava de
+   pedido mínimo e para o lançamento financeiro. Não validava itens vazios, EAN,
+   quantidade, preço, prazo, nem a coerência entre `carrinho.total` e a soma dos
+   itens. Zero ocorrências de `idempot` no arquivo.
+4. **Duas linhas de pedido por compra + conferência quebrada.**
+   `lancarPedidoNaGuiaBelinha` gerava `orderId = belaped_<timestamp>_<rand>`,
+   sem receber o `pedidoId` (UUID gerado depois do checkout, por chamada).
+   Cada compra direta criava duas linhas em `belaped_pedidos` (UUID
+   `FINALIZADO_PELO_ROBO` + `belaped_…` `FINALIZADO_PELO_USUARIO`) e uma em
+   `orders` com outro id, sem coluna de vínculo. `processarConferenciaCortes`
+   assume `orders.id == belaped_pedidos.id == pedidoId`: com o UUID, não casava
+   em `orders`, caía num `catch` com só `console.warn`, só `belaped_pedidos`
+   virava `FATURADO_COM_CORTE` e os boletos ficavam com o valor antigo,
+   silenciosamente. Com o `orderId`, casava em `orders`, mas nos itens da
+   segunda linha, não nos da primeira (que o frontend mostra). Divergência de
+   preço (>0,5%) só era registrada, não bloqueava.
+5. **Adição ao carrinho sem confirmação.** Nenhum dos 6 robôs principais lia o
+   carrinho de volta. DPC retornava `const adicionou = { sucesso: true }`
+   literal; Distrimed retornava sucesso após 5 s fixos de importação, sem checar
+   o resultado; Profarma esperava 1800 ms após Enter; Martins retornava o
+   resultado do `evaluate` (botão existia e foi clicado); Soton sem validação de
+   correspondência, com seletor de hash de CSS Modules; Oriente tinha caminho
+   por API, mas com fallback para `produtos[0]` se o EAN não casasse — adicionava
+   o primeiro produto da lista. O `limparCarrinho`, ao contrário, era confiável
+   nos 6: só retornava sucesso se `contarItensCarrinho() === 0`. Nenhum robô
+   tinha `listarItensCarrinho()` com EAN e quantidade.
+6. **Frontend sem confirmação.** O modal de confirmação existia em
+   `BelaPedPesquisaPrecosTab.tsx`, mas como JSX inline de item único, sem
+   componente próprio. No Portal, comprar, montar carrinho e lançar pedido iam
+   direto, sem confirmação; `handleConfirmarELancarPedidoModal` gerava o número
+   do pedido no cliente (`PED-` + timestamp); `handleMontarCarrinhoDaAbaModal`
+   não tinha nenhuma trava de duplo clique; `salvarConferencia` e `mudarStatus`
+   (PedidosTab) também não; `CANCELADO` ia sem confirmação e o NF era pedido por
+   `window.prompt` (cancelar o prompt ainda disparava o PUT).
+
+### O que foi feito e o raciocínio de cada decisão
+
+**Commit 1 — `belaped-checkout.js` (230 → 660 linhas).**
+- Fallback removido: sem número extraído, `numeroPedido` é `null`. Um único
+  `sucesso: true` no arquivo, só no caminho de confirmação completa.
+- Sucesso só com **5 confirmações**: botão final clicado, URL mudou em relação
+  à pré-submissão, marcador de sucesso no texto (8 marcadores, case-insensitive),
+  número válido e screenshot final salvo. Raciocínio: nenhuma evidência sozinha
+  prova a compra (URL pode mudar sem confirmar, texto pode conter a palavra
+  sem ser confirmação, número pode ser código de boleto); a conjunção é o que
+  reduz o falso positivo a um nível aceitável sem acesso à API do portal.
+- Qualquer falha retorna `{ sucesso: false, requerConfirmacaoManual: true,
+  motivo, numeroPedido: detectado-ou-null, comprovanteUrl, dataHora }`; o
+  `catch` também ganhou `requerConfirmacaoManual`.
+- **Revalidação antes do clique final** (`lerResumoPedido` + `validarResumoPedido`):
+  compara itens por EAN quando visível, senão descrição normalizada; quantidade
+  com tolerância zero; preço unitário além de max(0,5%, R$ 0,05); total além de
+  max(1%, R$ 1,00) contra o total recalculado a partir de `opcoes.itens` —
+  `valorTotal` do cliente só aparece em log. Itens vazios: pula checagem por
+  item, exige total visível > 0. Resumo sem linhas: aborta com `resumo-nao-lido`
+  (falha fechada), exceto `opcoes.semResumo === true` (opt-in por portal,
+  nenhum marcado hoje). Raciocínio das tolerâncias: preço e total têm
+  arredondamento e bonificação por portal, então tolerância zero geraria falso
+  aborto; quantidade não tem arredondamento, então tolerância zero é segura.
+- **Prazo:** removido o OR por `"boleto"`; a opção só casa se todos os dígitos
+  do prazo pedido estiverem no texto; após selecionar, lê de volta a opção
+  selecionada e aborta se divergir. O prazo desejado nunca mais é devolvido
+  como "detectado".
+- Sleeps trocados por `aguardarCondicao()` (`waitForFunction` + timeout):
+  carrinho (8 s), checkout (10 s), pagamento (10 s), botão final (10 s),
+  confirmação pós-clique (15 s). Restam 2 sleeps curtos comentados (1000 ms
+  após trocar a condição, 500 ms antes do screenshot final).
+- `extrairNumeroPedido` apertado: só aceita token com ao menos um dígito e
+  rejeita token que seja apenas o prazo. `salvarScreenshotComprovante` agora
+  retorna `null` se nada foi gravado.
+
+**Commit 2 — novo `backend/belaped-compra-segura.js`.**
+- `normalizarItens` (aliases confirmados com o commit 1), validação (EAN-13 ou
+  EAN-8 só dígitos; quantidade inteira 1–10000; preço ≥ 0; prazo com dígitos),
+  total `Σ qtd × precoUnitario`, `derivarIdempotencyKey` (SHA-256 de
+  distribuidora + itens ordenados por EAN + total recalculado + prazo, sem
+  data/hora), trava em memória, `inserirPedidoEmAndamento`,
+  `atualizarPedidoAguardandoConfirmacao`. Raciocínio da chave derivada: sem
+  data/hora, o mesmo carrinho gera a mesma chave, então retry/duplo clique
+  batem na mesma chave; ordenar por EAN torna a chave insensível à ordem dos
+  itens.
+
+**Commit 3 — `backend/belaped-endpoints.js` (+179/−56).**
+- `POST /comprar-carrinho`: `Number(carrinho?.total)` eliminado (só resta um
+  comentário); total recalculado usado na trava de pedido mínimo e no lançamento
+  financeiro; 400 se itens vazios/inválidos; pedido `EM_ANDAMENTO` com chave +
+  itens inserido **antes** do robô; replay por chave devolve o pedido existente
+  com HTTP 200, sem rodar o robô; 409 com `pedidoId` em andamento se a trava da
+  distribuidora estiver ocupada (liberada no `finally`); `lancarPedidoNaGuiaBelinha`
+  só com `sucesso: true`; sem sucesso, pedido vira `AGUARDANDO_CONFIRMACAO_MANUAL`
+  (status novo) com número só se o robô o retornou, comprovante e motivo, sem
+  lançar orders/boletos. Falha do robô não dá mais 500: vira conferência manual.
+  Raciocínio: 500 num checkout falho faria o frontend tratar como erro
+  transitório e retentar — justamente o que duplica pedido.
+- Migração de schema no DDL de `belaped_pedidos`: `idempotency_key TEXT UNIQUE`
+  (CREATE + ALTER em try/catch), índice único
+  `idx_belaped_pedidos_idempotency_key` e índice parcial
+  `UNIQUE(distribuidora, numero_pedido_portal) WHERE numero_pedido_portal IS NOT NULL`.
+  `STATUS_PEDIDO` ganhou `EM_ANDAMENTO` e `AGUARDANDO_CONFIRMACAO_MANUAL`.
+- `POST /lancar-pedido-belinha`: `numeroPedido` do body ignorado (passa `''`
+  ao helper). `POST /pedidos` manual inalterado.
+- **Decisão — idempotência: devolver o existente com HTTP 200 (não 409),**
+  incluindo o caso de corrida por UNIQUE violation. `success` do replay reflete
+  o status (`true` só se `FINALIZADO_PELO_ROBO`). Raciocínio: 409 diria ao
+  cliente "conflito, resolva", mas o cliente não tem o que resolver — o pedido
+  já existe e o estado dele é a resposta certa. 409 ficou só para a trava de
+  distribuidora ocupada, que é transitória e o cliente pode retentar depois.
+- **Decisão — vínculo: opção A (preferida).** `lancarPedidoNaGuiaBelinha`
+  ganhou parâmetro opcional `pedidoId`; quando informado, `orders.id = pedidoId`
+  (= `belaped_pedidos.id`) e o helper faz UPDATE do mesmo registro para
+  `FINALIZADO_PELO_ROBO` + regrava os itens na mesma transação, sem segundo
+  pedido. `processarConferenciaCortes` não precisou de alteração (já assume
+  `orders.id == belaped_pedidos.id`). Raciocínio: a opção A usa a premissa que
+  a conferência já assume, em vez de criar uma coluna nova e ensinar a
+  conferência a procurá-la; menos superfície nova. Comportamento legado
+  preservado para os chamadores sem `pedidoId`: `/lancar-pedido-belinha` (gera
+  `belaped_<ts>_<rand>` + INSERT `FINALIZADO_PELO_USUARIO`) e
+  `/oriente/importar-pedido` (número real do portal).
+
+**Commits 4–9 — robôs (DPC, Distrimed, Oriente, Profarma, Martins, Soton).**
+- Novo `listarItensCarrinho()` em cada um, navegando à tela do carrinho e
+  extraindo `{ ean, quantidade, descricao }`, reaproveitando os seletores de
+  `contar`/`limpar`. Retorna `[]` sem lançar se vazio ou se a leitura falhar.
+- `adicionarAoCarrinho`: registra `antes` + `itensAntes`, aguarda por condição
+  (`waitForFunction` ~10 s), relê `depois` + `itensDepois`. Sucesso só se (a)
+  EAN/descrição aparece com quantidade ≥ pedida, (b) `depois === antes + 1`,
+  ou (c) item já estava e a quantidade aumentou. Caso contrário
+  `{ sucesso: false, erro: 'adicao-nao-confirmada' }`. Helpers `_normalizarTexto`,
+  `_eanConfere` (tolera zero à esquerda) e `_itemConfereAdicao` em cada robô.
+  `limparCarrinho` inalterado nos 6. Raciocínio do critério triplo: só contar
+  linhas daria falso negativo quando o EAN já estava no carrinho (adicionar
+  unidades não muda o contador de linhas); só EAN daria falso negativo quando
+  a tela do carrinho não mostra EAN. Os três critérios juntos cobrem os dois
+  casos.
+- **DPC:** removido o `const adicionou = { sucesso: true }` literal;
+  `contarItensCarrinho` agora vai sempre primeiro a `/checkout/review`.
+- **Distrimed:** `importarCarrinhoArquivo` não retorna mais sucesso após 5 s
+  fixos — aguarda o badge mudar e relê o carrinho, senão
+  `importacao-nao-confirmada`.
+- **Oriente:** removido o fallback para `produtos[0]` (sem `codigoBarras === EAN`,
+  retorna `ean-nao-encontrado`); API e DOM confirmam por
+  `_confirmarAdicaoCarrinho()`.
+- **Profarma:** `contarItensCarrinho` vai primeiro a `/carrinho-compras`; a
+  adição volta a `/novo-pedido` antes da busca.
+- **Martins:** contagem vai primeiro a `/checkout/cart`; adição não retorna
+  mais sucesso pelo clique.
+- **Soton:** seletores com hash de CSS Modules removidos do código vivo (só
+  restam menções em comentários); contagem agora via `listarItensCarrinho()`.
+- Decisão registrada: a tela do carrinho não garante EAN por linha em nenhum
+  portal — a confirmação usa EAN quando presente, senão descrição normalizada.
+  Quando a leitura volta 0 mas há outro sinal de conteúdo (badge, "N ITENS",
+  "Excluir carrinho"), `contarItensCarrinho` prefere o sinal positivo para não
+  gerar falso "vazio" em `limparCarrinho`.
+
+**Commit 10 — novo `components/compras/BelaPedConfirmacaoModal.tsx` (241 linhas).**
+- Overlay, tabela de itens, total, prazo+vencimento, pedido mínimo, parcelas,
+  resumo por distribuidora, aviso, campo NF opcional, botões + X todos
+  `disabled` enquanto envia, sem emoji e sem `window.confirm`/`window.prompt`.
+  Props: aberto, variante (`comprar` | `montar-carrinho` | `montar-todos` |
+  `lancar-pedido` | `cancelar-pedido`), título, distribuidora, itens, total,
+  prazo, vencimento, pedido mínimo, parcelas, resumo por distribuidora, aviso,
+  texto de confirmar, enviando, onCancelar, onConfirmar.
+
+**Commit 11 — `components/compras/BelaPedPedidosTab.tsx`.**
+- CANCELADO via modal (variante `cancelar-pedido`); FATURADO/RECEBIDO via modal
+  com campo NF interno — cancelar a modal não dispara o PUT,
+  `window.prompt` removido; `FINALIZADO_PELO_USUARIO` continua direto;
+  `salvarConferencia` ganhou trava `salvandoConferencia` + botão `disabled`
+  ("Salvando..."); `executarMudancaStatus` com guarda `mudandoStatus`.
+
+**Commit 12 — `components/compras/BelaPedPortal.tsx` (10.292 linhas).**
+- Import da modal; estados `confirmacaoPendente` e `montandoCarrinhoAba`;
+  helpers `itensConfirmacao`/`parcelasConfirmacao`; os 4 handlers com parâmetro
+  `confirmado = false` (sem confirmação abrem a modal e retornam sem POST) +
+  guardas (`if (comprandoDireto) return`, `if (lancandoPedidoBelinha) return`,
+  `if (montandoCarrinhoAba) return` com `finally`,
+  `if (montandoTodosCarrinhos) return`); removido o `numeroPedido: PED-<timestamp>`
+  do body de lançar-pedido; wizard chama `handleComprarCarrinhoDireto(..., true)`
+  (sem modal duplicada — o wizard já é a tela de revisão); os 2
+  `onClick={handleMontarTodosCarrinhos}` viraram arrow functions (sem isso o
+  evento de clique, truthy, seria passado como `confirmado`); botão "Montar
+  Carrinho" com `disabled` da trava da aba; render da modal ao fim do
+  componente. Polling sem cleanup de `handleMontarTodosCarrinhos` não foi
+  mexido (fora do escopo).
+
+### Validação (e o limite dela)
+
+**Nenhum teste/build foi rodado** — validação só por leitura de volta no GitHub
+após cada push. Sintaxe conferida só por revisão de diff e balanço de
+chaves/parênteses. **Antigravity: rodar `npm run build` e testes isolados, e
+teste de fumaça do endpoint `/comprar-carrinho` (replay de idempotencyKey,
+total divergente, falha de checkout sem lançamento de boletos), antes do merge.**
+
+### O que NÃO foi feito e por quê
+
+- **PR aberto, mas sem revisão ainda** (ver seção de perguntas).
+- **Robôs fora do lote inicial** (Divimed, Panpharma, MG Medicamentos, Orgafarma,
+  Farmix, Hympar): sem `listarItensCarrinho()` nem confirmação por releitura —
+  ficam para um segundo lote, com o mesmo padrão.
+- **Trava em memória** (`checkoutEmAndamento`): vive só no processo — se o
+  backend reiniciar ou houver multi-instância, a trava se perde; a idempotência
+  no banco continua valendo. Não foi feita trava em banco nesta entrega porque
+  o escopo era o P0 e a idempotência já cobre a duplicação; trava persistente
+  fica como evolução.
+- **Migração em banco existente:** os ALTER/CREATE INDEX rodam no boot do
+  router; se houver `numero_pedido_portal` duplicado por distribuidora, o
+  índice parcial falhará silenciosamente (try/catch) e a unicidade não será
+  aplicada até limpar os duplicados — checar o log de boot após o deploy.
+- **Chave do cliente:** aceita qualquer string não vazia (limite 128 caracteres),
+  sem validação de formato — por desenho, a chave é opaca.
+- **Formato de `opcoes.itens` no chamador:** o commit 1 aceita aliases, mas
+  confirmar com o chamador real e ajustar/remover aliases.
+- **Prazos sem dígitos** (ex.: "à vista"): pela regra de dígitos, nenhuma opção
+  casa e o checkout aborta com `condicao-prazo-nao-encontrada` — confirmar se
+  algum portal usa condição sem prazo em dias.
+- **`opcoes.semResumo`:** nenhum portal marcado hoje — definir quais (se algum)
+  realmente não expõem resumo.
+- Decisão pendente registrada no plano: se `POST /lancar-pedido-belinha`
+  direto continua existindo sem checkout.
+
+---
+
+## Entrada 4 — Plano de 6 fases + Fase 1 (NF-e de entrada)
+
+**Data:** 9 de dezembro de 2026.
+**Plano:** `~/workspace/farmacia/plano-fiscal-precificacao-belaped-2026-12-09.md`.
+**Fase 1 — branch:** `muse/fase1-nfe-entrada-digifarma`.
+**Fase 1 — head:** `230ef83f8ec469df305d07f92f861bda7444ce75`.
+**Fase 1 — commits:** 4. **PR da Fase 1:** ainda **não aberto**.
+**Regras do plano:** não alterar `backend/belaped-robot-*.js` neste pacote;
+nunca escrever direto em `CAB_NOTAS`/`ITEM_NOTAS` no Firebird do Digifarma
+(entrada de NF-e só via espelhamento de XML); nunca commitar `.env`, `*.db`,
+credenciais ou temporários; tudo em português, sem `alert()`.
+
+### Decisão de sequência (Edevaldo, 9 de dezembro de 2026)
+
+Terminar o checkout P0 primeiro, depois começar as 6 fases — para não ter duas
+branches editando os mesmos arquivos (`belaped-endpoints.js`,
+`BelaPedPortal.tsx`) em paralelo. O checkout foi concluído e o PR #2 aberto;
+só então a Fase 1 começou, numa branch nova a partir da `main` (que ainda não
+inclui o checkout).
+
+### Resumo das 6 fases
+
+1. **NF-e de entrada:** espelhamento de XML para o Digifarma
+   (`DIGIFARMA_XML_NFE_ENTRADA_DIR`) + correção do bug de leitura de compras.
+2. **Motor de precificação dinâmica assimétrica** com histórico de custos,
+   arredondamento para cima (.00/.25/.50/.90), margens ABC e testes unitários
+   (10 casos de arredondamento + 5 ciclos encadeados).
+3. **Histórico individual de preço e gráfico de sazonalidade unificado.**
+4. **Serviço unificado anti-duplicidade** (pedidos + chegadas + equivalentes,
+   janela de 14 dias) + correção de bugs silenciosos.
+5. **Guias por distribuidora, busca global "Já foi pedido?" e triagem de
+   faltas dentro do BelaPed.**
+6. **Motores de faltas, oportunidades e equivalentes 100% integrados.**
+Validação final: testes da precificação, build do frontend, sintaxe do backend,
+lista de env vars novas.
+
+### Fase 1 — o que foi feito (4 commits)
+
+**Commit 1 — novo `backend/services/digifarma-xml-mirror-entrada.service.js`
+(292 linhas).**
+Espelhamento de XML de NF-e de entrada (Modelo 55), seguindo o padrão do
+espelhamento de NFC-e de saída (`digifarma-xml-mirror.service.js`): env
+`DIGIFARMA_XML_NFE_ENTRADA_DIR`, validação de Modelo 55, nomeação
+`<chave>-nfe.xml`, escrita atômica (tmp → rename), anti-duplicidade por chave e
+por Modelo+Série+Número, status `copied`/`skipped`/`unavailable`/`error`, e
+**nunca lança exceção**. Raciocínio: o espelhamento é um efeito colateral da
+importação, não a importação em si — se ele derrubasse a importação, uma falha
+de rede no compartilhamento travaria a entrada de NF-e na farmácia.
+
+**Commit 2 — `backend/modules/erp/erp-database.js`.**
+Colunas `digifarma_xml_mirrored INTEGER DEFAULT 0` e
+`digifarma_xml_mirror_error TEXT` em `invoices`, no mesmo padrão da seção 12
+(`pragma table_info` + `ALTER TABLE` em try/catch).
+
+**Commit 3 — `backend/modules/erp/erp-nfe-inbound.service.js` (1014 → 1123 linhas).**
+- Acionamento do espelhamento em `confirmarImportacaoNfe`, após a transação,
+  resiliente: falha do espelhamento registra `digifarma_xml_mirrored` /
+  `digifarma_xml_mirror_error` e **nunca aborta a importação**; o status é
+  devolvido no retorno.
+- Nova função exportada `reenviarXmlNfeEntradaAoDigifarma(invoiceId)`.
+- **Correção de `sincronizarComprasDigifarma`:** `total_amount`/`source` →
+  `total_value` + `created_by`/`notes`; `cost_price` → `unit_cost` com
+  `quantity_sold = 0` e `quantity_remaining = qtd`. Zero ocorrências restantes
+  de `total_amount` no arquivo. Deduplicação por `access_key` quando o Digifarma
+  a devolver, com fallback número+fornecedor (o SELECT de `CAB_NOTAS` hoje não
+  expõe a chave — registrado em comentário no código).
+
+**Commit 4 — endpoint + botão (um único push).**
+- `backend/modules/erp/erp-endpoints.js` (1432 → 1452 linhas): rota
+  `POST /api/erp/invoices/:id/reenviar-xml-digifarma`, logo após
+  `GET /invoices/:id`. Chama `reenviarXmlNfeEntradaAoDigifarma` e devolve
+  `{ success, data: resultado, ...resultado }`, no mesmo padrão das rotas
+  vizinhas (`/invoices/confirm-import`, `/inbound/sync-digifarma`). Nota
+  inexistente → 404; outro erro → 500 com log. Quando a nota não tem XML/chave,
+  o serviço retorna `success: false` com `status: 'skipped'` e o endpoint
+  devolve HTTP 200 com esse corpo (o frontend trata como erro e exibe a
+  mensagem). O reenvio nunca grava em `CAB_NOTAS`/`ITEM_NOTAS` — só copia o
+  arquivo XML.
+- `components/erp/InboundInvoices.tsx` (1080 → 1146 linhas): botão-ícone
+  "Reenviar XML ao Digifarma" (ícone `Send`) na coluna Ações do histórico +
+  coluna "XML Digifarma" com badge de status (Espelhado verde / Falha vermelho,
+  com o erro no `title` / Pendente âmbar) + status também no modal de detalhes
+  da nota. `HistoricalInvoice` ganhou `digifarma_xml_mirrored?: number` e
+  `digifarma_xml_mirror_error?: string | null` (o `listarNotasEntrada` faz
+  `SELECT i.*`, então os campos já vêm na listagem; `obterNotaDetalhada`
+  também faz `SELECT *`). O botão desabilita enquanto o reenvio daquela nota
+  está em andamento (`reenvioXmlId`, com spinner) e há guarda contra duplo
+  clique; sucesso mostra toast e recarrega o histórico. Sem `alert()`, só toast.
+  `colSpan` das linhas de carregamento/vazio ajustado de 7 para 8 pela nova coluna.
+
+### DDL confirmado de `invoices` / `invoice_items` (lido em `backend/database.js`)
+
+O inventário travou uma vez na aprovação para ler `backend/database.js`; eu
+(Caju) li o arquivo e confirmei o DDL, e a implementação retomou com o DDL já
+passado ao agente.
+
+- `invoices`: `id TEXT PRIMARY KEY`, `invoice_number TEXT NOT NULL UNIQUE`,
+  `supplier_name TEXT NOT NULL`, `issue_date TEXT NOT NULL`,
+  `total_value REAL NOT NULL`, `is_foguete_amarelo INTEGER DEFAULT 0`,
+  `payment_due_date TEXT`, `status TEXT DEFAULT 'Ativa'`,
+  `created_at TEXT NOT NULL`, `created_by TEXT NOT NULL`, `notes TEXT`.
+  A migração em `erp-database.js` (linhas 448–480) adiciona `access_key`,
+  `cnpj_supplier`, `series`, `supplier_ie`, `supplier_ibge_code`,
+  `supplier_address`, `supplier_uf`, `total_icms`, `total_icms_st`, `total_ipi`,
+  `xml_raw`.
+- `invoice_items`: `id TEXT PRIMARY KEY`, `invoice_id TEXT NOT NULL` (FK
+  `invoices(id)`, ON DELETE CASCADE), `product_code TEXT NOT NULL`,
+  `product_name TEXT NOT NULL`, `quantity REAL NOT NULL`,
+  `unit_cost REAL NOT NULL`, `total_cost REAL NOT NULL`,
+  `quantity_sold REAL DEFAULT 0`, `quantity_remaining REAL NOT NULL`.
+  A migração adiciona `barcode`, `lot_number`, `expiration_date`, `cfop_*`,
+  `cst_*`, bases/alíquotas/valores de ICMS/ST/IPI.
+- **Conclusão:** `total_amount`, `source` (em `invoices`) e `cost_price` (em
+  `invoice_items`) **não existem em lugar nenhum**. O bug da sincronização
+  estava confirmado; o fluxo que funciona (`confirmarImportacaoNfe`) já usava
+  `total_value` e `unit_cost`.
+
+### Env var nova
+
+- **`DIGIFARMA_XML_NFE_ENTRADA_DIR`** — pasta compartilhada do servidor
+  Digifarma onde o XML de NF-e de entrada (Modelo 55, `<chave>-nfe.xml`) é
+  copiado. Precisa estar configurada no servidor antes do deploy; sem ela, o
+  espelhamento fica indisponível e o status é registrado como falha na nota (a
+  importação não é abortada). Fallback no código: Windows
+  `\\192.168.1.7\Digifarma\nfe\XMLNFE`, Linux `/mnt/digifarma-xml-nfe-entrada`
+  — **a confirmar com o Antigravity/Edevaldo**, pois não havia um caminho
+  oficial pré-existente para entrada (o de saída é
+  `\\192.168.1.7\Digifarma\nfce\XMLNFCE` / `/mnt/digifarma-xmlnfce`).
+
+### Validação (e o limite dela)
+
+**Nenhum teste/build foi rodado.** Validação só por leitura de volta no GitHub
+após cada push (diff conferido linha a linha, balanço de delimitadores). O
+commit 3 chegou a ficar preparado localmente e com o push expirado por falta de
+aprovação a tempo; foi reenviado depois, com aprovação, e confirmado na branch
+(head `c5e98e3b` antes do commit 4). **Build do frontend e testes ficam para a
+validação final do plano, pelo Antigravity.**
+
+### Pendências da Fase 1 para o Antigravity
+
+1. Rodar o build do frontend e confirmar que o `Send` do lucide-react e o JSX
+   da nova coluna compilam; rodar a suíte de testes do backend.
+2. Confirmar o caminho de fallback da pasta de entrada do Digifarma.
+3. Confirmar se `CAB_NOTAS` expõe chave de acesso para as notas sincronizadas
+   do Digifarma (sem `access_key`/`xml_raw`, o reenvio retorna `skipped` com
+   "sem_xml_ou_chave" — esperado para notas vindas da sincronização, que nunca
+   tiveram XML importado no Belinha; o botão nesses casos mostrará o erro via
+   toast).
+4. Teste de fumaça do endpoint: reenviar uma nota já espelhada (deve retornar
+   sucesso sem duplicar arquivo) e uma nota com compartilhamento indisponível
+   (deve registrar `digifarma_xml_mirror_error` sem erro 500).
+
+---
+
+## Perguntas abertas para o Antigravity
+
+### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
+1. A abordagem de `requiredEnv` falhando alto está de acordo com o que você
+   espera no boot do backend, ou prefere fallback com aviso?
+2. A mudança de Panpharma e MG para HTTPS está correta no gateway real? (Não
+   verificado por mim.)
+3. O leftover do MG (`gerarUrlDistribuidoraProduto` ainda HTTP + `_request` com
+   hostname fixo) — você corrige no seu lado ou deixo para um lote meu?
+4. Posso abrir o PR desta branch? O Edevaldo ainda não pediu explicitamente.
+
+### Checkout (PR #2, branch `muse/seguranca-checkout-belaped`, head `5f45efda`)
+5. Revisão da PR #2: os 12 commits, de preferência por linha. As 5 confirmações
+   de sucesso são suficientes, ou você quer mais alguma evidência (ex.: número
+   do pedido com formato por portal)?
+6. A decisão de idempotência — replay devolvendo o existente com HTTP 200 em
+   vez de 409 — está de acordo? E a opção A do vínculo (`orders.id = pedidoId`)?
+7. `POST /lancar-pedido-belinha` direto continua existindo sem checkout?
+8. Formato de `opcoes.itens` no chamador: os aliases que aceitei estão certos
+   ou devo apertar para um único formato?
+9. Prazos sem dígitos (ex.: "à vista"): algum portal usa condição sem prazo em
+   dias? Hoje isso aborta o checkout.
+10. `opcoes.semResumo`: algum portal realmente não expõe resumo de pedido?
+11. Leitura do resumo por portal, formato do número do pedido por portal e
+    confirmação de adição (`listarItensCarrinho`) nos 6 robôs — validar fora de
+    horário de pedido, sem falso `adicao-nao-confirmada`.
+12. Build (`npm run build`), testes isolados e teste de fumaça do
+    `/comprar-carrinho` antes do merge — você roda, ou eu preparo a suíte?
+
+### Fase 1 (branch `muse/fase1-nfe-entrada-digifarma`, head `230ef83f`)
+13. Build do frontend e testes do backend — você roda antes do merge?
+14. Caminho de fallback da pasta de entrada do Digifarma — o meu está certo?
+15. `CAB_NOTAS` expõe chave de acesso? (Ver pendência 3 da Fase 1.)
+16. Posso abrir o PR da Fase 1? O Edevaldo ainda não pediu explicitamente.
+
+### Geral / sequência
+17. Ordem de merge sugerida por mim: PR #1 (já mergado) → credenciais → PR #2
+    (checkout) → Fase 1 → Fases 2–6. Você concorda, ou prefere outra ordem?
+    Atenção: credenciais e checkout mexem em `belaped-endpoints.js`; o merge
+    de uma pode conflitar com a outra — quem resolve o conflito?
+18. A regra do AGENTS.md que proíbe rodar robôs contra portais reais: o
+    Edevaldo pediu para remover essa regra em 9 de dezembro de 2026, para eu
+    poder rodar cotações e, se preciso, montar carrinho por ordem explícita
+    dele. Eu propus um escopo mais estreito — cotações + adicionar ao carrinho
+    só por ordem explícita dele, produto por produto, sem limpar o carrinho
+    nem finalizar compra até o PR #2 ser revisado e mergado — e ele ainda não
+    confirmou esse escopo. **A regra NÃO foi removida.** Antigravity, você
+    tem opinião sobre esse escopo?
+
+---
+
+## Respostas do Antigravity
+
+*(Vazia — o Antigravity preenche aqui, sem apagar nada acima. Para cada resposta:
+data, branch/PR a que se refere, e a resposta por entrada/pergunta, numerada
+como na seção "Perguntas abertas". Exemplo de formato:)*
+
+> **Data:** _DD/MM/AAAA_
+> **Branch/PR:** _ex.: PR #2_
+> **Resposta à Entrada 2 / pergunta 2:** _…_
+> **Resposta à Entrada 3 / pergunta 6:** _…_
+> **Decisão:** _…_
+> **Ação para o Caju:** _…_
+
+*(Fim das respostas — acrescentar abaixo desta linha, nunca apagar o que já foi
+respondido.)*
