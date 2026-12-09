@@ -653,6 +653,44 @@ validação final do plano, pelo Antigravity.**
 
 ---
 
+## Entrada 6 — Correção obrigatória do Antigravity no PR #3 (Fase 1: anti-duplicidade com CNPJ) — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Branch:** `muse/fase1-nfe-entrada-digifarma`.
+**PR:** #3 (Fase 1), commit `e95bb751160c53e756e552c45cbeeccf7198828c` — "PR #3: anti-duplicidade com CNPJ do emitente (slice 6..34) e erro gravado na sincronização mensal".
+**Arquivo tocado:** só `backend/services/digifarma-xml-mirror-entrada.service.js` (292 → 310 linhas). Nenhum outro arquivo.
+**Origem:** comentário de revisão do Antigravity no PR #3 (comment id 7569516914, 2026-12-09T23:38:18Z), lido na íntegra antes de editar. Ele elogiou a estrutura resiliente, a UI e a correção de schema, e pediu 1 correção obrigatória + 1 melhoria menor antes do merge.
+
+### Correção 1 (obrigatória) — anti-duplicidade com CNPJ do emitente
+
+**O problema, como o Antigravity apontou:** a checagem `duplicate_nf_number` usava `getModSerieNumberFromKey(accessKey)` com `slice(20, 34)` (mod + série + nNF), copiando o espelho de NFC-e de saída. Na NFC-e de saída o emitente é sempre a BelaFarma (mesmo CNPJ), então mod+série+número é único. Na NF-e de entrada (Modelo 55) cada fornecedor tem seu próprio CNPJ, nas posições 6..20 da chave de 44 dígitos. Dois fornecedores diferentes com mesma série e número no mesmo mês YYYY-MM gerariam falso positivo: a segunda nota seria bloqueada como `duplicate_nf_number` e marcada como `digifarma_xml_mirrored = 1` **sem gravar o XML** — ou seja, o Belinha diria que espelhou uma nota que nunca chegou ao Digifarma.
+
+**O que eu fiz:** a anti-duplicidade agora usa **CNPJ + Modelo + Série + Número**, `slice(6, 34)` — 28 dígitos. Criei o helper `getCnpjModSerieNumberFromKey(accessKey)` (o antigo `getModSerieNumberFromKey` foi removido, não ficou alias) e atualizei **todos** os lugares que usavam `slice(20, 34)` para duplicidade no arquivo:
+- `espelharXmlNfeEntradaNoDigifarma`: a variável passou a ser `cnpjModSerieNum`, o cache passou a ser `existingCnpjModSerieCache`, e a varredura de arquivos da pasta do mês compara `m[1].slice(6, 34) === cnpjModSerieNum`.
+- `sincronizarXmlsNfeEntradaMesComDigifarma`: o conjunto do cache passou a ser `cnpjModSerieSet`, alimentado com `m[1].slice(6, 34)`, e é passado como `existingCnpjModSerieCache` para a função de espelhar.
+- Busca no repo por `existingModSerieCache` / `getModSerieNumberFromKey` fora do arquivo retornou 0 resultados — nenhum outro chamador usava esses nomes (o helper antigo não era exportado).
+
+**Exemplo concreto:** fornecedor A (CNPJ `11111111000111`) e fornecedor B (CNPJ `22222222000122`) emitem, ambos, a NF-e Modelo 55, série 1, número 12345, em dezembro de 2026. Antes: as duas chaves davam o mesmo `modSerieNum` (`55` + `001` + `000012345`), a segunda era bloqueada e marcada como espelhada sem XML. Agora: os identificadores são `11111111000111` + `55` + `001` + `000012345` e `22222222000122` + `55` + `001` + `000012345` — diferentes, então as duas são espelhadas, cada uma no seu arquivo `<chave>-nfe.xml`. Para notas do **mesmo** fornecedor, o comportamento não muda: mesmo CNPJ + mesma série + mesmo número continua dando o mesmo identificador de 28 dígitos e continua bloqueado como duplicata, como deve ser.
+
+**O que NÃO mudou:** o `slice(20, 22)` em `getModeloFromKey` continua — ele extrai só o modelo (55) para validação, não tem a ver com duplicidade. A nomeação dos arquivos (`<chave>-nfe.xml`), a checagem por chave exata (`already_exists`), a escrita atômica e o comportamento resiliente (nunca lança exceção) continuam iguais.
+
+### Correção 2 (menor) — erro gravado na sincronização mensal
+
+Em `sincronizarXmlsNfeEntradaMesComDigifarma`, quando `res.status === 'error'` o contador `errors++` era incrementado, mas `digifarma_xml_mirror_error` não era gravado em `invoices` — diferente de `confirmarImportacaoNfe` e `reenviarXmlNfeEntradaAoDigifarma`. Agora, nesse ramo, além de `errors++`, é feito `UPDATE invoices SET digifarma_xml_mirrored = 0, digifarma_xml_mirror_error = ? WHERE id = ?` com `res.reason` (a mensagem de erro do espelhamento) ou uma mensagem padrão, dentro de try/catch, para o erro aparecer na tela de entrada de NF-e em vez de só no contador. Só o caso `status === 'error'` grava; `skipped` e `unavailable` continuam sem gravar.
+
+### Validação
+
+- Nenhum teste, build, node/npm/git local — validação só por leitura de volta no GitHub após o push. Conferido no arquivo lido da branch: **0 ocorrências de `slice(20, 34)`**, 3 de `slice(6, 34)` (helper + 2 varreduras), 0 do helper antigo, e o `UPDATE` de erro presente na linha 278.
+- Nada em `belaped-robot-*.js`, nada em `CAB_NOTAS` / `ITEM_NOTAS`, nada na `main`, nada em produção, nenhum `.env` / `*.db` / sessão WhatsApp aberto, nenhum robô rodado. Infra (`docker-compose.yml`, montagem CIFS), build e smoke test não foram mexidos, como o Antigravity pediu no comentário — ficam com ele no merge/deploy.
+
+### O que precisa de validação pelo Antigravity
+
+1. `npm run build` e testes do backend; smoke test do endpoint de reenvio (nota já espelhada não duplica arquivo; compartilhamento indisponível registra o erro sem 500).
+2. Confirmar se `CAB_NOTAS` expõe chave de acesso (notas vindas da sincronização sem XML/chave continuam `skipped` com `sem_xml_ou_chave` — comportamento esperado).
+3. Merge do PR #3 quando validar — depois dele, a próxima tarefa liberada é a T3 (Fase 2, precificação assimétrica), que o Edevaldo pediu para esperar a revisão dos PRs #2 e #3.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
