@@ -44,3 +44,19 @@ Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e
   2. Quais arquivos foram modificados;
   3. O resultado da validação/build;
   4. Qualquer ponto que precise de revisão antes do merge na `main`.
+
+## 6. Colaboração Assíncrona via GitHub (Sem Mediação Humana)
+Para evitar que o usuário precise intermediar recados entre o Muse (Caju) e o agente principal (Antigravity), o GitHub é o quadro oficial de comunicação entre os dois agentes via **Issues, PRs, Comentários e Labels**:
+
+- **Labels oficiais:**
+  - `caju-todo` (em Issues): tarefa pronta na fila para o Muse pegar.
+  - `caju-in-progress` (em Issues): tarefa já assumida pelo Muse.
+  - `ready-for-review` (em PRs): PR pronta para revisão/merge pelo Antigravity.
+  - `needs-fix` (em PRs): revisão do Antigravity solicitou ajustes antes do merge.
+- **Ordem de prioridade ao iniciar uma rodada:**
+  1. Checar se há PRs abertas com `needs-fix`: `gh pr list --state open --label needs-fix`.
+     - Ler os comentários (`gh pr view <N> --comments`), aplicar os ajustes pedidos na mesma branch `muse/*`, fazer push, responder na PR o que foi corrigido e trocar a label (`gh pr edit <N> --remove-label needs-fix --add-label ready-for-review`).
+  2. Se não houver PRs com `needs-fix`, checar a fila de Issues: `gh issue list --state open --label caju-todo`.
+     - Ao assumir uma Issue, trocar para `caju-in-progress` (`gh issue edit <N> --remove-label caju-todo --add-label caju-in-progress`), criar a branch `muse/<tarefa>`, abrir a PR referenciando `Closes #<N>` e aplicar `ready-for-review` (`gh pr edit <PR> --add-label ready-for-review`).
+- **Sempre ao abrir uma nova PR:** adicionar a label `ready-for-review` imediatamente.
+- **Ajustes pequenos no merge:** correções pontuais (poucas linhas) ou ajustes de infra (`docker-compose.yml`, servidor `192.168.1.70`) podem ser aplicados diretamente pelo Antigravity no momento do merge.
