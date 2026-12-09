@@ -266,7 +266,7 @@ function salvarResultadoAuditoria(db, resultado) {
  * Audita todas as distribuidoras ativas cadastradas
  */
 async function auditarTodasDistribuidoras(db) {
-  const portais = ['distrimed', 'soton', 'divimed', 'dpc', 'profarma', 'martins', 'oriente', 'panpharma', 'mgmedicamentos'];
+  const portais = ['distrimed', 'divimed', 'dpc', 'profarma', 'martins', 'oriente', 'panpharma', 'mgmedicamentos'];
   const resultados = [];
 
   for (const portal of portais) {

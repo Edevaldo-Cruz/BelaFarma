@@ -486,7 +486,7 @@ function belapedEndpoints(db) {
     const portaisReais = [
       { id: 'profarma', nome: 'PROFARMA', url: 'https://pedido.profarma.com.br/?callbackUrl=%2Fnovo-pedido', usuario: optionalEnv('BELAPED_PROFARMA_USUARIO'), min: 150.0, prazo: 35, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
       { id: 'dpc', nome: 'DPC DISTRIBUIDORA', url: 'https://cliente.dpcnet.com.br/?redirect=https%3A%2F%2Fdpcnet.com.br%2F', usuario: optionalEnv('BELAPED_DPC_USUARIO'), min: 300.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação via planilha CSV e cotação robótica' },
-      { id: 'soton', nome: 'SOTON FARMA', url: 'https://sotonfarma.meuspedidos.com.br/entrar', usuario: optionalEnv('BELAPED_SOTON_USUARIO'), min: 300.0, prazo: 21, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica de carrinho produto a produto' },
+      // Soton Farma removida em 09/12/2026 (conta bloqueada)
       { id: 'distrimed', nome: 'DISTRIMED', url: 'https://inovacao.distrimed.com.br/login?referencia=/solicitacaoSac', usuario: optionalEnv('BELAPED_DISTRIMED_USUARIO'), min: 350.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Importação automática via modal' },
       { id: 'divimed', nome: 'DIVIMED', url: 'https://divimed.artpedidoweb.com.br/#/', usuario: optionalEnv('BELAPED_DIVIMED_USUARIO'), min: 400.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Montagem robótica produto por produto por nome' },
       { id: 'martins', nome: 'MARTINS ATACADO', url: 'https://www.martinsatacado.com.br/login/pessoa-juridica?pathName=%2F', usuario: optionalEnv('BELAPED_MARTINS_USUARIO'), min: 200.0, prazo: 28, uf: 'MG', is_mg: 1, obs: 'Distribuidora Oficial - Pedido mínimo R$ 200,00 - Filtro estrito: apenas produtos faturados em MG' },
@@ -514,10 +514,10 @@ function belapedEndpoints(db) {
       stmtUpsert.run(p.id, p.nome, p.url, p.usuario, p.min, p.prazo, p.uf, p.is_mg, p.obs);
     }
 
-    // Remove Stockfarma/Stocker (mesma empresa que Oriente Farma) e portais não configurados
-    db.prepare(`DELETE FROM belaped_portais WHERE id = 'stockfarma' OR UPPER(nome) LIKE '%STOCKFARMA%'`).run();
-    db.prepare(`DELETE FROM belaped_cotacoes_reais WHERE UPPER(fornecedor) LIKE '%STOCKFARMA%'`).run();
-    db.prepare(`DELETE FROM belaped_portais WHERE id NOT IN ('profarma', 'dpc', 'soton', 'distrimed', 'divimed', 'martins', 'oriente', 'panpharma', 'mgmedicamentos', 'orgafarma', 'farmix', 'hympar')`).run();
+    // Remove Stockfarma/Stocker, Soton Farma (bloqueada em 09/12/2026) e portais não configurados
+    db.prepare(`DELETE FROM belaped_portais WHERE id IN ('stockfarma', 'soton') OR UPPER(nome) LIKE '%STOCKFARMA%' OR UPPER(nome) LIKE '%SOTON%'`).run();
+    db.prepare(`DELETE FROM belaped_cotacoes_reais WHERE UPPER(fornecedor) LIKE '%STOCKFARMA%' OR UPPER(fornecedor) LIKE '%SOTON%'`).run();
+    db.prepare(`DELETE FROM belaped_portais WHERE id NOT IN ('profarma', 'dpc', 'distrimed', 'divimed', 'martins', 'oriente', 'panpharma', 'mgmedicamentos', 'orgafarma', 'farmix', 'hympar')`).run();
 
     // Migração transparente: Coluna url_produto para salvar link direto do produto pesquisado pelo robô
     try {
@@ -634,8 +634,10 @@ function belapedEndpoints(db) {
       `).run();
       db.prepare(`
         INSERT OR IGNORE INTO belaped_config (chave, valor, updated_at)
-        VALUES ('cotacao_automatica_ativa', '1', datetime('now', 'localtime'))
+        VALUES ('cotacao_automatica_ativa', '0', datetime('now', 'localtime'))
       `).run();
+      // Política 09/12/2026: cotações automáticas desativadas (somente sob demanda)
+      db.prepare(`UPDATE belaped_config SET valor = '0', atualizado_em = datetime('now', 'localtime') WHERE chave = 'cotacao_automatica_ativa'`).run();
       const hojeStr = new Date().toISOString().split('T')[0];
       db.prepare(`
         INSERT OR IGNORE INTO belaped_config (chave, valor, updated_at)
@@ -4244,7 +4246,7 @@ function belapedEndpoints(db) {
         if (fornecedor === 'DPC') {
           await executarRoboParaFornecedor('DPC DISTRIBUIDORA', DpcRobot);
         } else if (fornecedor === 'SOTON') {
-          await executarRoboParaFornecedor('SOTON FARMA', SotonRobot);
+          console.warn('[BelaPed] ⛔ Soton Farma desativada (conta bloqueada). Ignorando solicitação.');
         } else if (fornecedor === 'DISTRIMED') {
           await executarRoboParaFornecedor('DISTRIMED', DistrimedRobot);
         } else if (fornecedor === 'DIVIMED') {
@@ -4267,7 +4269,6 @@ function belapedEndpoints(db) {
           const listaRobos = [
             { nome: 'PROFARMA', classe: ProfarmaRobot },
             { nome: 'DPC DISTRIBUIDORA', classe: DpcRobot },
-            { nome: 'SOTON FARMA', classe: SotonRobot },
             { nome: 'DISTRIMED', classe: DistrimedRobot },
             { nome: 'DIVIMED', classe: DivimedRobot },
             { nome: 'MARTINS ATACADO', classe: MartinsRobot },
@@ -4394,62 +4395,9 @@ function belapedEndpoints(db) {
     }
   }
 
-  // Checagem periódica a cada 30 segundos
-  setInterval(() => {
-    try {
-      const agora = new Date();
-      const ano = agora.getFullYear();
-      const mes = String(agora.getMonth() + 1).padStart(2, '0');
-      const dia = String(agora.getDate()).padStart(2, '0');
-      const dataHoje = `${ano}-${mes}-${dia}`;
-
-      const horaMinutoAtual = agora.toLocaleTimeString('pt-BR', {
-        timeZone: 'America/Sao_Paulo',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      });
-
-      const horarioAlvo = getConfig('cotacao_horario_diario', '07:20');
-      const automaticaAtiva = getConfig('cotacao_automatica_ativa', '1') === '1';
-
-      // 1. Cotação Única Diária (com recuperação catch-up caso ligue após 07:20)
-      if (automaticaAtiva && !executandoCicloDiario && !cotacaoStatus.emAndamento) {
-        const ultimaDataExecutada = getConfig('ultima_cotacao_diaria_data', '');
-
-        // Condição: ainda não rodou hoje E já atingiu ou ultrapassou 07:20 da manhã
-        if (ultimaDataExecutada !== dataHoje && horaMinutoAtual >= horarioAlvo) {
-          // Aguarda estabilização do boot (90 segundos após o servidor iniciar)
-          if (Date.now() - tempoInicioServidor >= DELAY_CATCHUP_BOOT_MS) {
-            executandoCicloDiario = true;
-            // Registra a data imediatamente para NUNCA rodar mais de uma vez no mesmo dia
-            setConfig('ultima_cotacao_diaria_data', dataHoje);
-            setConfig('ultima_cotacao_diaria_horario', horaMinutoAtual);
-
-            const motivo = (horaMinutoAtual === horarioAlvo)
-              ? `HORARIO_OFICIAL_${horarioAlvo}`
-              : `RECUPERACAO_POS_${horarioAlvo}_AS_${horaMinutoAtual}`;
-
-            console.log(`[BelaPed Agendador] >>> EXECUTANDO COTAÇÃO ÚNICA DIÁRIA (${motivo}) <<<`);
-            verificarERodarCotacaoSegundoPlano(motivo)
-              .finally(() => {
-                executandoCicloDiario = false;
-              });
-          }
-        }
-      }
-
-      // 2. Auditoria Quinzenal de Prazos de Boletos e Pedidos Mínimos (Dias 1 e 16 às 06:15)
-      const diaDoMes = agora.getDate();
-      if ((diaDoMes === 1 || diaDoMes === 16) && horaMinutoAtual === '06:15' && getConfig('ultimo_disparo_auditoria', '') !== `${dataHoje}_06:15`) {
-        setConfig('ultimo_disparo_auditoria', `${dataHoje}_06:15`);
-        console.log('[BelaPed Agendador] >>> DISPARO QUINZENAL: Iniciando Auditoria Segura de Prazos e Pedidos Mínimos <<<');
-        auditarTodasDistribuidoras(db).catch(e => console.error('[BelaPed Agendador] Erro na auditoria quinzenal:', e.message));
-      }
-    } catch (schedErr) {
-      console.error('[BelaPed Agendador] Erro no timer estratégico:', schedErr.message);
-    }
-  }, 30000);
+  // Política 09/12/2026: Cotações automáticas e auditorias agendadas DESATIVADAS.
+  // Todas as cotações agora ocorrem SOMENTE quando solicitadas manualmente pelo usuário.
+  console.log('[BelaPed Agendador] ⏸️ Cotações automáticas DESATIVADAS (modo somente sob demanda).');
 
   /**
    * GET /api/belaped/config-agendador
@@ -4713,7 +4661,7 @@ function belapedEndpoints(db) {
       // Determina quais distribuidoras rodar
       let fornecedorAlvo = fornecedor ? String(fornecedor).trim().toUpperCase() : 'TODOS';
       const portaisParaCotar = (fornecedorAlvo === 'TODOS' || !MAPA_CLASSES[fornecedorAlvo])
-        ? ['PROFARMA', 'DPC DISTRIBUIDORA', 'SOTON FARMA', 'DISTRIMED', 'DIVIMED', 'MARTINS ATACADO', 'ORIENTE FARMA', 'PANPHARMA', 'MG MEDICAMENTOS', 'STOCKFARMA', 'ORGAFARMA', 'FARMIX', 'HYMPARHUB']
+        ? ['PROFARMA', 'DPC DISTRIBUIDORA', 'DISTRIMED', 'DIVIMED', 'MARTINS ATACADO', 'ORIENTE FARMA', 'PANPHARMA', 'MG MEDICAMENTOS', 'ORGAFARMA', 'FARMIX', 'HYMPARHUB']
         : [fornecedorAlvo];
 
       console.log(`[BelaPed Re-cotação] Rodando re-cotação sob demanda para o EAN ${eanLimpo} (${descFinal || ''}) em [${portaisParaCotar.join(', ')}]...`);
@@ -5716,7 +5664,7 @@ function belapedEndpoints(db) {
   /**
    * Garante que múltiplos portais estejam confirmados com 0 itens antes da criação de pedidos.
    */
-  async function garantirCarrinhosVazios(portaisAlvo = ['soton', 'divimed', 'distrimed', 'profarma', 'dpc', 'martins', 'oriente', 'panpharma', 'mgmedicamentos', 'orgafarma', 'farmix', 'hympar']) {
+  async function garantirCarrinhosVazios(portaisAlvo = ['divimed', 'distrimed', 'profarma', 'dpc', 'martins', 'oriente', 'panpharma', 'mgmedicamentos', 'orgafarma', 'farmix', 'hympar']) {
     console.log(`[BelaPed Segurança] 🛡️ Verificando e garantindo carrinhos limpos para: ${portaisAlvo.join(', ')}...`);
     const resultados = [];
 
