@@ -4444,9 +4444,10 @@ const executarCronVigiaPromocoes = async (horarioTag) => {
   }
 };
 
-cron.schedule('15 8 * * 1-6', () => executarCronVigiaPromocoes('08:15'), { timezone: 'America/Sao_Paulo' });
-cron.schedule('30 13 * * 1-6', () => executarCronVigiaPromocoes('13:30'), { timezone: 'America/Sao_Paulo' });
-console.log('[CRON] 🔥 Vigia de Promoções & Banners agendado para 08:15 e 13:30 (Seg-Sáb).');
+// Política 09/12/2026: Vigia de Promoções automático desativado (somente sob demanda via botão manual no BelaPed)
+// cron.schedule('15 8 * * 1-6', () => executarCronVigiaPromocoes('08:15'), { timezone: 'America/Sao_Paulo' });
+// cron.schedule('30 13 * * 1-6', () => executarCronVigiaPromocoes('13:30'), { timezone: 'America/Sao_Paulo' });
+console.log('[CRON] ⏸️ Vigia de Promoções & Banners em modo SOB DEMANDA (cron automático desativado).');
 
 // Endpoint para disparar sincronização manual a qualquer momento
 app.post('/api/erp/fornecedores/sincronizar-digifarma', async (req, res) => {

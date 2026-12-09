@@ -85,16 +85,7 @@ const PORTAIS_SYNC_PEDIDOS = [
       return new DpcRobot();
     }
   },
-  {
-    id: 'soton',
-    nome: 'SOTON FARMA',
-    transporte: 'browser',
-    aliases: ['SOTON', 'SOTON FARMA'],
-    createRobot: () => {
-      const { SotonRobot } = require('../belaped-robot-soton');
-      return new SotonRobot();
-    }
-  },
+  // Soton Farma removida em 09/12/2026 (conta bloqueada)
   {
     id: 'martins',
     nome: 'MARTINS ATACADO',

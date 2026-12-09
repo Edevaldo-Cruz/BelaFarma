@@ -699,30 +699,6 @@ const App: React.FC = () => {
                   const refSales = Math.max(0, (Number(referenceClosing?.totalSales) || 0) - (Number(referenceClosing?.totalCrediario) || 0));
                   const refClosingDate = referenceClosing?.date ? getLocalDateKey(referenceClosing.date) : yesterdayStr;
 
-                  const isDatePastSecondDay = (dateStr: string): boolean => {
-                    if (!dateStr) return true;
-                    const clean = getLocalDateKey(dateStr);
-                    const parts = clean.split('-');
-                    if (parts.length !== 3) return true;
-                    const [y, m, d] = parts.map(Number);
-                    const fromDate = new Date(y, m - 1, d);
-                    fromDate.setHours(0, 0, 0, 0);
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-                    if (fromDate >= today) return false;
-
-                    let bDays = 0;
-                    const cur = new Date(fromDate);
-                    while (cur < today) {
-                      cur.setDate(cur.getDate() + 1);
-                      const day = cur.getDay();
-                      if (day !== 0 && day !== 6) bDays++;
-                    }
-                    return bDays > 2;
-                  };
-
-                  const isExpired = isDatePastSecondDay(refClosingDate);
-
                   let isFullyPaid = false;
                   try {
                     const resPaid = await fetch('/api/settings/paid_provisions_dates');
@@ -730,25 +706,19 @@ const App: React.FC = () => {
                       const dataPaid = await resPaid.json();
                       const paidArr = dataPaid?.value ? JSON.parse(dataPaid.value) : [];
                       if (Array.isArray(paidArr)) {
-                        const pPaid = paidArr.includes(`prolabore-${refClosingDate}`);
-                        const tPaid = paidArr.includes(`tax-${refClosingDate}`);
-                        const rPaid = paidArr.includes(`reserve-${refClosingDate}`);
-                        isFullyPaid = pPaid && tPaid && rPaid;
+                        isFullyPaid = paidArr.includes(`prolabore-${refClosingDate}`);
                       }
                     }
                   } catch(e) {}
 
-                  const canShowProvisions = refSales > 0 && !isExpired && !isFullyPaid;
+                  const canShowProvisions = refSales > 0 && !isFullyPaid;
                   const formatBRL = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
 
                   if (canShowProvisions) {
                     const valProlabore = refSales * 0.12;
-                    const valTax = refSales * 0.04;
-                    const valReserve = refSales * 0.01;
-                    const valTotal = valProlabore + valTax + valReserve;
 
                     addToast(
-                      `💳 ${pending.length} repasse(s) a conferir. Lembre-se de reservar ${formatBRL(valTotal)} para as provisões sobre o fechamento do Belinha anterior (${formatBRL(refSales)}): Pró-labore ${formatBRL(valProlabore)}, Impostos ${formatBRL(valTax)}, Reserva ${formatBRL(valReserve)}!`,
+                      `💳 ${pending.length} repasse(s) a conferir. Lembre-se de reservar ${formatBRL(valProlabore)} para a provisão de Pró-labore sobre o fechamento do Belinha anterior (${formatBRL(refSales)})!`,
                       "info"
                     );
                   } else {

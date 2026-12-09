@@ -84,15 +84,11 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
   const [weekendNetTyped, setWeekendNetTyped] = useState<string>('');
   const [showWeekendQuickAll, setShowWeekendQuickAll] = useState<boolean>(false);
 
-  // State for confirmed individual caixinha provisions
+  // State for confirmed Pró-labore provision
   const [confirmedProvisions, setConfirmedProvisions] = useState<{
     prolabore: boolean;
-    impostos: boolean;
-    reserva: boolean;
   }>({
     prolabore: false,
-    impostos: false,
-    reserva: false,
   });
 
   const [paidDates, setPaidDates] = useState<string[]>([]);
@@ -332,36 +328,6 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
     const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     const weekday = weekdays[dt.getDay()];
     return `${d}/${m}/${y} (${weekday})`;
-  };
-
-  // Retorna true se já passou do 2º dia útil após a data de referência (ex: fechamento ou venda)
-  const isDatePastSecondDay = (dateStr: string): boolean => {
-    if (!dateStr) return true;
-    const cleanDate = getLocalDateKey(dateStr);
-    const parts = cleanDate.split('-');
-    if (parts.length !== 3) return true;
-    const [y, m, d] = parts.map(Number);
-
-    const fromDate = new Date(y, m - 1, d);
-    fromDate.setHours(0, 0, 0, 0);
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    if (fromDate >= today) return false;
-
-    let businessDays = 0;
-    const cur = new Date(fromDate);
-    while (cur < today) {
-      cur.setDate(cur.getDate() + 1);
-      const day = cur.getDay(); // 0 = Domingo, 6 = Sábado
-      if (day !== 0 && day !== 6) {
-        businessDays++;
-      }
-    }
-
-    // 1º dia útil = 1, 2º dia útil = 2. Depois do 2º dia = businessDays > 2
-    return businessDays > 2;
   };
 
   const formatCategoryName = (modality: string) => {
@@ -675,78 +641,50 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
     return referenceClosingSales > 0 ? referenceClosingSales : 0;
   }, [referenceClosingSales]);
 
-  // Provisões calculadas exclusivamente sobre o fechamento do Belinha (s/ crediário)
+  // Provisão de Pró-labore calculada exclusivamente sobre o fechamento do Belinha (s/ crediário)
   const provisions = useMemo(() => {
     const base = provisionBaseValue;
     const prolabore = base * activeRates.prolabore;
     const socio1 = base * activeRates.socio1;
     const socio2 = base * activeRates.socio2;
-    const impostos = base * activeRates.tax;
-    const reserva = base * activeRates.reserve;
     return {
       base,
       prolabore: Number(prolabore.toFixed(2)),
       socio1: Number(socio1.toFixed(2)),
       socio2: Number(socio2.toFixed(2)),
-      impostos: Number(impostos.toFixed(2)),
-      reserva: Number(reserva.toFixed(2)),
-      total: Number((prolabore + impostos + reserva).toFixed(2)),
-      liquidoAposProvisoes: Number((totalsSummary.totalGross - prolabore - impostos - reserva).toFixed(2))
+      total: Number(prolabore.toFixed(2)),
+      liquidoAposProvisoes: Number((totalsSummary.totalGross - prolabore).toFixed(2))
     };
   }, [provisionBaseValue, totalsSummary.totalGross, activeRates]);
 
-  // Sincroniza os botões do modal com os registros persistidos de provisão
+  // Sincroniza o botão do modal com os registros persistidos de provisão
   useEffect(() => {
     if (effectiveProvisionDates.length === 0) return;
     const isProlabore = effectiveProvisionDates.every(d => paidDates.includes(`prolabore-${d}`));
-    const isTax = effectiveProvisionDates.every(d => paidDates.includes(`tax-${d}`));
-    const isReserve = effectiveProvisionDates.every(d => paidDates.includes(`reserve-${d}`));
 
     setConfirmedProvisions({
       prolabore: isProlabore,
-      impostos: isTax,
-      reserva: isReserve
     });
   }, [effectiveProvisionDates, paidDates]);
 
-  // Verifica se o fechamento já teve todas as provisões feitas
+  // Verifica se o fechamento já teve a provisão de Pró-labore feita
   const isAlreadyProvisioned = useMemo(() => {
     if (effectiveProvisionDates.length === 0) return false;
-    return effectiveProvisionDates.every(d => {
-      const p = paidDates.includes(`prolabore-${d}`);
-      const t = paidDates.includes(`tax-${d}`);
-      const r = paidDates.includes(`reserve-${d}`);
-      return p && t && r;
-    });
+    return effectiveProvisionDates.every(d => paidDates.includes(`prolabore-${d}`));
   }, [effectiveProvisionDates, paidDates]);
 
-  // Verifica se a provisão já passou de 2 dias após a data de fechamento
-  const isProvisionsPastSecondDay = useMemo(() => {
-    if (effectiveProvisionDates.length === 0) return false;
-    return effectiveProvisionDates.every(d => isDatePastSecondDay(d));
-  }, [effectiveProvisionDates]);
-
-  // Regra BelaFarma: Pedir apenas o último fechamento se não tiver tido feito provisão.
-  // Fica disponível na modal por dois dias e depois some.
+  // Exibe a provisão de Pró-labore enquanto não tiver sido marcada (sem prazo de expiração)
   const shouldShowProvisionsBanner = useMemo(() => {
     if (provisionBaseValue <= 0) return false;
-
-    // Se já passou de 2 dias após a data do fechamento: descarta e SOME completamente da modal!
-    if (isProvisionsPastSecondDay) {
-      return false;
-    }
-
-    // Se já teve todas as provisões feitas: NÃO PEDE (some da modal)!
     if (isAlreadyProvisioned) {
       return false;
     }
-
     return true;
-  }, [provisionBaseValue, isProvisionsPastSecondDay, isAlreadyProvisioned]);
+  }, [provisionBaseValue, isAlreadyProvisioned]);
 
   // Alterna e salva o status de provisão diretamente no banco e notifica a guia de Caixinhas
-  const handleToggleProvision = async (key: 'prolabore' | 'impostos' | 'reserva') => {
-    const prefix = key === 'prolabore' ? 'prolabore' : key === 'impostos' ? 'tax' : 'reserve';
+  const handleToggleProvision = async (key: 'prolabore') => {
+    const prefix = 'prolabore';
     const isCurrentlyConfirmed = confirmedProvisions[key];
 
     // Busca a lista mais recente do servidor para evitar sobrescrita
@@ -798,9 +736,7 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
       window.dispatchEvent(new CustomEvent('belafarma_provisions_updated', { detail: updated }));
 
       const nomes = {
-        prolabore: `Pró-Labore (${activeRates.prolaborePctDisplay.toFixed(1)}%)`,
-        impostos: `Impostos / DAS (${activeRates.taxPctDisplay.toFixed(1)}%)`,
-        reserva: `Reserva / Lucro (${activeRates.reservePctDisplay.toFixed(1)}%)`
+        prolabore: `Pró-Labore (${activeRates.prolaborePctDisplay.toFixed(1)}%)`
       };
 
       if (!isCurrentlyConfirmed) {
@@ -1145,39 +1081,39 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
                     </div>
                   </div>
 
-                  {/* 3 Caixinhas de Provisão com Botões Individuais de Confirmação */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    {/* 1. Pró-Labore */}
-                    {(!isProvisionsPastSecondDay || confirmedProvisions.prolabore) && (
-                      <div className={`p-4 rounded-2xl border transition-all ${
-                        confirmedProvisions.prolabore 
-                          ? 'bg-emerald-950/30 border-emerald-500/50 shadow-inner' 
-                          : 'bg-slate-800/80 border-slate-700/80'
-                      }`}>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
-                            Pró-Labore dos Sócios
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                            {activeRates.prolaborePctDisplay.toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="mt-2 text-2xl font-black text-white">
-                          {formatCurrency(provisions.prolabore)}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {activeRates.prolaborePctDisplay.toFixed(1)}% do fechamento ({formatCurrency(provisionBaseValue)})
-                        </p>
-                        {activeRates.isCustom && (
-                          <div className="mt-1 pt-1 border-t border-slate-700/60 flex items-center justify-between text-[10px] text-purple-200">
+                  {/* Caixinha de Provisão do Pró-Labore */}
+                  <div className="grid grid-cols-1 gap-3.5">
+                    <div className={`p-4 rounded-2xl border transition-all ${
+                      confirmedProvisions.prolabore 
+                        ? 'bg-emerald-950/30 border-emerald-500/50 shadow-inner' 
+                        : 'bg-slate-800/80 border-slate-700/80'
+                    }`}>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-purple-300">
+                              Pró-Labore dos Sócios
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                              {activeRates.prolaborePctDisplay.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div className="mt-1.5 text-2xl font-black text-white">
+                            {formatCurrency(provisions.prolabore)}
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {activeRates.prolaborePctDisplay.toFixed(1)}% do fechamento ({formatCurrency(provisionBaseValue)})
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-purple-200">
                             <span>S1 ({activeRates.socio1PctDisplay.toFixed(1)}%): <strong>{formatCurrency(provisions.socio1)}</strong></span>
                             <span>S2 ({activeRates.socio2PctDisplay.toFixed(1)}%): <strong>{formatCurrency(provisions.socio2)}</strong></span>
                           </div>
-                        )}
-                        <div className="pt-3 mt-2 border-t border-slate-700/60">
+                        </div>
+
+                        <div className="sm:min-w-[220px]">
                           <button
                             onClick={() => handleToggleProvision('prolabore')}
-                            className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
+                            className={`w-full py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                               confirmedProvisions.prolabore
                                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
                                 : 'bg-slate-700 hover:bg-purple-600 text-slate-200 hover:text-white'
@@ -1197,105 +1133,13 @@ export const CardMachineReconcileModal: React.FC<CardMachineReconcileModalProps>
                           </button>
                         </div>
                       </div>
-                    )}
-
-                    {/* 2. Impostos / DAS */}
-                    {(!isProvisionsPastSecondDay || confirmedProvisions.impostos) && (
-                      <div className={`p-4 rounded-2xl border transition-all ${
-                        confirmedProvisions.impostos 
-                          ? 'bg-emerald-950/30 border-emerald-500/50 shadow-inner' 
-                          : 'bg-slate-800/80 border-slate-700/80'
-                      }`}>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">
-                            Impostos / DAS
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            {activeRates.taxPctDisplay.toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="mt-2 text-2xl font-black text-white">
-                          {formatCurrency(provisions.impostos)}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {activeRates.taxPctDisplay.toFixed(1)}% do fechamento ({formatCurrency(provisionBaseValue)})
-                        </p>
-                        <div className="pt-3 mt-2 border-t border-slate-700/60">
-                          <button
-                            onClick={() => handleToggleProvision('impostos')}
-                            className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
-                              confirmedProvisions.impostos
-                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
-                                : 'bg-slate-700 hover:bg-rose-600 text-slate-200 hover:text-white'
-                            }`}
-                          >
-                            {confirmedProvisions.impostos ? (
-                              <>
-                                <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                                <span>Separado na Caixinha ✅</span>
-                              </>
-                            ) : (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Confirmar Separação</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* 3. Reserva / Lucro */}
-                    {(!isProvisionsPastSecondDay || confirmedProvisions.reserva) && (
-                      <div className={`p-4 rounded-2xl border transition-all ${
-                        confirmedProvisions.reserva 
-                          ? 'bg-emerald-950/30 border-emerald-500/50 shadow-inner' 
-                          : 'bg-slate-800/80 border-slate-700/80'
-                      }`}>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-sky-300">
-                            Lucro / Fundo de Reserva
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                            {activeRates.reservePctDisplay.toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="mt-2 text-2xl font-black text-white">
-                          {formatCurrency(provisions.reserva)}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {activeRates.reservePctDisplay.toFixed(1)}% do fechamento ({formatCurrency(provisionBaseValue)})
-                        </p>
-                        <div className="pt-3 mt-2 border-t border-slate-700/60">
-                          <button
-                            onClick={() => handleToggleProvision('reserva')}
-                            className={`w-full py-2 px-3 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
-                              confirmedProvisions.reserva
-                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
-                                : 'bg-slate-700 hover:bg-sky-600 text-slate-200 hover:text-white'
-                            }`}
-                          >
-                            {confirmedProvisions.reserva ? (
-                              <>
-                                <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                                <span>Separado na Caixinha ✅</span>
-                              </>
-                            ) : (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Confirmar Separação</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    </div>
                   </div>
 
-                  {/* Resumo Total das Provisões Obrigatórias */}
+                  {/* Resumo Total da Provisão de Pró-labore */}
                   <div className="flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-slate-800/80 border border-slate-700/80 text-xs">
                     <span className="text-slate-300 font-medium">
-                      Total a Separar Hoje ({((activeRates.prolabore + activeRates.tax + activeRates.reserve) * 100).toFixed(1)}% do faturamento de {formatCurrency(provisionBaseValue)}):
+                      Total de Pró-Labore a Separar ({(activeRates.prolabore * 100).toFixed(1)}% do faturamento de {formatCurrency(provisionBaseValue)}):
                     </span>
                     <span className="font-black text-emerald-300 text-base">
                       {formatCurrency(provisions.total)}

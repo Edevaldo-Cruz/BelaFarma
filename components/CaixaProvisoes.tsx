@@ -571,16 +571,16 @@ export const CaixaProvisoes: React.FC = () => {
                     <span className="font-bold text-red-500 text-sm">{fmt(dreData.dre.despesasOperacionais)}</span>
                   </div>
 
-                  {/* Provisões Pagas (Pró-labore / Impostos / Reserva) */}
+                  {/* Provisões Pagas (Pró-labore) */}
                   {(dreData.dre.provisoesPagas || 0) > 0 && (
                     <div className="flex items-center justify-between px-8 py-3 bg-red-50/40">
                       <div className="flex items-center gap-3 pl-4">
                         <ArrowDownRight className="w-4 h-4 text-red-400" />
                         <div>
-                          <span className="font-bold text-slate-700 text-sm">(-) Provisões Pagas (Pró-labore / Impostos / Reserva)</span>
+                          <span className="font-bold text-slate-700 text-sm">(-) Provisões Pagas (Pró-labore)</span>
                           {dreData.detalhes?.provisoesPorTipo && (
                             <p className="text-[10px] text-slate-500 font-bold">
-                              Pró-labore: {fmt(dreData.detalhes.provisoesPorTipo.prolabore)} · Impostos: {fmt(dreData.detalhes.provisoesPorTipo.tax)} · Reserva: {fmt(dreData.detalhes.provisoesPorTipo.reserve)}
+                              Pró-labore: {fmt(dreData.detalhes.provisoesPorTipo.prolabore)}
                             </p>
                           )}
                         </div>
