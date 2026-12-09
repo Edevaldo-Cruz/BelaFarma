@@ -5,7 +5,9 @@
  * Regras:
  * 1. Navega até o carrinho e tela de checkout da distribuidora
  * 2. Seleciona a forma de pagamento "Boleto" e a condição/prazo solicitada
- *    (só casa a opção cujos dígitos do prazo pedido aparecem no texto dela)
+ *    (prazo com dígitos: só casa a opção cujos dígitos aparecem no texto
+ *    dela; prazo sem dígitos — ex.: "à vista", "antecipado", "pix" — casa
+ *    por match textual normalizado, sem acento e sem case)
  * 3. Revalida o resumo do pedido na tela de revisão contra opcoes.itens
  *    (itens, quantidades, preços e total recalculado no servidor) ANTES de
  *    submeter — falha fechada se o resumo não puder ser lido
@@ -414,13 +416,28 @@ async function executarCheckoutRobo(portalNome, robot, opcoes = {}) {
     }, [], 10000, 'área de pagamento');
 
     // 3. Seleção de Forma de Pagamento: Boleto & Prazo
-    // A opção só casa se os dígitos do prazo pedido estiverem no texto
-    // dela (com "DDL" removido). NÃO há mais OR por "boleto": aceitar
-    // qualquer boleto seria aceitar qualquer prazo.
+    // Prazo COM dígitos: a opção só casa se os dígitos do prazo pedido
+    // estiverem no texto dela (com "DDL" removido). Prazo SEM dígitos
+    // (ex.: "à vista", "antecipado", "pix"): casa por match textual
+    // normalizado (sem acento, sem case). NÃO há mais OR por "boleto":
+    // aceitar qualquer boleto seria aceitar qualquer prazo.
     const prazoSelecionadoInfo = await page.evaluate((prazoDesejado) => {
-      const termoPrazo = String(prazoDesejado || '').toLowerCase().replace(/ddl/g, '').trim();
+      // Normalização igual à de normalizarTexto (lado Node): minúsculas,
+      // sem acento, espaços únicos. O evaluate roda no navegador e não
+      // enxerga os helpers do Node, por isso a normalização é local.
+      const normalizar = (s) => String(s || '')
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase().replace(/\s+/g, ' ').trim();
+      const termoPrazo = normalizar(prazoDesejado).replace(/ddl/g, '').trim();
       const diasTokens = termoPrazo.match(/\d+/g) || [];
-      const casaPrazo = (txt) => diasTokens.length > 0 && diasTokens.every(d => txt.includes(d));
+      // Prazo COM dígitos: só casa se todos os dígitos estiverem no texto
+      // da opção. Prazo SEM dígitos (ex.: "à vista", "antecipado", "pix"):
+      // casa por match textual normalizado do termo na opção.
+      const casaPrazo = (txt) => {
+        const txtNorm = normalizar(txt);
+        if (diasTokens.length > 0) return diasTokens.every(d => txtNorm.includes(d));
+        return termoPrazo.length > 0 && txtNorm.includes(termoPrazo);
+      };
 
       // Procura primeiro opção de Boleto Bancário
       const radiosBoleto = Array.from(document.querySelectorAll('input[type="radio"], input[type="checkbox"], label, option, div[class*="payment"], div[class*="pagamento"]'));
@@ -436,7 +453,7 @@ async function executarCheckoutRobo(portalNome, robot, opcoes = {}) {
         }
       }
 
-      // Procura seleção de prazo nos selects — só casa pelos dígitos.
+      // Procura seleção de prazo nos selects — casa pelos dígitos ou pelo termo normalizado.
       const selects = Array.from(document.querySelectorAll('select'));
       let matchSelect = null;
       let condicaoLidaSelect = null;
@@ -489,18 +506,31 @@ async function executarCheckoutRobo(portalNome, robot, opcoes = {}) {
 
     console.log(`[Checkout ${portal}] Condição de pagamento aplicada:`, prazoSelecionadoInfo);
 
-    // Condição lida de volta precisa ter exatamente os dígitos pedidos.
+    // Condição lida de volta precisa ser a pedida (dígitos ou termo
+    // normalizado). Sem isso, aborta — nunca segue com outra condição.
     if (!prazoSelecionadoInfo.casouOpcao || !prazoSelecionadoInfo.condicaoDetectada) {
       return montarFalha(
         `condicao-prazo-nao-encontrada: nenhuma opcao com o prazo ${prazoEscolhido} no portal`,
         { condicaoDetectada: null }
       );
     }
-    if (extrairDigitos(prazoSelecionadoInfo.condicaoDetectada) !== prazoDigitos) {
-      return montarFalha(
-        `condicao-prazo-divergente: pedida ${prazoEscolhido} (digitos ${prazoDigitos}), lida no portal "${prazoSelecionadoInfo.condicaoDetectada}"`,
-        { condicaoDetectada: prazoSelecionadoInfo.condicaoDetectada }
-      );
+    if (prazoDigitos) {
+      if (extrairDigitos(prazoSelecionadoInfo.condicaoDetectada) !== prazoDigitos) {
+        return montarFalha(
+          `condicao-prazo-divergente: pedida ${prazoEscolhido} (digitos ${prazoDigitos}), lida no portal "${prazoSelecionadoInfo.condicaoDetectada}"`,
+          { condicaoDetectada: prazoSelecionadoInfo.condicaoDetectada }
+        );
+      }
+    } else {
+      // Prazo sem dígitos (ex.: "à vista", "antecipado", "pix"): a condição
+      // lida de volta precisa conter o termo normalizado pedido.
+      const termoPrazoNorm = normalizarTexto(prazoEscolhido).replace(/ddl/g, '').trim();
+      if (!termoPrazoNorm || !normalizarTexto(prazoSelecionadoInfo.condicaoDetectada).includes(termoPrazoNorm)) {
+        return montarFalha(
+          `condicao-prazo-divergente: pedida ${prazoEscolhido} (termo "${termoPrazoNorm}"), lida no portal "${prazoSelecionadoInfo.condicaoDetectada}"`,
+          { condicaoDetectada: prazoSelecionadoInfo.condicaoDetectada }
+        );
+      }
     }
     const condicaoDetectada = prazoSelecionadoInfo.condicaoDetectada;
 
