@@ -15,11 +15,12 @@ const https = require('https');
 const querystring = require('querystring');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require('./belaped-config');
 
 class OrgafarmaRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'primusdrogaria2022@gmail.com';
-    this.senha = options.senha || 'Primus2022';
+    this.usuario = options.usuario || requiredEnv('BELAPED_ORGAFARMA_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_ORGAFARMA_SENHA');
     this.baseUrl = 'https://grupoorgafarma.com.br';
     this.urlLogin = `${this.baseUrl}/login`;
     this.urlPedido = `${this.baseUrl}/pedido/criar/89699/4939`;
@@ -32,9 +33,9 @@ class OrgafarmaRobot {
     this.numeroDoPedido = null;
 
     // Parâmetros fixos identificados da sessão Orgafarma
-    this.cliente = '370509';
-    this.filial = '1';
-    this.faturamento = '1001185';
+    this.cliente = optionalEnv('BELAPED_ORGAFARMA_CLIENTE', '370509');
+    this.filial = optionalEnv('BELAPED_ORGAFARMA_FILIAL', '1');
+    this.faturamento = optionalEnv('BELAPED_ORGAFARMA_FATURAMENTO', '1001185');
   }
 
   /**
@@ -52,7 +53,6 @@ class OrgafarmaRobot {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           ...options.headers
         },
-        rejectUnauthorized: false
       };
 
       if (this.cookie) {
@@ -119,11 +119,11 @@ class OrgafarmaRobot {
         }
       }, postBody);
 
-      // 3. Acessa catálogo da condição Germed (/portal/itens/89699/1001185)
+      // 3. Acessa catálogo da condição Germed (/portal/itens/89699/<faturamento>)
       this.catalogoPorEan.clear();
       try {
         const resGermed = await this._request({
-          path: '/portal/itens/89699/1001185',
+          path: `/portal/itens/89699/${this.faturamento}`,
           method: 'GET',
           headers: {
             'Accept': 'application/json, text/javascript, */*; q=0.01',
