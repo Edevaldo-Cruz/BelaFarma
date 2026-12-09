@@ -15,6 +15,13 @@
 // no codigo (e no historico do git) devem ser trocadas nos portais
 // apos este deploy - mover para env sem trocar o valor nao basta.
 
+const path = require('path');
+try {
+  require('dotenv').config({ path: path.join(__dirname, '../.env') });
+} catch (_) {
+  // Em ambiente Docker/produção as variáveis já podem vir injetadas via env_file
+}
+
 function requiredEnv(name) {
   const value = process.env[name];
   if (value === undefined || value === null || String(value).trim() === "") {
