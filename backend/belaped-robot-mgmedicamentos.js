@@ -9,17 +9,22 @@
  *  - adicionarAoCarrinho(ean, quantidade, descricao)
  *  - contarItensCarrinho()
  *  - limparCarrinho()
+ *
+ * ATENÇÃO — HTTPS: este robô agora usa HTTPS (módulo https, base https://).
+ * Antes do deploy, confirmar que o gateway da MG Medicamentos aceita HTTPS.
+ * NÃO volte para HTTP silenciosamente em caso de falha — investigue e corrija a causa.
  */
 
-const http = require('http');
+const https = require('https');
 const querystring = require('querystring');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require("./belaped-config");
 
 class MgMedicamentosRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'DSAPPWJ';
-    this.senha = options.senha || 'DSAPPWJ';
-    this.baseUrl = 'http://www.mgmedicamentos.com.br';
+    this.usuario = options.usuario || requiredEnv('BELAPED_MGMEDICAMENTOS_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_MGMEDICAMENTOS_SENHA');
+    this.baseUrl = optionalEnv('BELAPED_MGMEDICAMENTOS_BASE_URL', 'https://www.mgmedicamentos.com.br');
     this.urlLogin = `${this.baseUrl}/login`;
     this.urlPedido = `${this.baseUrl}/pedido/criar/az/00`;
     
@@ -30,9 +35,9 @@ class MgMedicamentosRobot {
     this.numeroDoPedido = null;
     
     // Parâmetros fixos identificados da sessão
-    this.cliente = '145199';
-    this.filial = '0';
-    this.faturamento = '48';
+    this.cliente = optionalEnv('BELAPED_MGMEDICAMENTOS_CLIENTE', '145199');
+    this.filial = optionalEnv('BELAPED_MGMEDICAMENTOS_FILIAL', '0');
+    this.faturamento = optionalEnv('BELAPED_MGMEDICAMENTOS_FATURAMENTO', '48');
   }
 
   /**
@@ -42,7 +47,7 @@ class MgMedicamentosRobot {
     return new Promise((resolve, reject) => {
       const opts = {
         hostname: 'www.mgmedicamentos.com.br',
-        port: 80,
+        port: 443,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           ...options.headers
@@ -54,7 +59,7 @@ class MgMedicamentosRobot {
         opts.headers['Cookie'] = this.cookie;
       }
 
-      const req = http.request(opts, (res) => {
+      const req = https.request(opts, (res) => {
         // Captura novos cookies se houver
         const setCookie = res.headers['set-cookie'];
         if (setCookie && setCookie.length > 0) {
