@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const security = require('../backend/security.js');
+const { requiredEnv, optionalEnv } = require('../backend/belaped-config');
 
 async function main() {
   console.log('\n=========================================');
@@ -7,10 +7,11 @@ async function main() {
   console.log('=========================================\n');
 
   try {
-    const token = security.signToken({ id: 1, name: 'Admin', role: 'admin' });
+    const apiBaseUrl = optionalEnv('BELAPED_API_BASE_URL', 'http://localhost:3001');
+    const token = requiredEnv('BELAPED_API_TOKEN');
 
     console.log('1. Enviando solicitação de reset e destrave ao backend...');
-    const res = await fetch('http://localhost:3001/api/belaped/reiniciar-cotacao', {
+    const res = await fetch(apiBaseUrl + '/api/belaped/reiniciar-cotacao', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -31,7 +32,7 @@ async function main() {
     }
 
     // 2. Consulta o status da fila após o reset
-    const statusRes = await fetch('http://localhost:3001/api/belaped/status-cotacao', {
+    const statusRes = await fetch(apiBaseUrl + '/api/belaped/status-cotacao', {
       headers: { 'Authorization': 'Bearer ' + token }
     });
     const statusData = await statusRes.json();
