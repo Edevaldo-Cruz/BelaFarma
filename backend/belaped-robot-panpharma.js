@@ -1,11 +1,12 @@
 const fs = require('fs');
 const path = require('path');
-const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require('./belaped-config');
 
 function base64url(buf) {
   return buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -19,6 +20,9 @@ function makeJwt(payload, secret) {
   return h64 + '.' + p64 + '.' + base64url(signature);
 }
 
+// ATENCAO HTTPS: o gateway ePan passou a ser acessado via HTTPS (porta padrao 443).
+// Antes do deploy, confirmar que o gateway aceita HTTPS; se nao aceitar, NAO voltar
+// para HTTP — resolver com o fornecedor (Grupo Santa Cruz / Panpharma) e manter HTTPS.
 /**
  * Módulo de Automação e Integração B2B da Panpharma / Grupo Santa Cruz (BelaPed)
  * Plataforma: ePan - Pedido Eletrônico & REST API Gateway + Motor Fiscal Preço NF (ST)
@@ -26,19 +30,19 @@ function makeJwt(payload, secret) {
  */
 class PanpharmaRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || '528854';
-    this.senhaPlana = options.senha || '835018';
+    this.usuario = options.usuario || requiredEnv("BELAPED_PANPHARMA_USUARIO");
+    this.senhaPlana = options.senha || requiredEnv("BELAPED_PANPHARMA_SENHA");
     this.senhaMd5 = crypto.createHash('md5').update(this.senhaPlana).digest('hex');
-    this.empresa = options.empresa || 'PANPHARMA';
-    this.perfil = options.perfil || 'CLIENTE';
-    this.email = options.email || 'belafarmasul@gmail.com';
-    this.cnpj = options.cnpj || '47378578000140';
-    this.hostApi = options.hostApi || 'digitadorpan.stcruz.com.br';
-    this.portaApi = options.portaApi || 80;
+    this.empresa = options.empresa || optionalEnv("BELAPED_PANPHARMA_EMPRESA", "PANPHARMA");
+    this.perfil = options.perfil || optionalEnv("BELAPED_PANPHARMA_PERFIL", "CLIENTE");
+    this.email = options.email || optionalEnv("BELAPED_PANPHARMA_EMAIL", "belafarmasul@gmail.com");
+    this.cnpj = options.cnpj || optionalEnv("BELAPED_PANPHARMA_CNPJ", "47378578000140");
+    this.hostApi = options.hostApi || optionalEnv("BELAPED_PANPHARMA_HOST_API", "digitadorpan.stcruz.com.br");
+    this.portaApi = options.portaApi || optionalEnv("BELAPED_PANPHARMA_PORTA_API", "443");
     this.cdFilial = options.cdFilial || 'MG12';
 
     // Chave de assinatura HMAC256 do ecossistema ePan/GrupoSC
-    this.secretKey = '34743777217A25432A462D4A614E645266556A586E3272357538782F413F4428';
+    this.secretKey = requiredEnv("BELAPED_PANPHARMA_SECRET_KEY");
     this.tokenJwt = null;
     this.tokenExpiraEm = 0;
     this.autenticado = false;
@@ -190,7 +194,7 @@ class PanpharmaRobot {
         empresa: this.empresa,
         perfil: this.perfil,
         email: this.email,
-        codigos: [Number(this.usuario) || 528854],
+        codigos: [Number(this.usuario)],
         cnpjs: [this.cnpj],
         versao: '2.1.51'
       },
@@ -223,7 +227,7 @@ class PanpharmaRobot {
         perfil: this.perfil
       });
 
-      const req = http.request({
+      const req = https.request({
         hostname: this.hostApi,
         port: this.portaApi,
         path: '/mdw-grupo-sc-rest/api/pedido-eletronico/auth',
@@ -244,7 +248,7 @@ class PanpharmaRobot {
               this.autenticado = true;
               this.email = infoAuth.email || this.email;
               this.gerarToken();
-              console.log(`[PanpharmaRobot] ✅ Autenticado com sucesso na Panpharma (${this.usuario} - ${this.email}).`);
+              console.log('[PanpharmaRobot] ✅ Autenticado com sucesso na Panpharma.');
               resolve(true);
             } catch (err) {
               reject(new Error(`Erro ao interpretar autenticação Panpharma: ${err.message}`));
@@ -297,7 +301,7 @@ class PanpharmaRobot {
 
     try {
       console.log(`[PanpharmaRobot] 📥 Baixando metadados fiscais (NCM/CEST) da Panpharma (CD ${this.cdFilial})...`);
-      const url = `http://${this.hostApi}/mdw-grupo-sc-rest/api/pedido-eletronico/digitacao/catalogo/${this.cdFilial}`;
+      const url = `https://${this.hostApi}/mdw-grupo-sc-rest/api/pedido-eletronico/digitacao/catalogo/${this.cdFilial}`;
       const res = await fetch(url, {
         headers: {
           'x-acess-token': this.tokenJwt,
@@ -373,7 +377,7 @@ class PanpharmaRobot {
     // Baixa o catálogo completo direto da API do ePan
     try {
       console.log(`[PanpharmaRobot] 📥 Baixando catálogo ao vivo da Panpharma (CD ${this.cdFilial})...`);
-      const url = `http://${this.hostApi}/mdw-grupo-sc-rest/api/pedido-eletronico/digitacao/${this.usuario}/${this.cdFilial}`;
+      const url = `https://${this.hostApi}/mdw-grupo-sc-rest/api/pedido-eletronico/digitacao/${this.usuario}/${this.cdFilial}`;
 
       const res = await fetch(url, {
         headers: {

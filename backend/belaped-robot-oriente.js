@@ -6,6 +6,7 @@ const { validarCorrespondenciaProduto } = require('./belaped-validador.js');
 const farmacoMatcher = require('./belaped-farmaco-matcher.js');
 const motorEssencia = require('./belaped-motor-essencia.js');
 const pedidosHelper = require('./belaped-pedidos-helper.js');
+const { requiredEnv, optionalEnv } = require('./belaped-config');
 
 function findChromeExecutable() {
   const candidates = [
@@ -54,10 +55,11 @@ function identificarCondicaoIdeal(descricao = '') {
  */
 class OrienteRobot {
   constructor(options = {}) {
-    this.usuario = options.usuario || 'belafarmasul@gmail.com';
-    this.senha = options.senha || 'Bfs@882494';
+    this.usuario = options.usuario || requiredEnv('BELAPED_ORIENTE_USUARIO');
+    this.senha = options.senha || requiredEnv('BELAPED_ORIENTE_SENHA');
     this.headless = options.headless !== undefined ? options.headless : true;
-    this.condicaoComercial = options.condicaoComercial || 'GERAL'; // 'GERAL' | 'VERAO' | 'UNILEVER'
+    this.condicaoComercial = options.condicaoComercial || optionalEnv('BELAPED_ORIENTE_CONDICAO_COMERCIAL', 'GERAL'); // 'GERAL' | 'VERAO' | 'UNILEVER'
+    this.codCliente = options.codCliente || optionalEnv('BELAPED_ORIENTE_COD_CLIENTE', 299103);
     this.somentePedidos = Boolean(options.somentePedidos);
     this.browser = null;
     this.page = null;
@@ -246,9 +248,9 @@ class OrienteRobot {
     // 1. MODO TURBO: Requisição direta na API JSON da Oriente Farma (~250ms)
     const codCondicao = this._obterCodigoCondicao();
     try {
-      const resApi = await this.page.evaluate(async (termoBusca, condicao) => {
+      const resApi = await this.page.evaluate(async (termoBusca, condicao, codClientePadrao) => {
         try {
-          let codCliente = 299103;
+          let codCliente = codClientePadrao;
           try {
             const authUser = JSON.parse(localStorage.getItem('oriente-auth-user') || '{}');
             if (authUser?.state?.clienteSelecionado) {
@@ -294,7 +296,7 @@ class OrienteRobot {
         } catch (err) {
           return { ok: false, error: err.message };
         }
-      }, String(termo).trim(), codCondicao);
+      }, String(termo).trim(), codCondicao, this.codCliente);
 
       if (resApi && resApi.ok && Array.isArray(resApi.itens)) {
         return resApi.itens;
@@ -526,9 +528,9 @@ class OrienteRobot {
       // 1. MODO TURBO: Inserção direta no carrinho via POST /api/carrinho/<id>/itens (~300ms)
       const codCondicao = this._obterCodigoCondicao();
       try {
-        const resApiAdd = await this.page.evaluate(async (eanAlvo, qtd, condicao) => {
+        const resApiAdd = await this.page.evaluate(async (eanAlvo, qtd, condicao, codClientePadrao) => {
           try {
-            let codCliente = 299103;
+            let codCliente = codClientePadrao;
             try {
               const authUser = JSON.parse(localStorage.getItem('oriente-auth-user') || '{}');
               if (authUser?.state?.clienteSelecionado) {
@@ -573,7 +575,7 @@ class OrienteRobot {
           } catch (e) {
             return { ok: false, error: e.message };
           }
-        }, eanLimpo, qtdDesejada, codCondicao);
+        }, eanLimpo, qtdDesejada, codCondicao, this.codCliente);
 
         if (resApiAdd && resApiAdd.ok) {
           console.log(`[OrienteRobot] ⚡ EAN ${eanLimpo} adicionado via API direta (Carrinho #${resApiAdd.idCarrinho}, Qtd: ${qtdDesejada}).`);
@@ -820,13 +822,13 @@ class OrienteRobot {
 
     try {
       console.log(`[OrienteRobot] Consultando pedidos em /gerenciar-pedidos (limite: ${limite})...`);
-      const pedidos = await this.page.evaluate(async (take) => {
-        const clienteId = 299103;
+      const pedidos = await this.page.evaluate(async (take, codClientePadrao) => {
+        const clienteId = codClientePadrao;
         const res = await fetch(`/api/pedidos?clienteId=${clienteId}&skip=0&take=${take}`);
         if (!res.ok) throw new Error(`Falha ao buscar pedidos da Oriente (HTTP ${res.status})`);
         const json = await res.json();
         return json.items || [];
-      }, limite);
+      }, limite, this.codCliente);
 
       return pedidos;
     } catch (err) {
