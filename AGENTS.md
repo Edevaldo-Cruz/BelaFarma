@@ -23,7 +23,7 @@ Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e
   - Bancos de dados locais/produção (`*.db`, `*.db-wal`, `*.db-shm`, `backend/prod_data/`).
   - Sessões de WhatsApp (`whatsapp-session-rpa/`).
   - Arquivos financeiros ou pessoais na raiz (`*extrato*`, `*itau*`, `*cheque*`, `*cofre*`, `*.pdf`).
-- **BelaPed (Compras/Distribuidoras):** Rodar robôs (`backend/belaped-robot-*.js`) contra portais reais é permitido **somente para cotação** e para **adicionar ao carrinho com ordem explícita do usuário, produto por produto**. Continua **proibido sem confirmação explícita do usuário: `limparCarrinho()`** e **finalizar compra / fechar pedido**. Em testes, nunca rode `limparCarrinho()` ou `adicionarAoCarrinho()` contra portais reais sem ordem explícita — os carrinhos podem conter pedidos reais da farmácia em andamento.
+- **BelaPed (Compras/Distribuidoras):** **LIBERADO** rodar os robôs (`backend/belaped-robot-*.js`) contra portais reais para **fazer cotações** e **colocar itens nos carrinhos** (inclusive via skill `belaped-completar-minimo` ou cotações sob demanda). Os robôs podem ler as variáveis de ambiente em runtime normalmente, mas **NUNCA** exiba, logue ou faça commit de credenciais/senhas/tokens. Continua **estritamente proibido sem confirmação explícita do usuário:** `limparCarrinho()` e **finalizar compra / fechar pedido** (os carrinhos podem conter pedidos reais da farmácia em andamento).
 
 ## 4. Escopo Estrito (Não Atrapalhar o Trabalho Paralelo)
 - Edite **somente** os arquivos diretamente relacionados à tarefa solicitada.
