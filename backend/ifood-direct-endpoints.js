@@ -1,6 +1,6 @@
 /**
  * ================================================================================
- * Belinha — Endpoints REST do iFood Direto (Fases 1–3) — Issues #20, #22 e #23
+ * Belinha — Endpoints REST do iFood Direto (Fases 1–4) — Issues #20, #22, #23 e #25
  * ================================================================================
  *
  * Base HTTP da integração direta Belinha ↔ API oficial do iFood. Fase 1 cobre
@@ -8,7 +8,10 @@
  * OAuth2 de `backend/services/ifood-api.service.js` só é usado a partir da
  * Fase 2, sempre com `dryRun: true` por padrão). Fase 2 acrescenta a
  * importação do catálogo atual (somente leitura na API do iFood + gravação
- * local em `ifood_catalog_map`).
+ * local em `ifood_catalog_map`). Fase 4 acrescenta a descoberta de
+ * produtos novos por EAN e a fila de revisão — nada é publicado
+ * automaticamente: candidatos entram como `PENDENTE_REVISAO` e só vão
+ * para o iFood depois de aprovados e sincronizados pelo Delta Sync.
  *
  * Rotas (montadas em `backend/server.js` sob `/api/ifood-direct`):
  *  - GET  /config — lê a linha `primary` de `ifood_config`.
@@ -22,6 +25,14 @@
  *    { dryRun?: boolean, limit?: number }. Sem `dryRun`, usa `dry_run`
  *    de `ifood_config` (padrão true, fail-closed). `limit` padrão 100
  *    (teto 1000). Devolve { success: true, data: <resumo> }.
+ *  - GET  /catalog/pendentes?limit=50 — candidatos aguardando revisão
+ *    (Fase 4, Issue #25).
+ *  - POST /catalog/descobrir-novos — descobre produtos novos elegíveis
+ *    e os insere como `PENDENTE_REVISAO` (Fase 4). Corpo:
+ *    { dryRun?: boolean, limit?: number }.
+ *  - POST /catalog/:id/aprovar — aprova um candidato (Fase 4).
+ *  - POST /catalog/:id/rejeitar — rejeita um candidato com motivo
+ *    (Fase 4). Corpo: { motivo: string }.
  *
  * Padrão seguido: mesmo formato dos demais módulos `*-endpoints.js`
  * (`module.exports = function (db) { ... return router; }`).
@@ -33,6 +44,12 @@ const {
 } = require('./services/ifood-schema.js');
 const { executarSyncDelta } = require('./services/ifood-delta-sync.service');
 const { importarCatalogoIfood } = require('./services/ifood-catalog-import.service.js');
+const {
+  descobrirNovosProdutos,
+  listarPendentes,
+  aprovarCandidato,
+  rejeitarCandidato
+} = require('./services/ifood-new-products.service.js');
 
 function normalizarConfig(linha) {
   return {
@@ -230,6 +247,89 @@ module.exports = function (db) {
       res.json({ success: true, data: relatorio });
     } catch (err) {
       console.error('[iFood Direto API] Erro ao importar catálogo:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * GET /api/ifood-direct/catalog/pendentes?limit=50 (Fase 4 — Issue #25)
+   * Candidatos aguardando revisão (`PENDENTE_REVISAO`), mais recentes
+   * primeiro. `limit` padrão 50 (teto 500).
+   */
+  router.get('/catalog/pendentes', (req, res) => {
+    try {
+      const pedido = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(pedido) ? pedido : 50;
+      res.json({ success: true, data: listarPendentes(db, limit) });
+    } catch (err) {
+      console.error('[iFood Direto API] Erro ao listar pendentes:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/ifood-direct/catalog/descobrir-novos (Fase 4 — Issue #25)
+   * Descobre produtos novos elegíveis no catálogo local e os insere em
+   * `ifood_catalog_map` como `PENDENTE_REVISAO`. Nada é publicado:
+   * a publicação depende da aprovação manual + Delta Sync da Fase 3.
+   *
+   * Corpo (tudo opcional):
+   *  - `dryRun` — quando definido, vence o `dry_run` da configuração;
+   *    com `dryRun: true` o relatório é calculado sem gravar nada.
+   *  - `limit` — teto de linhas lidas por fonte (padrão 1000, teto 5000).
+   *  - `estoqueMinimo` — vence o `estoque_minimo_seguranca` da config.
+   */
+  router.post('/catalog/descobrir-novos', async (req, res) => {
+    try {
+      const corpo = req.body || {};
+      const config = obterIfoodConfig(db);
+      const dryRun =
+        corpo.dryRun !== undefined ? !!corpo.dryRun : config ? config.dry_run !== 0 : true;
+      const limiteBruto = Number(corpo.limit);
+      const limit = Number.isFinite(limiteBruto) ? limiteBruto : undefined;
+      const minimoBruto = Number(corpo.estoqueMinimo);
+      const estoqueMinimo = Number.isFinite(minimoBruto) ? minimoBruto : undefined;
+      const relatorio = await descobrirNovosProdutos(db, { dryRun, limit, estoqueMinimo });
+      res.json({ success: true, data: relatorio });
+    } catch (err) {
+      console.error('[iFood Direto API] Erro ao descobrir produtos novos:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/ifood-direct/catalog/:id/aprovar (Fase 4 — Issue #25)
+   * Aprova um candidato (`PENDENTE_REVISAO` -> `APROVADO`). `:id` é o
+   * `id` da linha em `ifood_catalog_map` (igual ao EAN).
+   */
+  router.post('/catalog/:id/aprovar', (req, res) => {
+    try {
+      const atualizado = aprovarCandidato(db, req.params.id);
+      res.json({ success: true, data: atualizado });
+    } catch (err) {
+      if (err && err.statusHttp) {
+        return res.status(err.statusHttp).json({ error: err.message });
+      }
+      console.error('[iFood Direto API] Erro ao aprovar candidato:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/ifood-direct/catalog/:id/rejeitar (Fase 4 — Issue #25)
+   * Rejeita um candidato (`PENDENTE_REVISAO` -> `REJEITADO`) com motivo
+   * obrigatório. Corpo: { motivo: string }.
+   */
+  router.post('/catalog/:id/rejeitar', (req, res) => {
+    try {
+      const corpo = req.body || {};
+      const atualizado = rejeitarCandidato(db, req.params.id, corpo.motivo);
+      res.json({ success: true, data: atualizado });
+    } catch (err) {
+      if (err && err.statusHttp) {
+        return res.status(err.statusHttp).json({ error: err.message });
+      }
+      console.error('[iFood Direto API] Erro ao rejeitar candidato:', err);
       res.status(500).json({ error: err.message });
     }
   });
