@@ -4627,6 +4627,7 @@ app.use('/api/pricing-engine', pricingEngineEndpoints(db));
 const ifoodDirectEndpoints = require('./ifood-direct-endpoints.js');
 app.use('/api/ifood-direct', ifoodDirectEndpoints(db));
 console.log('🛵 Módulo iFood Direto (Fase 1: config e logs, dry-run por padrão) inicializado.');
+// Fase 3 (Issue #23): POST /sync-delta (Delta Sync) vive no mesmo router.
 
 const levantamentoProfferEndpoints = require('./levantamento-proffer-endpoints.js');
 app.use('/api/levantamento-proffer', security.requireAdmin, levantamentoProfferEndpoints(db));

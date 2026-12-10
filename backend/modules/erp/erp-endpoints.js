@@ -110,6 +110,7 @@ const {
 const { createCaderninhoRouter } = require('./caderninho.service');
 const { createRejectedProductsRouter } = require('./rejected-products.service');
 const { createPosologyRouter } = require('./posology.service');
+const { createSymptomTriageRouter } = require('./symptom-triage.service');
 
 // Ruptura crítica de estoque (Issue #14): lê o cache SQLite
 // compras_estoque_cache (backend/database.js) — nunca o Firebird.
@@ -1503,6 +1504,11 @@ router.use('/controlled', require('./controlled-medications-endpoints'));
 // 7. ROTAS DE POSOLOGIA DE MEDICAMENTOS (PDV + IA)
 // ==========================================
 router.use('/posology', createPosologyRouter());
+
+// ==========================================
+// 8. ROTAS DE TRIAGEM CLÍNICA & RECOMENDAÇÃO POR SINTOMAS (PDV)
+// ==========================================
+router.use('/triage', createSymptomTriageRouter());
 
 module.exports = router;
 

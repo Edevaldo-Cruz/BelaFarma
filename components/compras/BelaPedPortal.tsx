@@ -233,16 +233,27 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
     return initialTab || 'decisao';
   });
 
-  // Issue #31 (Fase 5): busca global no topo do portal. O termo digitado aqui
-  // abre a aba Pesquisa de Preços já executando a busca (nome, EAN ou
-  // princípio ativo). O nonce força a reexecução mesmo repetindo o termo.
-  const [buscaGlobal, setBuscaGlobal] = useState('');
+  // Busca unificada no topo do portal (harmonização Fase 5 + main 2c1a6be):
+  // UMA única barra. "Rastrear Pedido" (Enter) abre a aba Pedidos com o
+  // rastreio de produtos pedidos da main; "Pesquisa de Preços" abre a aba
+  // Pesquisa de Preços com o termo (nome, EAN ou princípio ativo), onde
+  // vivem duplicidade e equivalentes. O nonce força a reexecução mesmo
+  // repetindo o termo.
+  const [buscaUnificada, setBuscaUnificada] = useState('');
   const [buscaGlobalTermo, setBuscaGlobalTermo] = useState('');
   const [buscaGlobalNonce, setBuscaGlobalNonce] = useState(0);
+  const [buscaProdutoPedidoAtiva, setBuscaProdutoPedidoAtiva] = useState('');
 
-  const executarBuscaGlobal = (e?: React.FormEvent) => {
+  const executarRastreioPedido = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const termo = buscaGlobal.trim();
+    const termo = buscaUnificada.trim();
+    if (!termo) return;
+    setBuscaProdutoPedidoAtiva(termo);
+    setActiveTab('pedidos');
+  };
+
+  const executarSaltoPesquisaPrecos = () => {
+    const termo = buscaUnificada.trim();
     if (!termo) return;
     setBuscaGlobalTermo(termo);
     setBuscaGlobalNonce((n) => n + 1);
@@ -4146,31 +4157,6 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
           </div>
         </div>
 
-        {/* Centro (Fase 5): Busca global "Já foi pedido?" — nome, EAN ou
-            princípio ativo. Enter abre a aba Pesquisa de Preços com o termo. */}
-        <form
-          onSubmit={executarBuscaGlobal}
-          className="hidden md:flex flex-1 max-w-md mx-4 items-center relative"
-          role="search"
-        >
-          <Search className="w-4 h-4 absolute left-3 text-cyan-400 pointer-events-none" />
-          <input
-            type="text"
-            value={buscaGlobal}
-            onChange={(e) => setBuscaGlobal(e.target.value)}
-            placeholder="Buscar produto: nome, EAN ou princípio ativo…"
-            title="Busca global — digite o nome, o EAN ou o princípio ativo e pressione Enter"
-            className="w-full pl-9 pr-16 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700/80 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
-          />
-          <button
-            type="submit"
-            className="absolute right-1 px-2 py-0.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-black cursor-pointer"
-            title="Buscar produto"
-          >
-            Buscar
-          </button>
-        </form>
-
         {/* Direita: Status dos Portais, Usuário e Botões Rápidos */}
         <div className="flex items-center gap-1.5 sm:gap-3">
           <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px] font-bold text-slate-300">
@@ -4505,6 +4491,49 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 sm:p-4 md:p-6 pb-20 md:pb-6 space-y-4 md:space-y-5 bg-gradient-to-b from-[#070b14] via-[#09101f] to-[#070b14]">
+
+        {/* ─── BUSCA UNIFICADA NO TOPO: JÁ FOI PEDIDO? / PESQUISA DE PREÇOS ───────
+            UMA única barra (harmonização Fase 5 + main 2c1a6be). Enter ou
+            "Rastrear Pedido" abre a aba Pedidos com o rastreio de produtos
+            pedidos (quem ganhou, status, corte, estoque); "Pesquisa de
+            Preços" abre a aba Pesquisa de Preços com o mesmo termo (nome,
+            EAN ou princípio ativo), onde vivem duplicidade e equivalentes. */}
+        {activeTab !== 'pedidos' && !modoApenasTabela && (
+          <form
+            onSubmit={executarRastreioPedido}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-slate-900/80 border border-cyan-900/50 rounded-xl p-2.5 shadow-md belaped-no-print"
+            role="search"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={buscaUnificada}
+                onChange={(e) => setBuscaUnificada(e.target.value)}
+                placeholder="Já foi pedido? Busque nome, EAN ou princípio ativo (ex.: tadalafila)..."
+                title="Digite o nome, o EAN ou o princípio ativo — Enter rastreia o pedido; o botão Pesquisa de Preços abre cotação, duplicidade e equivalentes"
+                className="w-full pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold whitespace-nowrap transition-colors"
+                title="Ver se o produto já foi pedido: quem ganhou, status, corte e estoque"
+              >
+                Rastrear Pedido
+              </button>
+              <button
+                type="button"
+                onClick={executarSaltoPesquisaPrecos}
+                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-800/60 rounded-lg text-xs font-bold whitespace-nowrap transition-colors"
+                title="Abrir a Pesquisa de Preços com este termo: cotação, duplicidade e equivalentes"
+              >
+                Pesquisa de Preços
+              </button>
+            </div>
+          </form>
+        )}
         
         {/* ─── BARRA DA REGRA MASTER: ORÇAMENTO & VENCIMENTO DE BOLETOS ─────────── */}
         {orcamentoInfo && !modoApenasTabela && activeTab !== 'decisao' && activeTab !== 'oportunidades' && activeTab !== 'promocoes_whatsapp' && (
@@ -4710,7 +4739,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
           />
         )}
 
-        {activeTab === 'pedidos' && <PedidosTab />}
+        {activeTab === 'pedidos' && <PedidosTab initialBuscaProduto={buscaProdutoPedidoAtiva} />}
 
         {/* ─── ABA 1: FALTAS & REPOSIÇÃO 1 SEMANA ─────────────────────────────── */}
         {activeTab === 'faltas' && (
