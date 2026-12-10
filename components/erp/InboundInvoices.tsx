@@ -865,7 +865,7 @@ export const InboundInvoices: React.FC = () => {
                                   >
                                     {(item.sequencia_quedas ?? 0) === 1
                                       ? '1ª queda — margem retida'
-                                      : `${item.sequencia_quedas}ª queda — repasse 50%'}
+                                      : `${item.sequencia_quedas}ª queda — repasse 50%`}
                                   </span>
                                 </div>
                               )}
