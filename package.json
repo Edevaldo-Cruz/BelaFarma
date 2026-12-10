@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.js",
+    "test:pricing": "node --experimental-strip-types --test tests/asymmetric-pricing.test.js",
     "belaped:reset": "node scripts/belaped-reset.cjs",
     "belaped:cotar": "node scripts/belaped-cotar.cjs",
     "belaped:limpar": "node scripts/belaped-limpar-cotacoes.cjs"

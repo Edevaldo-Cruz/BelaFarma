@@ -16,6 +16,7 @@
  */
 
 const { queryDigifarma } = require('./digifarma.service');
+const { avaliarPreco, garantirTabelasPrecificacaoAssimetrica } = require('./asymmetric-pricing.service');
 
 /**
  * Arredonda valor para centavos comerciais aceitos no varejo (terminados em 0, 5 ou 9).
@@ -307,6 +308,9 @@ async function runPricingEngine(db, customOptions = {}) {
   if (customOptions.maxVariacaoPct !== undefined) maxVariacaoPct = parseFloat(customOptions.maxVariacaoPct);
   if (customOptions.matrizMargens) matrizMargens = { ...matrizMargens, ...customOptions.matrizMargens };
 
+  // Garante as tabelas do motor assimétrico (Fase 2) uma vez por execução.
+  garantirTabelasPrecificacaoAssimetrica(db);
+
   // Sincronizar cache de produtos do Digifarma se cache estiver vazio ou reduzido
   const cacheCount = db.prepare('SELECT COUNT(*) as c FROM digifarma_products_cache').get()?.c || 0;
   if (cacheCount < 50) {
@@ -410,15 +414,34 @@ async function runPricingEngine(db, customOptions = {}) {
 
     let calculatedBasePrice = 0;
     let baseOrigem = '';
+    let motorAssimetrico = null;
 
     // 1. PRIORIDADE MÁXIMA: Preço Médio de Mercado do Grupo Independente Proffer (Napp)
     if (profferMedio && profferMedio > 0) {
       calculatedBasePrice = roundUpToAcceptedCents(profferMedio);
       baseOrigem = `Média Proffer Independente (R$ ${profferMedio.toFixed(2)})`;
     } else if (cost > 0 && cost < currentPrice * 3) {
-      // 2. SE NÃO HOUVER PROFFER: Markup Divisor com Custo Unitário Real
-      calculatedBasePrice = calculateTargetPrice(cost, impostosPct, despesasPct, cartaoPct, targetMargin);
-      baseOrigem = `Markup Divisor (${targetMargin}% margem na Curva ${curve})`;
+      // 2. SE NÃO HOUVER PROFFER: Motor assimétrico da Fase 2 (substitui o Markup
+      //    Divisor antigo — calculateTargetPrice). Alta > 3% repassa na hora, 1ª queda
+      //    > 8% segura o preço, 2ª queda repassa 50%. O estado (custo de referência
+      //    + sequência de quedas) persiste em product_pricing_state, então a decisão
+      //    de hoje lembra as quedas anteriores. Taxas variáveis = impostos +
+      //    despesas operacionais + taxa de cartão, vindas de pricing_rules.
+      try {
+        motorAssimetrico = avaliarPreco(db, {
+          produtoId: prodId,
+          nome: desc,
+          curvaAbc: curve,
+          custoReposicao: cost,
+          taxasVariaveis: (impostosPct + despesasPct + cartaoPct) / 100
+        });
+        calculatedBasePrice = motorAssimetrico.preco_final;
+        baseOrigem = `Motor assimétrico Fase 2 (${motorAssimetrico.motivo_decisao})`;
+      } catch (errMotor) {
+        console.warn(`[Belinha Pricing Engine] Motor assimétrico indisponível p/ ${prodId}: ${errMotor.message}. Mantido preço atual.`);
+        calculatedBasePrice = currentPrice;
+        baseOrigem = 'Preço Atual Mantido (motor assimétrico indisponível)';
+      }
     } else {
       calculatedBasePrice = currentPrice;
       baseOrigem = 'Preço Atual Mantido (sem Proffer/custo)';
@@ -460,7 +483,10 @@ async function runPricingEngine(db, customOptions = {}) {
       totalAprovacaoNecessaria++;
     }
 
-    const fullJustificativa = baseOrigem + (guardrailResult.justificativa ? ` | ${guardrailResult.justificativa}` : '');
+    const alertasMotor = motorAssimetrico && motorAssimetrico.alertas.length > 0
+      ? ` | ${motorAssimetrico.alertas.join(' | ')}`
+      : '';
+    const fullJustificativa = baseOrigem + (guardrailResult.justificativa ? ` | ${guardrailResult.justificativa}` : '') + alertasMotor;
 
     suggestions.push({
       ean,
