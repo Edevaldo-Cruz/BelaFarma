@@ -1358,6 +1358,45 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 24 — iFood Direto (Fase 4, Issue #25): descoberta de produtos novos por EAN, limpeza de títulos e fila de revisão — PR #34 — 10/12/2026
+
+### O que foi feito
+
+- Issue #25 assumida (label `caju-todo` → `caju-in-progress`); branch `muse/ifood-fase4-novos-produtos` a partir da main `872ae2bf` (Fases 1–3 já na main: PRs #27, #28 e #33 mergadas).
+- Novo `backend/services/ifood-new-products.service.js`:
+  - `descobrirNovosProdutos(db, { dryRun, limit, estoqueMinimo, enriquecerTitulo, agora })` lê o catálogo local em três fontes, nesta ordem de prioridade (dedupe por EAN, primeira fonte vence; tabelas ausentes nunca quebram): `compras_estoque_cache` (mesma fonte de preço/estoque da Fase 3), `products` e `digifarma_products_cache`.
+  - Exclui o que já existe em `ifood_catalog_map` (qualquer status), o que não passa na trava regulatória (`ifood-regulatory-filter.service.js`, mesma da Fase 3) e o que tem saldo <= `estoque_minimo_seguranca` (de `ifood_config`, padrão 1).
+  - Limpeza determinística de nome comercial (`limparTituloComercial`): expande abreviações de farmácia (COMP, CAP, SOL, GOT, XPE, SHAMP, CR, GEL, POM, SUSP, AMP, INJ, FR, CX, ENV, BISN, SPR, SAB, LOC, SUPOS, OVUL, COLIR, AER, ADES, GRAN, PAST, TALC, LIQ), normaliza "C/20" para "com 20" e capitaliza (dosagens em minúsculo, conectores em minúsculo).
+  - Gancho opcional de enriquecimento por IA (`opcoes.enriquecerTitulo`, injetável; sem ele, nenhuma chamada externa; se falhar, mantém o título limpo).
+  - Insere candidatos em `ifood_catalog_map` com `id = ean` e status `PENDENTE_REVISAO`; devolve relatório `{ total_locais, ja_mapeados, sem_ean_valido, bloqueados_regulatorio, motivos_bloqueio, sem_estoque, novos_candidatos, inseridos, exemplos_bloqueados, candidatos }` e grava auditoria em `ifood_sync_log`.
+  - `prepararPayloadCatalogoGlobal(candidato)` monta o payload EAN (gtin/nome/descrição) para aproveitamento do Catálogo Global/GS1 do iFood.
+  - `listarPendentes`, `aprovarCandidato` (`PENDENTE_REVISAO` -> `APROVADO`) e `rejeitarCandidato` (`PENDENTE_REVISAO` -> `REJEITADO`, motivo obrigatório gravado em `last_error`).
+- `backend/ifood-direct-endpoints.js` (+4 rotas, só adições — rotas das Fases 1–3 preservadas e conferidas por diff): `GET /api/ifood-direct/catalog/pendentes?limit=50`, `POST /api/ifood-direct/catalog/descobrir-novos`, `POST /api/ifood-direct/catalog/:id/aprovar`, `POST /api/ifood-direct/catalog/:id/rejeitar` (com motivo).
+- Novo `tests/ifood-new-products.test.js` — 23 testes offline (SQLite `:memory:`): limpeza de títulos, descoberta nas três fontes com dedupe, exclusões (controlados, antimicrobianos, sem EAN/EAN inválido, já mapeados, sem estoque, sem preço), dry_run, idempotência, estoque mínimo da config, gancho de IA (sucesso e falha), payload GS1, fila de revisão (listar/aprovar/rejeitar, erros 400/404).
+- `package.json` — `test:ifood` passa a rodar também `tests/ifood-new-products.test.js`.
+- Schema da Fase 1 reutilizado — nenhuma tabela recriada.
+- PR #34 aberta (`Closes #25`, `ready-for-review`, verificada por leitura de volta), commit único `84d1a679` na branch `muse/ifood-fase4-novos-produtos`.
+
+### Decisões e porquês
+
+- **EAN alinhado à trava regulatória, não à Fase 2:** o `normalizarEan` da Fase 2 pesa os dígitos da esquerda para a direita e aceita o EAN-8 `12345678`, que a trava (pesos GS1 corretos) rejeita — o dígito verificador correto dele seria 0. A Fase 4 usa `validarEan` da trava como única fonte de verdade e cobre isso em teste. Vale revisar a Fase 2 quando houver uma próxima passada no importador.
+- **"Ativo" é operacional:** não existe flag de ativo nas fontes — ativo = tem descrição, EAN válido, preço > 0 e saldo > mínimo. Sem preço ou sem estoque, o produto é excluído e contado no relatório, nunca inventado.
+- **Aprovação é decisão de revisão, não trava técnica do sync:** o Delta Sync da Fase 3 lê `compras_estoque_cache` e NÃO consulta o `status` de revisão em `ifood_catalog_map` — um item `PENDENTE_REVISAO`/`REJEITADO` ainda pode ser sincronizado se estiver no cache. Registrado aqui como limite conhecido; cabe ao Antigravity decidir se o sync deve pular esses status.
+- **Payload GS1 é melhor esforço:** `marca`/`categoria` ficam null até o cadastro local informá-las; o formato exato do Catálogo Global deve ser confirmado na documentação oficial antes da primeira chamada real.
+
+### Validação (e o limite dela)
+
+- Verificação por leitura de volta no GitHub: branch em `84d1a679` (único commit sobre a main `872ae2bf`); PR #34 aberta, `ready-for-review`, corpo com `Closes #25`; arquivo do serviço presente no branch com as funções exportadas; diff de `ifood-direct-endpoints.js` contra a main é só adição (5 rotas originais intactas + 4 novas); `package.json` só mudou a linha do `test:ifood`.
+- Nenhum teste, build, node/npm/git local rodado aqui — proibido para esta tarefa. A contagem de 23 testes é por inspeção do arquivo (23 blocos `it(`), não por execução.
+- Pendente para o Antigravity: `npm run test:ifood` (34 testes Fase 1 + 21 Fase 2 + 23 novos), `npm run build` e smoke test dos endpoints (`POST /catalog/descobrir-novos` com `dryRun: true` primeiro, depois aprovar/rejeitar um candidato e conferir `GET /catalog/pendentes`).
+
+### Fila
+
+- iFood Fases 1–4 entregues: #27, #28 e #33 mergadas; #34 (Fase 4) aberta aguardando revisão. PR #32 (Fase 5) de volta a `ready-for-review` após a resolução do conflito (Entrada 23).
+- Com a #25 entregue, não há mais Issues `caju-todo` abertas neste momento — a próxima vigia confirma a fila.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
