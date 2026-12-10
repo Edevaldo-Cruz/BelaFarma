@@ -92,7 +92,7 @@ function gerarUrlDistribuidoraProduto(fornecedorNome, ean, descricao) {
     return `https://www.panpharma.com.br/`;
   }
   if (f.includes('MG MEDICAMENTOS') || f.includes('MGMEDICAMENTOS') || f.startsWith('MG')) {
-    return `http://www.mgmedicamentos.com.br/pedido/criar/az/00`;
+    return `https://www.mgmedicamentos.com.br/pedido/criar/az/00`;
   }
   if (f.includes('STOCKFARMA') || f.includes('STOCK')) {
     return `https://portal.stockfarma.com.br/pedido/criar/6948/12`;

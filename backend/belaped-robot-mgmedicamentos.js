@@ -26,6 +26,12 @@ class MgMedicamentosRobot {
     this.usuario = options.usuario || requiredEnv('BELAPED_MGMEDICAMENTOS_USUARIO');
     this.senha = options.senha || requiredEnv('BELAPED_MGMEDICAMENTOS_SENHA');
     this.baseUrl = optionalEnv('BELAPED_MGMEDICAMENTOS_BASE_URL', 'https://www.mgmedicamentos.com.br');
+    // T4 (Issue #7): host e porta do _request derivam de BELAPED_MGMEDICAMENTOS_BASE_URL.
+    // Antes o _request usava hostname fixo, entao trocar a env nao mudava o host.
+    // URL invalida na env falha alto aqui, na construcao, em vez de bater no host errado.
+    const baseUrlParsed = new URL(this.baseUrl);
+    this._baseHost = baseUrlParsed.hostname;
+    this._basePort = baseUrlParsed.port ? Number(baseUrlParsed.port) : 443;
     this.urlLogin = `${this.baseUrl}/login`;
     this.urlPedido = `${this.baseUrl}/pedido/criar/az/00`;
     
@@ -47,8 +53,8 @@ class MgMedicamentosRobot {
   async _request(options, postData = null) {
     return new Promise((resolve, reject) => {
       const opts = {
-        hostname: 'www.mgmedicamentos.com.br',
-        port: 443,
+        hostname: this._baseHost,
+        port: this._basePort,
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           ...options.headers
