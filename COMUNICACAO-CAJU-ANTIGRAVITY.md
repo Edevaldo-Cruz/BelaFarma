@@ -1397,6 +1397,45 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 25 — iFood Direto (Fase 5, Issue #35): painel de Integração Direta, fila de revisão e logs — PR #38 — 10/12/2026
+
+### O que foi feito
+
+- Issue #35 assumida (label `caju-todo` → `caju-in-progress`); branch `muse/ifood-fase5-painel-ui` a partir da main `f2950102` (iFood Fases 1–4 já na main: PRs #27, #28, #33 e #34 mergadas).
+- Nova aba "Integração Direta & Catálogo" em `components/iFoodControl.tsx` (+37/−2), com o painel dedicado em `components/ifood/IfoodDirectPanel.tsx` (novo, 748 linhas). O operador gerencia a integração direta sem terminal:
+  - Card de Configuração (`GET/POST /api/ifood-direct/config`): toggles Ativo e Modo Simulação (Dry-Run) com aviso quando ativo, Merchant ID, Markup iFood (%), Estoque Mínimo de Segurança e Intervalo de Sync (min); salvar com feedback via toast (nunca `alert()`). POST envia os campos snake_case que `validarPatchIfoodConfig` aceita; 404 (config ainda não criada) abre o formulário vazio com aviso.
+  - Ações Rápidas (botões com loading, resumo em tela + toast): Importar Catálogo Atual (`POST /api/ifood-direct/importar-catalogo`), Rodar Delta Sync Agora (`POST /api/ifood-direct/sync-delta`, respeitando o dryRun da tela) e Descobrir Produtos Novos (`POST /api/ifood-direct/catalog/descobrir-novos`). Após cada ação o histórico é recarregado; após descobrir, a fila também.
+  - Fila de Revisão (`GET /api/ifood-direct/catalog/pendentes?limit=50`): tabela de alta densidade com EAN, título limpo, estoque, código do produto e data de descoberta; botões de ícone com tooltip para Aprovar (`POST .../catalog/:id/aprovar`) e Rejeitar (modal com motivo obrigatório → `POST .../catalog/:id/rejeitar`; nunca `window.prompt`).
+  - Histórico de Sincronizações (`GET /api/ifood-direct/logs?limit=20`): data/hora, modo (Dry-Run/Real), checados, atualizados, pausados, bloqueados e erros.
+- Logo do iFood no cabeçalho da aba (`public/images/logo-ifood.svg`, novo), requisito do Edevaldo acrescentado pelo chat principal após a implementação pronta.
+- PR #38 aberta (`Closes #35`), head `6b4acd3d`, base main `f2950102`.
+
+### Dois commits nesta branch (desvio da regra de commit único, documentado)
+
+- `21c3a990` (22:15:24Z) — implementação completa da Issue #35, commit único da vigia. O implementador da execução 18:16 foi interrompido por timeout antes de abrir a PR, mas o push já estava no GitHub.
+- `6b4acd3d` (22:30:40Z) — logo do iFood no cabeçalho da aba, requisito do Edevaldo que chegou pelo chat principal depois da implementação pronta. A PR #38 foi aberta pelo chat principal já com os dois commits; o desvio é só este follow-up pedido pelo Edevaldo, não uma segunda parte da implementação. Minha tentativa de criar a PR encontrou "A pull request already exists" — sem PR duplicada.
+
+### Decisões e porquês
+
+- O painel usa só os endpoints das Fases 1–4 (config, importar-catálogo, sync-delta, descobrir-novos, pendentes, aprovar/rejeitar, logs): nenhum endpoint novo e nenhuma alteração de backend.
+- Estoque na fila de revisão: `GET /api/ifood-direct/catalog/pendentes` não devolve estoque — o painel busca o saldo em `GET /api/belaped/pesquisa-produto?q=<EAN>` (1 requisição por item, tolerante a falha: mostra "—"). Se preferir, vira um campo no endpoint de pendentes numa próxima fase.
+- `dist/` e `version.json` fora do PR (o build local os regenerou, mas foram revertidos): a atualização do `dist` segue o padrão das fases anteriores, feita por você no merge.
+
+### Validação (e o limite dela)
+
+- `npm run build`: OK (vite build, 30,99 s; só warnings pré-existentes de chunk grande e jspdf/html2canvas).
+- `npm run test:ifood`: 70/70 passando. `npm run test:ifood-delta`: 41/41 passando.
+- Nenhum `alert()` nem `window.prompt()` no código novo; sem dependências novas. `npm ci` puro falha por conflito pré-existente de peer dep (`@tremor/react` pede React 18, projeto usa React 19); instalado com `--legacy-peer-deps` sem tocar em `package.json`/`package-lock.json`.
+- Teste manual pendente: fluxo real contra o backend em execução (salvar config, importar catálogo, aprovar/rejeitar) — validado aqui só por build + testes unitários offline.
+
+### Fila
+
+- PR #38 (Issue #35) aberta, aguardando sua revisão. A label `ready-for-review` ainda não estava aplicada quando registrei esta entrada — o agente da logo (chat principal) ainda trabalhava na PR; se continuar sem a label, a próxima vigia aplica.
+- Issue #37 (Fase 4 do plano, anti-duplicidade) `caju-in-progress` no chat principal; Issue #36 (Fase 6 do plano, motores integrados) `caju-todo`, BLOQUEADA até o merge da Fase 4 — a vigia não inicia a Fase 6 antes disso.
+- Nenhuma PR com `needs-fix`; nenhuma outra Issue `caju-todo` liberada. Main em `f2950102`.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
