@@ -18,12 +18,20 @@ Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e
 - **NUNCA** execute deploy, reinicie containers de produção ou altere `docker-compose.yml`, `nginx/` ou scripts de infraestrutura sem autorização explícita do usuário.
 
 ## 3. Proteção de Dados Sensíveis, Financeiro e Compras Reais
-- **NUNCA** leia, modifique, exponha ou faça commit de:
-  - `.env`, `.jwt_secret`, `auth*.json`, credenciais ou tokens.
-  - Bancos de dados locais/produção (`*.db`, `*.db-wal`, `*.db-shm`, `backend/prod_data/`).
+- **NUNCA** exiba, logue, modifique ou faça commit de:
+  - `.env`, `.jwt_secret`, `auth*.json`, senhas, credenciais ou tokens (scripts e robôs podem carregar variáveis de ambiente em runtime normalmente, sem nunca imprimi-las ou commitá-las).
   - Sessões de WhatsApp (`whatsapp-session-rpa/`).
   - Arquivos financeiros ou pessoais na raiz (`*extrato*`, `*itau*`, `*cheque*`, `*cofre*`, `*.pdf`).
-- **BelaPed (Compras/Distribuidoras):** **LIBERADO** rodar os robôs (`backend/belaped-robot-*.js`) contra portais reais para **fazer cotações** e **colocar itens nos carrinhos** (inclusive via skill `belaped-completar-minimo` ou cotações sob demanda). Os robôs podem ler as variáveis de ambiente em runtime normalmente, mas **NUNCA** exiba, logue ou faça commit de credenciais/senhas/tokens. Continua **estritamente proibido sem confirmação explícita do usuário:** `limparCarrinho()` e **finalizar compra / fechar pedido** (os carrinhos podem conter pedidos reais da farmácia em andamento).
+  - **Nunca** faça commit nem modifique diretamente arquivos de banco (`*.db`, `*.db-wal`, `*.db-shm`, `backend/prod_data/`).
+- **LIBERADO — Leitura de Dados de Compras, Estoque e Cotações (Somente Leitura):**
+  - Para fazer cotações completas com contexto real de negócio, o Caju está **autorizado a consultar em modo SOMENTE LEITURA (`readonly: true` / apenas `SELECT`, ou via API REST local)** as informações de estoque, último valor de compra, giro, curva ABC, faltas, cotações e pedidos:
+    - **Estoque, Giro, Curva ABC e Última Compra:** `compras_estoque_cache` (`saldo`, `vmd_ponderado`, `vendas_30d/60d/90d`, `curva_abc`, `custo_unitario`, `ultima_compra_valor`, `preco_unitario_ult_compra`, `est_minimo_calculado`, `est_maximo_calculado`), `digifarma_products_cache`, `products`, `invoices` e `invoice_items`.
+    - **Faltas, Cotações, Carrinhos e Pedidos (anti-duplicidade):** `shortages`, `belaped_pedidos`, `belaped_pedidos_itens`, `belaped_cotacoes_reais`, `belaped_precos_historico_diario`, `belaped_portais`, `belaped_produtos_regras`, `belaped_equivalencias` e `compras_fornecedores_meta`.
+    - **Digifarma (Firebird):** consultas `SELECT` somente leitura via `backend/services/digifarma.service.js` para conferir estoque/última compra em tempo real (**NUNCA** gravar em `CAB_NOTAS`/`ITEM_NOTAS` nem alterar dados no Firebird).
+    - **Endpoints/Skills de apoio:** `GET /api/belaped/produtos-pedidos`, `GET /api/belaped/pesquisa-produto`, `GET /api/erp/estoque/ruptura-critica` e a skill `.agents/skills/belaped-completar-minimo/SKILL.md`.
+- **LIBERADO — BelaPed (Robôs de Compras/Distribuidoras):**
+  - Rodar os robôs (`backend/belaped-robot-*.js`) contra portais reais para **fazer cotações** e **colocar itens nos carrinhos** (inclusive via `belaped-completar-minimo` ou cotações sob demanda).
+  - Continua **estritamente proibido sem confirmação explícita do usuário:** `limparCarrinho()` e **finalizar compra / fechar pedido** (os carrinhos podem conter pedidos reais da farmácia em andamento).
 
 ## 4. Escopo Estrito (Não Atrapalhar o Trabalho Paralelo)
 - Edite **somente** os arquivos diretamente relacionados à tarefa solicitada.
