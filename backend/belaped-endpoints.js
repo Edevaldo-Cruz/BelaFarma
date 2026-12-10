@@ -35,6 +35,7 @@ const farmacoMatcher = require('./belaped-farmaco-matcher');
 const motorEssencia = require('./belaped-motor-essencia');
 const { auditarPortalSeguro, auditarTodasDistribuidoras } = require('./belaped-auditoria-prazos');
 const { executarCheckoutRobo } = require('./belaped-checkout');
+const { buscarProdutosPedidos } = require('./services/belaped-produtos-pedidos.service');
 const {
   normalizarDistribuidora,
   normalizarItens,
@@ -9289,6 +9290,23 @@ function belapedEndpoints(db) {
       res.json({ success: true, id });
     } catch (err) {
       console.error('[BelaPed] Erro ao registrar pedido:', err.message);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  /**
+   * GET /api/belaped/produtos-pedidos?q=&dias=30&status=todos&distribuidora=&limit=100
+   * Busca unificada de produtos pedidos (Pedidos BelaPed + Carrinhos + NFs recebidas)
+   * por nome, EAN ou princípio ativo, com estoque atual, corte e 1º vs 2º lugar.
+   */
+  router.get('/produtos-pedidos', (req, res) => {
+    try {
+      const { q = '', dias = '30', status = 'todos', distribuidora = '', limit = '100' } = req.query || {};
+      const resultado = buscarProdutosPedidos(db, { q, dias, status, distribuidora, limit });
+      res.set('Cache-Control', 'no-store');
+      res.json(resultado);
+    } catch (err) {
+      console.error('[BelaPed] Erro em GET /produtos-pedidos:', err.message);
       res.status(500).json({ success: false, error: err.message });
     }
   });

@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "48ea9f1",
-  "commitMessage": "Merge pull request #27 from Edevaldo-Cruz/muse/ifood-fase1-api-base",
-  "buildTime": "10/12/2026, 12:00:43",
+  "commitHash": "ac4eb30",
+  "commitMessage": "build(frontend): atualiza dist com PR #30 (Ruptura Critica na navegacao ERP)",
+  "buildTime": "10/12/2026, 13:26:55",
   "recentCommits": [
+    {
+      "hash": "ac4eb30",
+      "date": "10/12/2026",
+      "message": "build(frontend): atualiza dist com PR #30 (Ruptura Critica na navegacao ERP)"
+    },
     {
       "hash": "48ea9f1",
       "date": "10/12/2026",
@@ -98,11 +103,6 @@
       "hash": "570acc3",
       "date": "10/12/2026",
       "message": "Merge pull request #17 from Edevaldo-Cruz/muse/belaped-resolucao-confirmacao-manual"
-    },
-    {
-      "hash": "da89623",
-      "date": "10/12/2026",
-      "message": "Merge pull request #16 from Edevaldo-Cruz/muse/fase3-ui-precificacao-assimetrica"
     }
   ]
 }

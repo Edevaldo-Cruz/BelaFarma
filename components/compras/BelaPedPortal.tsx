@@ -232,6 +232,8 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   });
   const [produtoSimuladorId, setProdutoSimuladorId] = useState<number | null>(null);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
+  const [buscaGlobalProdutoPedido, setBuscaGlobalProdutoPedido] = useState('');
+  const [buscaProdutoPedidoAtiva, setBuscaProdutoPedidoAtiva] = useState('');
 
   useEffect(() => {
     if (initialTab) {
@@ -4460,6 +4462,36 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 sm:p-4 md:p-6 pb-20 md:pb-6 space-y-4 md:space-y-5 bg-gradient-to-b from-[#070b14] via-[#09101f] to-[#070b14]">
+
+        {/* ─── BUSCA GLOBAL RÁPIDA: JÁ FOI PEDIDO? ─────────────────────────────── */}
+        {activeTab !== 'pedidos' && !modoApenasTabela && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const termo = buscaGlobalProdutoPedido.trim();
+              setBuscaProdutoPedidoAtiva(termo);
+              setActiveTab('pedidos');
+            }}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-slate-900/80 border border-cyan-900/50 rounded-xl p-2.5 shadow-md belaped-no-print"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-cyan-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={buscaGlobalProdutoPedido}
+                onChange={(e) => setBuscaGlobalProdutoPedido(e.target.value)}
+                placeholder="Já foi pedido? Pesquise produto, princípio ativo ou EAN (ex.: tadalafila)..."
+                className="w-full pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold whitespace-nowrap transition-colors"
+            >
+              Rastrear Pedido
+            </button>
+          </form>
+        )}
         
         {/* ─── BARRA DA REGRA MASTER: ORÇAMENTO & VENCIMENTO DE BOLETOS ─────────── */}
         {orcamentoInfo && !modoApenasTabela && activeTab !== 'decisao' && activeTab !== 'oportunidades' && activeTab !== 'promocoes_whatsapp' && (
@@ -4656,7 +4688,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
           />
         )}
 
-        {activeTab === 'pedidos' && <PedidosTab />}
+        {activeTab === 'pedidos' && <PedidosTab initialBuscaProduto={buscaProdutoPedidoAtiva} />}
 
         {/* ─── ABA 1: FALTAS & REPOSIÇÃO 1 SEMANA ─────────────────────────────── */}
         {activeTab === 'faltas' && (

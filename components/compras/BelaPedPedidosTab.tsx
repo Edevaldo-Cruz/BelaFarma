@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { ClipboardList, RefreshCw, AlertTriangle, TrendingDown, Sparkles, CheckCircle2, Ban, ExternalLink } from 'lucide-react';
 import BelaPedEconomiaModal from './BelaPedEconomiaModal';
 import BelaPedConfirmacaoModal from './BelaPedConfirmacaoModal';
+import BelaPedBuscaProdutosPedidos from './BelaPedBuscaProdutosPedidos';
 import { useToast } from '../ToastContext';
 
 interface Pedido {
@@ -63,7 +64,11 @@ const precisaResolucaoManual = (p: Pedido): boolean =>
 
 const brl = (v: number) => 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
-const PedidosTab: React.FC = () => {
+interface PedidosTabProps {
+  initialBuscaProduto?: string;
+}
+
+const PedidosTab: React.FC<PedidosTabProps> = ({ initialBuscaProduto = '' }) => {
   const { addToast } = useToast();
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [totais, setTotais] = useState<Record<string, number>>({});
@@ -259,6 +264,11 @@ const PedidosTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <BelaPedBuscaProdutosPedidos
+        initialQuery={initialBuscaProduto}
+        onAbrirPedido={(pedidoId) => abrirConferencia(pedidoId)}
+      />
+
       <div className="bg-amber-950/30 border border-amber-800/60 rounded-xl p-3 text-xs text-amber-200">
         🔒 O BelaPed <b>nunca finaliza compras sozinho</b>. Ele só monta o carrinho; você confere e finaliza no portal da distribuidora e depois marca aqui como "Finalizado por você".
       </div>
