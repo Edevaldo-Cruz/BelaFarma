@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "2af94b7",
-  "commitMessage": "Merge pull request #28 from Edevaldo-Cruz/muse/ifood-fase3-delta-sync",
-  "buildTime": "10/12/2026, 14:41:01",
+  "commitHash": "e283209",
+  "commitMessage": "docs(agents): libera robos BelaPed para cotacao e adicao ao carrinho pelo Caju",
+  "buildTime": "10/12/2026, 16:11:05",
   "recentCommits": [
+    {
+      "hash": "e283209",
+      "date": "10/12/2026",
+      "message": "docs(agents): libera robos BelaPed para cotacao e adicao ao carrinho pelo Caju"
+    },
+    {
+      "hash": "93ee2c1",
+      "date": "10/12/2026",
+      "message": "fix(pdv): fallback SQL, cache de catalogo, jsonMode e exibicao de erro na triagem"
+    },
     {
       "hash": "2af94b7",
       "date": "10/12/2026",
@@ -93,16 +103,6 @@
       "hash": "442202f",
       "date": "10/12/2026",
       "message": "Estoque (Issue #14): serviço, API e painel compacto de Ruptura Crítica (Curva A/B) com testes"
-    },
-    {
-      "hash": "316e3d8",
-      "date": "10/12/2026",
-      "message": "fix(caixa-inteligente): considerar pagamentos reais das contas fixas e evitar duplicidade de pro-labore"
-    },
-    {
-      "hash": "6a47abf",
-      "date": "10/12/2026",
-      "message": "Merge pull request #19 from Edevaldo-Cruz/muse/fase1b-xml-mirror-sync-lote"
     }
   ]
 }

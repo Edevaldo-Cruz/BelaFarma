@@ -21,6 +21,7 @@ export interface ControlledProductItem {
   unit_price: number;
   recipe_type: 'AMARELA' | 'AZUL' | 'BRANCA' | 'CREME';
   recipe_label: string;
+  registro_ms?: string;
 }
 
 export interface SelectedLotEntry {
@@ -232,7 +233,15 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
       product_code: item.code,
       product_name: item.name,
       recipe_type: item.recipe_type || 'BRANCA',
-      registro_ms: '',
+      registro_ms: (() => {
+        const raw = String(item.registro_ms || '').trim();
+        if (!raw) return '';
+        const digits = raw.replace(/\D/g, '');
+        if (digits.length === 13) {
+          return `${digits[0]}.${digits.slice(1, 5)}.${digits.slice(5, 9)}.${digits.slice(9, 12)}-${digits[12]}`;
+        }
+        return raw;
+      })(),
       therapeutic_class: getDefaultTherapeuticClass(item.recipe_type || 'BRANCA'),
       notification_uf: firstShared?.notification_uf || 'MG',
       notification_number: firstShared?.notification_number || '',

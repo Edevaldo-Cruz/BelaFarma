@@ -46,6 +46,227 @@ async function obterCaixaAbertoDigifarma(queryFn = queryDigifarma) {
 }
 
 /**
+ * Mapeia tipo de receita do Belinha para o código numérico RECEITUARIO_TIPO do Digifarma/SNGPC
+ */
+function mapReceituarioTipoDigifarma(recipeType) {
+  const rt = String(recipeType || 'BRANCA').toUpperCase().trim();
+  if (rt === 'AMARELA') return '1'; // Notificação A
+  if (rt === 'AZUL') return '2';    // Notificação B
+  if (rt === 'C2' || rt === 'RETINOIDE') return '3';
+  return '4'; // Receita Controle Especial (Branca C1/C5 e Antimicrobiano RDC 20)
+}
+
+function mapTipoDocumentoDigifarma(docType) {
+  const dt = String(docType || 'RG').toUpperCase().trim();
+  if (dt === 'CPF') return '13';
+  if (dt === 'CNH' || dt === 'PASSAPORTE') return '02';
+  return '01'; // RG / Identidade (padrão SNGPC/Digifarma)
+}
+
+/**
+ * Grava receitas controladas (VENDAS_PSICOTROPICOS), lotes (ITEM_VENDAS_LOTES + baixa em LOTES)
+ * e atualiza PRODUTOS.REGISTRO_MS no Digifarma de forma idempotente e resiliente.
+ */
+async function sincronizarReceitasControladasDigifarma({
+  vendaNotaId,
+  items = [],
+  controlledRecipes = [],
+  saleId = null,
+  localDb = null,
+  queryFn = queryDigifarma
+}) {
+  let recipes = Array.isArray(controlledRecipes) ? controlledRecipes : [];
+
+  // Fallback: em reprocessamentos (sync/:saleId), busca as receitas salvas no SQLite local
+  if (recipes.length === 0 && saleId && localDb) {
+    try {
+      const rows = localDb.prepare('SELECT * FROM controlled_sales_recipes WHERE sale_id = ?').all(String(saleId));
+      if (rows && rows.length > 0) {
+        recipes = rows.map(r => {
+          let parsedLots = [];
+          try { parsedLots = r.selected_lots_json ? JSON.parse(r.selected_lots_json) : []; } catch (_) {}
+          return { ...r, selected_lots: parsedLots };
+        });
+      }
+    } catch (_) {}
+  }
+
+  if (recipes.length === 0) return { synced: 0 };
+
+  let syncedCount = 0;
+
+  for (const rec of recipes) {
+    const recCode = String(rec.product_code || '').trim().replace(/\.0+$/, '');
+    const produtoId = parseInt(recCode, 10);
+    if (isNaN(produtoId) || produtoId <= 0) continue;
+
+    const itemIdx = items.findIndex(
+      it => String(it.product_code || it.code || '').trim().replace(/\.0+$/, '') === recCode
+    );
+    const itemVendaId = itemIdx >= 0 ? itemIdx + 1 : 1;
+
+    const regMsDigits = String(rec.registro_ms || '').replace(/\D/g, '').slice(0, 13);
+
+    // 1. Atualizar PRODUTOS.REGISTRO_MS no Digifarma caso o cadastro esteja sem MS
+    if (regMsDigits.length >= 9) {
+      try {
+        await queryFn(`
+          UPDATE PRODUTOS
+          SET REGISTRO_MS = ?, LASTUPDATE = CURRENT_TIMESTAMP
+          WHERE PRODUTO_ID = ?
+            AND (REGISTRO_MS IS NULL OR TRIM(REGISTRO_MS) = '')
+        `, [regMsDigits, produtoId], 5000);
+        if (localDb) {
+          try {
+            localDb.prepare(`
+              UPDATE products SET registro_ms = ?
+              WHERE code = ? AND (registro_ms IS NULL OR TRIM(registro_ms) = '')
+            `).run(regMsDigits, recCode);
+          } catch (_) {}
+        }
+      } catch (msErr) {
+        console.warn(`[Digifarma Controlado] ⚠️ Aviso ao atualizar REGISTRO_MS do produto ${produtoId}:`, msErr.message);
+      }
+    }
+
+    // 2. Inserir registro da receita em VENDAS_PSICOTROPICOS (idempotente)
+    try {
+      const existsRows = await queryFn(
+        'SELECT COUNT(*) AS CNT FROM VENDAS_PSICOTROPICOS WHERE VENDA_NOTA_ID = ? AND ITEM_VENDA_ID = ?',
+        [vendaNotaId, itemVendaId],
+        5000
+      );
+      const alreadyExists = Number(existsRows?.[0]?.CNT || 0) > 0;
+
+      if (!alreadyExists) {
+        const prescDateRaw = String(rec.prescription_date || '').trim().slice(0, 10);
+        const prescDateValid = /^\d{4}-\d{2}-\d{2}$/.test(prescDateRaw)
+          ? prescDateRaw
+          : new Date().toISOString().slice(0, 10);
+
+        const docNumber = String(rec.buyer_doc_number || rec.buyer_rg || rec.buyer_cpf || '')
+          .replace(/[^\dA-Za-z]/g, '')
+          .slice(0, 20);
+        const docType = mapTipoDocumentoDigifarma(rec.buyer_doc_type || (rec.buyer_cpf && !rec.buyer_rg ? 'CPF' : 'RG'));
+        const recTipo = mapReceituarioTipoDigifarma(rec.recipe_type);
+        const usoMed = String(rec.medicine_use || 'HUMANO').toUpperCase().startsWith('VET') ? '1' : '0';
+        const usoProl = rec.prolonged_use ? 'S' : 'N';
+        const pacIdade = parseInt(rec.patient_age, 10) || 0;
+        const pacUnid = String(rec.patient_age_unit || 'ANOS').toUpperCase().startsWith('MES') ? 1 : 0;
+        const sexStr = String(rec.patient_sex || '').toUpperCase().trim();
+        const pacSexo = sexStr === 'M' || sexStr === 'MASCULINO' ? 0 : (sexStr === 'F' || sexStr === 'FEMININO' ? 1 : -1);
+        const qtdPresc = parseFloat(rec.prescribed_qty || rec.quantity || 1) || 1;
+        const firstLot = String(
+          (Array.isArray(rec.selected_lots) && rec.selected_lots[0]?.batch_lot) || rec.batch_lot || ''
+        ).trim().slice(0, 20);
+
+        await queryFn(`
+          INSERT INTO VENDAS_PSICOTROPICOS (
+            VENDA_NOTA_ID, RECEITUARIO_UF, DATA_PRESCRICAO, CONSELHO_UF,
+            PRESCRITOR, USO_MEDICAMENTO, COMPRADOR, COMPRADOR_DOCUMENTO,
+            ORGAO_UF, PRODUTO_ID, ITEM_VENDA_ID, RECEITUARIO_NUMERO,
+            CONSELHO_NUMERO, LOTE, TIPO_DOCUMENTO, CONSELHO_TIPO,
+            ORGAO_EXPEDIDOR, PACIENTE, PACIENTE_IDADE, PACIENTE_UNIDADE_IDADE,
+            PACIENTE_SEXO, CID, USO_PROLONGADO, RECEITUARIO_TIPO, NSU, QTD_PRESCRITA
+          ) VALUES (
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, 0, ?
+          )
+        `, [
+          vendaNotaId,
+          String(rec.notification_uf || rec.prescriber_uf || 'MG').toUpperCase().slice(0, 2),
+          prescDateValid,
+          String(rec.prescriber_uf || 'MG').toUpperCase().slice(0, 2),
+          String(rec.prescriber_name || '').trim().toUpperCase().slice(0, 60),
+          usoMed,
+          String(rec.buyer_name || '').trim().toUpperCase().slice(0, 60),
+          docNumber,
+          String(rec.buyer_doc_uf || 'MG').toUpperCase().slice(0, 2),
+          produtoId,
+          itemVendaId,
+          String(rec.notification_number || '').trim().slice(0, 20),
+          String(rec.prescriber_number || '').replace(/\D/g, '').slice(0, 15),
+          firstLot,
+          docType,
+          String(rec.prescriber_council || 'CRM').toUpperCase().slice(0, 10),
+          String(rec.buyer_rg_issuer || 'SSP').toUpperCase().slice(0, 10),
+          String(rec.patient_name || '').trim().toUpperCase().slice(0, 60),
+          pacIdade,
+          pacUnid,
+          pacSexo,
+          String(rec.cid || '').trim().toUpperCase().slice(0, 10),
+          usoProl,
+          recTipo,
+          qtdPresc
+        ], 8000);
+        syncedCount++;
+      }
+    } catch (vpErr) {
+      console.error(`[Digifarma Controlado] ⚠️ Erro ao gravar VENDAS_PSICOTROPICOS (Venda #${vendaNotaId}, Prod ${produtoId}):`, vpErr.message);
+    }
+
+    // 3. Gravar lotes em ITEM_VENDAS_LOTES e baixar saldo em LOTES
+    const lotsToRecord = Array.isArray(rec.selected_lots) && rec.selected_lots.length > 0
+      ? rec.selected_lots.filter(l => String(l.batch_lot || '').trim() && Number(l.quantity || 0) > 0)
+      : (String(rec.batch_lot || '').trim()
+          ? [{ lote_id: null, batch_lot: String(rec.batch_lot).trim(), quantity: parseFloat(rec.quantity || 1) || 1, registro_ms: regMsDigits }]
+          : []);
+
+    for (const lot of lotsToRecord) {
+      try {
+        const numLote = String(lot.batch_lot || '').trim().slice(0, 20);
+        const lotQty = parseFloat(lot.quantity || 1) || 1;
+        const lotMs = String(lot.registro_ms || regMsDigits || '').replace(/\D/g, '').slice(0, 13) || null;
+        let loteId = lot.lote_id ? parseInt(lot.lote_id, 10) : null;
+
+        if (!loteId || isNaN(loteId)) {
+          try {
+            const foundLot = await queryFn(
+              `SELECT FIRST 1 LOTE_ID FROM LOTES WHERE PRODUTO_ID = ? AND UPPER(TRIM(NUM_LOTE)) = UPPER(TRIM(?)) ORDER BY LOTE_ID DESC`,
+              [produtoId, numLote],
+              4000
+            );
+            if (foundLot && foundLot[0]?.LOTE_ID) {
+              loteId = Number(foundLot[0].LOTE_ID);
+            }
+          } catch (_) {}
+        }
+
+        const genIvl = await queryFn('SELECT GEN_ID(GEN_ITEM_VENDAS_LOTES, 1) AS NEW_ID FROM RDB$DATABASE', [], 5000);
+        const ivlId = genIvl?.[0]?.NEW_ID;
+        if (ivlId) {
+          await queryFn(`
+            INSERT INTO ITEM_VENDAS_LOTES (
+              ITEM_VENDAS_LOTES_ID, VENDA_NOTA_ID, ITEM_VENDA_ID,
+              PRODUTO_ID, LOTE_ID, QUANTIDADE, NUM_LOTE, REGISTRO_MS
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `, [ivlId, vendaNotaId, itemVendaId, produtoId, loteId || null, lotQty, numLote, lotMs], 6000);
+
+          if (loteId && loteId > 0) {
+            await queryFn(`
+              UPDATE LOTES
+              SET LOTE_QUANTIDADE = CASE WHEN COALESCE(LOTE_QUANTIDADE, 0) >= ? THEN LOTE_QUANTIDADE - ? ELSE 0 END
+              WHERE LOTE_ID = ?
+            `, [lotQty, lotQty, loteId], 5000);
+          }
+        }
+      } catch (lotErr) {
+        console.warn(`[Digifarma Controlado] ⚠️ Aviso ao gravar ITEM_VENDAS_LOTES (Venda #${vendaNotaId}, Lote ${lot.batch_lot}):`, lotErr.message);
+      }
+    }
+  }
+
+  if (syncedCount > 0) {
+    console.log(`[Digifarma Sync] 💊 ${syncedCount} receita(s) controlada(s) + lotes + MS gravados no Digifarma (Venda #${vendaNotaId})`);
+  }
+  return { synced: syncedCount };
+}
+
+/**
  * Sincroniza uma venda finalizada do BelinhaPDV para o Digifarma
  * @param {Object} saleData Dados da venda (items, payments, totals, etc.)
  * @param {Object|null} fiscalInfo Informações da emissão fiscal (chave, protocolo, status, url)
@@ -276,6 +497,20 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
           console.error(`[Digifarma Sync] ⚠️ Erro ao atualizar PROD_SALDO do produto ${produtoId}:`, stockErr.message);
         }
       }
+    }
+
+    // 5.2 Gravar receitas controladas (VENDAS_PSICOTROPICOS), lotes (ITEM_VENDAS_LOTES) e REGISTRO_MS no Digifarma
+    try {
+      await sincronizarReceitasControladasDigifarma({
+        vendaNotaId,
+        items,
+        controlledRecipes: saleData.controlled_recipes || [],
+        saleId: sale_id,
+        localDb,
+        queryFn
+      });
+    } catch (ctrlErr) {
+      console.warn(`[Digifarma Sync] ⚠️ Aviso ao sincronizar controlados da Venda #${vendaNotaId}:`, ctrlErr.message);
     }
 
     // 5.5 Gravar parcelas no FICHARIO quando houver valor em Crediário
@@ -1026,6 +1261,7 @@ async function estornarItemVendaDigifarma({
 module.exports = {
   obterCaixaAbertoDigifarma,
   sincronizarVendaDigifarma,
+  sincronizarReceitasControladasDigifarma,
   atualizarNfceAutorizadaDigifarma,
   reprocessarVendasPendentesDigifarma,
   sincronizarMovimentacaoCaixaDigifarma,

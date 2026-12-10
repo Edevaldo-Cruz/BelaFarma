@@ -391,17 +391,28 @@ async function getProductLotsAndMs(productCode) {
         const { queryDigifarma } = require('../../services/digifarma.service');
         const prodRows = await queryDigifarma(`
           SELECT FIRST 1
-            p.PRODUTO_ID, p.PRODUTO, p.APRESENTACAO,
-            COALESCE(NULLIF(TRIM(p.REGISTRO_MS), ''), ps.REGISTRO_MS) AS REGISTRO_MS,
-            p.PSICOTROPICO, p.ANTIMICROBIANO, p.CLASS_MED,
-            COALESCE(p.LISTA, ps.LISTA) AS LISTA
-          FROM PRODUTOS p
-          LEFT JOIN PSICOTROPICOS ps ON ps.PRODUTO_ID = p.PRODUTO_ID
-          WHERE p.PRODUTO_ID = ?
-        `, [prodId], 8000);
+            PRODUTO_ID, PRODUTO, APRESENTACAO,
+            REGISTRO_MS, PSICOTROPICO, ANTIMICROBIANO, CLASS_MED, LISTA
+          FROM PRODUTOS
+          WHERE PRODUTO_ID = ?
+        `, [prodId], 5000);
         if (prodRows && prodRows.length > 0) {
           fbProd = prodRows[0];
           source = 'FIREBIRD';
+          // Fallback para tabela PSICOTROPICOS apenas se PRODUTOS.REGISTRO_MS estiver vazio (evita JOIN lento)
+          if (!String(fbProd.REGISTRO_MS || '').trim()) {
+            try {
+              const psRows = await queryDigifarma(
+                'SELECT FIRST 1 REGISTRO_MS, LISTA FROM PSICOTROPICOS WHERE PRODUTO_ID = ?',
+                [prodId],
+                3000
+              );
+              if (psRows && psRows[0]) {
+                if (psRows[0].REGISTRO_MS) fbProd.REGISTRO_MS = psRows[0].REGISTRO_MS;
+                if (!fbProd.LISTA && psRows[0].LISTA) fbProd.LISTA = psRows[0].LISTA;
+              }
+            } catch (_) {}
+          }
         }
         const lotsRows = await queryDigifarma(`
           SELECT LOTE_ID, PRODUTO_ID, NUM_LOTE, LOTE_QUANTIDADE, LOTE_FABRICACAO, LOTE_VENCIMENTO, REGISTRO_MS, ENTRADA_SAIDA
@@ -476,6 +487,15 @@ async function getProductLotsAndMs(productCode) {
   if (!registroMs) {
     const lotWithMs = mappedLots.find(l => l.registro_ms && l.registro_ms !== 'ISENTO');
     if (lotWithMs) registroMs = lotWithMs.registro_ms;
+  }
+  if (!registroMs && localProd?.registro_ms) {
+    registroMs = formatRegistroMs(localProd.registro_ms);
+  }
+  // Atualiza cache local products.registro_ms quando encontrado no Firebird
+  if (registroMs && effectiveCode && String(localProd?.registro_ms || '').replace(/\D/g, '') !== registroMs.replace(/\D/g, '')) {
+    try {
+      db.prepare('UPDATE products SET registro_ms = ? WHERE code = ?').run(registroMs.replace(/\D/g, ''), effectiveCode);
+    } catch (_) {}
   }
 
   return {

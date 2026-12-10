@@ -4493,11 +4493,12 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 sm:p-4 md:p-6 pb-20 md:pb-6 space-y-4 md:space-y-5 bg-gradient-to-b from-[#070b14] via-[#09101f] to-[#070b14]">
 
         {/* ─── BUSCA UNIFICADA NO TOPO: JÁ FOI PEDIDO? / PESQUISA DE PREÇOS ───────
-            UMA única barra (harmonização Fase 5 + main 2c1a6be). Enter ou
-            "Rastrear Pedido" abre a aba Pedidos com o rastreio de produtos
-            pedidos (quem ganhou, status, corte, estoque); "Pesquisa de
-            Preços" abre a aba Pesquisa de Preços com o mesmo termo (nome,
-            EAN ou princípio ativo), onde vivem duplicidade e equivalentes. */}
+            UMA única barra (harmonização Fase 5 + main 2c1a6be, resolução do
+            conflito com a main 872ae2bf). Enter ou "Rastrear Pedido" abre a
+            aba Pedidos com o rastreio de produtos pedidos (quem ganhou,
+            status, corte, estoque); "Pesquisa de Preços" abre a aba Pesquisa
+            de Preços com o mesmo termo (nome, EAN ou princípio ativo), onde
+            vivem duplicidade e equivalentes. */}
         {activeTab !== 'pedidos' && !modoApenasTabela && (
           <form
             onSubmit={executarRastreioPedido}
