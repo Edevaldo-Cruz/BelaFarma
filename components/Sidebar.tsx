@@ -43,6 +43,7 @@ import {
   Calendar, // Added for Purchase Calendar
   Truck, // Added for Deliveries
   ShieldAlert, // Added for Alertas ANVISA
+  PackageX, // Added for Ruptura Crítica (Issue #24)
   NotebookPen, // Added for Bloco de Notas
   RefreshCw, // Added for Digifarma Sync
   ShoppingBag, // Added for Central de Compras
@@ -254,6 +255,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => clearInterval(interval);
   }, [currentView]);
 
+  const [rupturaTotalCount, setRupturaTotalCount] = React.useState(0);
+
+  // Check ruptura total de estoque (Issue #24) — contagem do resumo do endpoint
+  React.useEffect(() => {
+    const checkRupturaTotal = async () => {
+      try {
+        const res = await fetch('/api/erp/estoque/ruptura-critica?curva=TODAS&severidade=RUPTURA_TOTAL&limit=1');
+        const data = await res.json();
+        if (data.success && data.resumo && typeof data.resumo.rupturaTotal === 'number') {
+          setRupturaTotalCount(data.resumo.rupturaTotal);
+        }
+      } catch (error) {
+        console.error('Error checking ruptura crítica summary:', error);
+      }
+    };
+    checkRupturaTotal();
+    const interval = setInterval(checkRupturaTotal, 120000); // Every 2 minutes
+    return () => clearInterval(interval);
+  }, [currentView]);
+
   const [purchasingPendingCount, setPurchasingPendingCount] = React.useState(0);
 
   // Monitora Fila de Aprovação da Central de Compras
@@ -341,6 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'caixa-provisoes', label: 'Caixa & Provisões', icon: Wallet },
     { id: 'sales-report', label: 'Relatório Vendas', icon: TrendingUp },
     { id: 'critical-stock', label: 'Estoque Crítico', icon: AlertTriangle },
+    { id: 'ruptura-critica', label: 'Ruptura Crítica', icon: PackageX },
     { id: 'system-watcher', label: 'Vigilante', icon: Activity },
     { id: 'price-manager', label: 'Gestão de Preços', icon: TrendingUp },
     { id: 'levantamento-proffer', label: 'Levantamento Proffer', icon: Scale },
@@ -427,7 +449,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const auditItem = auditMap[item.id];
     if (auditItem && auditItem.status === 'UNINSTALLED') return false;
 
-    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers']; 
+    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'ruptura-critica', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers']; 
 
     if (adminOnly.includes(item.id) && !isAdmin) return false;
     return true;
@@ -887,6 +909,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {item.id === 'anvisa-alerts' && anvisaAlertCount > 0 && !showCleanupCheckboxes && (
                       <span className="ml-auto px-2 py-0.5 text-xs font-bold text-white bg-red-600 rounded-full animate-pulse shadow-sm" title={`${anvisaAlertCount} produtos em estoque proibidos pela ANVISA`}>
                         {anvisaAlertCount}
+                      </span>
+                    )}
+                    {item.id === 'ruptura-critica' && rupturaTotalCount > 0 && !showCleanupCheckboxes && (
+                      <span className="ml-auto px-2 py-0.5 text-xs font-bold text-white bg-red-600 rounded-full animate-pulse shadow-sm" title={`${rupturaTotalCount} produtos em ruptura total de estoque`}>
+                        {rupturaTotalCount}
                       </span>
                     )}
                     {item.id === 'central-compras' && purchasingPendingCount > 0 && !showCleanupCheckboxes && (

@@ -53,6 +53,7 @@ import { PwaUpdater } from "./components/PwaUpdater";
 import { MobileHeader } from "./components/MobileHeader";
 import { SalesReport } from "./components/SalesReport";
 import { CriticalStockManager } from "./components/CriticalStockManager";
+import { RupturaCriticaTabela } from "./components/erp/RupturaCriticaTabela";
 import { SystemWatcher } from "./components/SystemWatcher";
 import { PriceManager } from "./components/PriceManager";
 import { LevantamentoProffer } from "./components/LevantamentoProffer";
@@ -1849,6 +1850,9 @@ const App: React.FC = () => {
               )}
               {currentView === 'critical-stock' && user.role === UserRole.ADM && (
                 <CriticalStockManager />
+              )}
+              {currentView === 'ruptura-critica' && user.role === UserRole.ADM && (
+                <RupturaCriticaTabela />
               )}
               {currentView === 'system-watcher' && user.role === UserRole.ADM && (
                 <SystemWatcher />

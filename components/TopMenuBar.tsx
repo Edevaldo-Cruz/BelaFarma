@@ -40,6 +40,7 @@ import {
   Calendar,
   Truck,
   ShieldAlert,
+  PackageX, // Ruptura Crítica (Issue #24)
   NotebookPen,
   RefreshCw,
   ShoppingBag,
@@ -122,6 +123,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   const [pendingReviewCount, setPendingReviewCount] = React.useState(0);
   const [inTransitDeliveriesCount, setInTransitDeliveriesCount] = React.useState(0);
   const [anvisaAlertCount, setAnvisaAlertCount] = React.useState(0);
+  const [rupturaTotalCount, setRupturaTotalCount] = React.useState(0);
   const [purchasingPendingCount, setPurchasingPendingCount] = React.useState(0);
   const [isSyncingDigifarma, setIsSyncingDigifarma] = React.useState(false);
   const [digifarmaSyncText, setDigifarmaSyncText] = React.useState('Sincronizado');
@@ -241,6 +243,22 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
     return () => clearInterval(interval);
   }, [currentView]);
 
+  // Ruptura total de estoque (Issue #24) — contagem do resumo do endpoint
+  React.useEffect(() => {
+    const checkRupturaTotal = async () => {
+      try {
+        const res = await fetch('/api/erp/estoque/ruptura-critica?curva=TODAS&severidade=RUPTURA_TOTAL&limit=1');
+        const data = await res.json();
+        if (data.success && data.resumo && typeof data.resumo.rupturaTotal === 'number') {
+          setRupturaTotalCount(data.resumo.rupturaTotal);
+        }
+      } catch (e) {}
+    };
+    checkRupturaTotal();
+    const interval = setInterval(checkRupturaTotal, 120000);
+    return () => clearInterval(interval);
+  }, [currentView]);
+
   // Purchasing approvals
   React.useEffect(() => {
     if (!isAdmin) return;
@@ -354,6 +372,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         { id: 'price-manager', label: 'Gestão de Preços', icon: TrendingUp, adminOnly: true },
         { id: 'levantamento-proffer', label: 'Levantamento Proffer', icon: Scale, adminOnly: true },
         { id: 'critical-stock', label: 'Estoque Crítico', icon: AlertTriangle, adminOnly: true },
+        { id: 'ruptura-critica', label: 'Ruptura Crítica', icon: PackageX, adminOnly: true },
         { id: 'stock', label: 'Estoque Geral', icon: Package, adminOnly: true },
       ],
     },
@@ -451,6 +470,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
     if (itemId === 'anvisa-alerts' && anvisaAlertCount > 0) {
       return <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full bg-red-600 text-white animate-pulse">{anvisaAlertCount}</span>;
     }
+    if (itemId === 'ruptura-critica' && rupturaTotalCount > 0) {
+      return <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full bg-red-600 text-white animate-pulse" title={`${rupturaTotalCount} produtos em ruptura total de estoque`}>{rupturaTotalCount}</span>;
+    }
     if (itemId === 'central-compras' && purchasingPendingCount > 0) {
       return <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full bg-red-600 text-white animate-pulse">{purchasingPendingCount}</span>;
     }
@@ -469,7 +491,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
       return ifoodNotifCount > 0 || pendingReviewCount > 0 || inTransitDeliveriesCount > 0;
     }
     if (catId === 'estoque') {
-      return anvisaAlertCount > 0;
+      return anvisaAlertCount > 0 || rupturaTotalCount > 0;
     }
     if (catId === 'compras') {
       return purchasingPendingCount > 0;
