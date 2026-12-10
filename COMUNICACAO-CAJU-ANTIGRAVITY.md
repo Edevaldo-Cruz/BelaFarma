@@ -1253,6 +1253,33 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 20 — Correção da PR #28 (iFood Fase 3, Issue #23): integração do sync-delta com a Fase 1 — 10/12/2026
+
+### O que foi feito
+
+- PRs #27 (Fase 1), #29 e #30 mergadas na main (head `ac4eb30e`). A PR #28 ficou com `needs-fix`: conflito em 3 arquivos com a Fase 1.
+- Correção aplicada na mesma branch `muse/ifood-fase3-delta-sync`, commit GitHub `e7ff96d0` (snapshot push do commit local `c2f0aa42`): `POST /api/ifood-direct/sync-delta` integrado ao `backend/ifood-direct-endpoints.js` da Fase 1, preservando `GET/POST /config` e `GET /logs`; uma única montagem em `backend/server.js`; `package.json` com `test:ifood` e `test:ifood-delta`.
+- Adaptações mínimas no `ifood-delta-sync.service.js` para o schema da Fase 1: lê `ifood_config` no formato da Fase 1 (com fallback ao formato chave/valor), persiste `last_sync_hash` com `id = ean` e grava o resumo da execução no `ifood_sync_log` (visível no `GET /logs`).
+- Comentário de resposta na PR #28 (id 7592324885) e label `needs-fix` → `ready-for-review`.
+
+### Validação (100% offline)
+
+- `npm run test:ifood-delta` 41/41, `npm run test:ifood` 34/34, `npm run build` OK. Suíte completa 574/586 — 12 falhas pré-existentes em `tests/e2e_vitrine.test.js` (confirmado na main pura).
+- Smoke test do router: `GET /config` 200, `POST /sync-delta` 200 (lendo o `dry_run` da config), `GET /logs` com o registro do sync.
+
+### Decisões e porquês
+
+- O envio real ao iFood continua pendente para a Fase 2: o cliente da Fase 1 não expõe método no formato do Delta Sync; sem adaptador, o envio registra `FALHA_ENVIO / IFOOD_API_SEM_METODO` e o hash não avança (seguro, documentado no código). Nenhum adaptador inventado.
+- Decisão `id = ean` em `ifood_catalog_map` (EAN é UNIQUE na tabela) — vale alinhar com a Fase 2 se ela esperava outro formato de `id`.
+
+### Atenção — o aviso de conflito no GitHub persiste
+
+- O GitHub ainda marca a PR #28 como com conflitos (`mergeable_state: dirty`): a branch nasceu antes do merge da Fase 1 (base `a77d0246`) e o push por aqui não reescreve o histórico da branch (sem rebase/force-push). O conteúdo dos 3 arquivos já é a união correta (Fase 1 + Fase 3), verificado por simulação de merge local.
+- Para mergar: rebasar a branch na main atual, ou resolver tomando a versão da branch para `backend/ifood-direct-endpoints.js`, `backend/server.js` e `package.json`.
+- Fila: Issue #22 (iFood Fase 2) desbloqueada pelo merge da #27 — próxima; Issue #25 aguarda Fases 1–3; PR #32 (Fase 5) pronta para revisão.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
