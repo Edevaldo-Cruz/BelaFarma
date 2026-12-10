@@ -33,6 +33,9 @@ interface Props {
   onNavegarTab?: (tabId: string) => void;
   onIncluirListaSemanal?: (produto: any, quantidade: number) => Promise<void>;
   onAlternarJaPedido?: (produto: any, e: React.MouseEvent) => void;
+  // Issue #31 (Fase 5): termo vindo da busca global no topo do portal.
+  termoInicial?: string;
+  termoInicialNonce?: number;
 }
 
 export const BelaPedPesquisaPrecosTab: React.FC<Props> = ({
@@ -42,7 +45,9 @@ export const BelaPedPesquisaPrecosTab: React.FC<Props> = ({
   user,
   onNavegarTab,
   onIncluirListaSemanal,
-  onAlternarJaPedido
+  onAlternarJaPedido,
+  termoInicial,
+  termoInicialNonce
 }) => {
   const [termoBusca, setTermoBusca] = useState('');
   const [carregando, setCarregando] = useState(false);
@@ -113,6 +118,16 @@ export const BelaPedPesquisaPrecosTab: React.FC<Props> = ({
       setCarregando(false);
     }
   };
+
+  // Issue #31 (Fase 5): termo vindo da busca global no topo do portal.
+  // O nonce força a reexecução mesmo quando o termo se repete.
+  useEffect(() => {
+    if (termoInicialNonce && termoInicial && termoInicial.trim()) {
+      setTermoBusca(termoInicial);
+      buscarProduto(termoInicial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [termoInicialNonce]);
 
   const handleCopiarEan = (ean: string) => {
     if (!ean) return;
@@ -397,6 +412,47 @@ export const BelaPedPesquisaPrecosTab: React.FC<Props> = ({
                 <p className="text-xs text-slate-400 font-medium">
                   {resultado.produto.apresentacao}
                 </p>
+              )}
+
+              {/* Fase 5: princípio ativo, equivalentes e gancho de duplicidade */}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                {resultado.produto.principio_ativo && (
+                  <span className="px-2 py-0.5 rounded-md bg-cyan-950 text-cyan-300 font-bold border border-cyan-800" title="Princípio ativo do produto">
+                    Princípio ativo: {resultado.produto.principio_ativo}
+                  </span>
+                )}
+                {resultado.busca?.por_principio_ativo && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 font-bold border border-slate-700" title="Este produto foi localizado pelo princípio ativo">
+                    Encontrado por princípio ativo
+                  </span>
+                )}
+                {resultado.equivalentes?.tem_grupo ? (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 font-bold border border-emerald-800" title="Equivalentes com estoque no grupo">
+                    <Layers className="w-3 h-3 inline mr-1" />
+                    {resultado.equivalentes.equivalentes_com_estoque?.length || 0} equivalente(s) com estoque
+                    {resultado.equivalentes.coberto_por_equivalente ? ' — falta coberta por equivalente' : ''}
+                    {` (grupo: ${resultado.equivalentes.saldo_total_grupo || 0} un)`}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 font-bold border border-slate-700" title="Nenhum grupo de equivalentes cadastrado para este produto">
+                    Sem equivalentes cadastrados
+                  </span>
+                )}
+                {resultado.duplicidade && !resultado.duplicidade.verificada && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-950/60 text-amber-300 font-bold border border-amber-800" title="Verificação de duplicidade da Fase 4 ainda não disponível">
+                    Duplicidade: verificação automática pendente (Fase 4)
+                  </span>
+                )}
+              </div>
+              {resultado.equivalentes?.equivalentes_com_estoque?.length > 0 && (
+                <div className="mt-2 text-xs text-slate-300">
+                  <span className="font-bold text-slate-400">Equivalentes em estoque: </span>
+                  {resultado.equivalentes.equivalentes_com_estoque.map((eq: any) => (
+                    <span key={eq.ean} className="mr-3 whitespace-nowrap">
+                      {eq.descricao} ({eq.saldo} un)
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
 
