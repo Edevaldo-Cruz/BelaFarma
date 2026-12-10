@@ -339,7 +339,7 @@ class IfoodApiClient {
   // ---------------------------------------------------------------------------
 
   /** Lista os catálogos de um merchant. */
-  listarCatalogos(merchantId) {
+  async listarCatalogos(merchantId) {
     exigirMerchantId(merchantId);
     return this.request({
       method: 'GET',
@@ -348,7 +348,7 @@ class IfoodApiClient {
   }
 
   /** Lista os itens de um catálogo. */
-  listarItensCatalogo(merchantId, catalogId) {
+  async listarItensCatalogo(merchantId, catalogId) {
     exigirMerchantId(merchantId);
     if (!catalogId) throw new Error('iFood: listarItensCatalogo exige catalogId.');
     return this.request({
@@ -364,7 +364,7 @@ class IfoodApiClient {
    * @param {string} merchantId
    * @param {object} payload `{ catalogId, itemId, price }`.
    */
-  atualizarPrecoItem(merchantId, payload = {}) {
+  async atualizarPrecoItem(merchantId, payload = {}) {
     exigirMerchantId(merchantId);
     exigirItemCatalogo(payload, ['catalogId', 'itemId', 'price']);
     if (typeof payload.price !== 'number' || !Number.isFinite(payload.price) || payload.price < 0) {
@@ -385,7 +385,7 @@ class IfoodApiClient {
    * @param {string} merchantId
    * @param {object} payload `{ catalogId, itemId, stock }`.
    */
-  atualizarEstoqueItem(merchantId, payload = {}) {
+  async atualizarEstoqueItem(merchantId, payload = {}) {
     exigirMerchantId(merchantId);
     exigirItemCatalogo(payload, ['catalogId', 'itemId', 'stock']);
     if (!Number.isInteger(payload.stock) || payload.stock < 0) {
@@ -406,7 +406,7 @@ class IfoodApiClient {
    * @param {string} merchantId
    * @param {object} payload `{ catalogId, itemId, status }`.
    */
-  atualizarStatusItem(merchantId, payload = {}) {
+  async atualizarStatusItem(merchantId, payload = {}) {
     exigirMerchantId(merchantId);
     exigirItemCatalogo(payload, ['catalogId', 'itemId', 'status']);
     if (typeof payload.status !== 'string' || payload.status.trim() === '') {
