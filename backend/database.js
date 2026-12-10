@@ -772,6 +772,7 @@ try {
         max_variacao_alerta_pct REAL NOT NULL DEFAULT 20.0,
         dias_analise_abc INTEGER NOT NULL DEFAULT 60,
         matriz_margens_json TEXT NOT NULL,
+        margens_abc_json TEXT,
         atualizado_em TEXT NOT NULL
       );
 
@@ -891,6 +892,14 @@ try {
     try { db.exec("ALTER TABLE digifarma_products_cache ADD COLUMN promocao_vista TEXT DEFAULT 'N'"); } catch(e) {}
     try { db.exec("ALTER TABLE digifarma_products_cache ADD COLUMN promocao_convenio TEXT DEFAULT 'N'"); } catch(e) {}
 
+    // Fase 2: margens ABC do motor assimétrico (configuráveis em pricing_rules).
+    try {
+      db.prepare('SELECT margens_abc_json FROM pricing_rules LIMIT 1').get();
+    } catch (e) {
+      db.exec('ALTER TABLE pricing_rules ADD COLUMN margens_abc_json TEXT');
+      console.log('Added margens_abc_json column to pricing_rules table.');
+    }
+
     // Inserir regras padrão de precificação se não existirem
     try {
       const existingRules = db.prepare('SELECT id FROM pricing_rules WHERE id = ?').get('default');
@@ -903,12 +912,17 @@ try {
           perfumaria: { A: 28.0, B: 38.0, C: 48.0 },
           outros: { A: 22.0, B: 30.0, C: 40.0 }
         };
+        // Margens do motor assimétrico (Fase 2): alvo/mínima por curva ABC.
+        const defaultMargensAbc = {
+          alvo: { A: 0.28, B: 0.35, C: 0.50 },
+          minima: { A: 0.22, B: 0.28, C: 0.40 }
+        };
         db.prepare(`
           INSERT INTO pricing_rules (
             id, aliquota_impostos_pct, despesas_operacionais_pct, taxa_cartao_pct,
             margem_minima_absoluta_pct, max_variacao_alerta_pct, dias_analise_abc,
-            matriz_margens_json, atualizado_em
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            matriz_margens_json, margens_abc_json, atualizado_em
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           'default',
           4.0,   // 4% impostos (PIS/COFINS monofásico e ICMS-ST médio farmácia simples/presumido)
@@ -918,6 +932,7 @@ try {
           20.0,  // 20% variação máxima antes de sinalizar alerta
           60,    // 60 dias para Curva ABC
           JSON.stringify(defaultMatriz),
+          JSON.stringify(defaultMargensAbc),
           new Date().toISOString()
         );
         console.log('✅ Regras padrão de precificação inseridas em pricing_rules.');

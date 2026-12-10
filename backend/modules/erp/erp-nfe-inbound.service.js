@@ -2,14 +2,22 @@
  * Belinha ERP - NF-e Inbound Service
  * Processa arquivos XML de notas fiscais eletrônicas de compra (Mod. 55),
  * extrai dados fiscais completos para SPED Fiscal e SINTEGRA (Convênio ICMS 57/95),
- * analisa histórico de custos, preserva margem e executa repasse automático de preços
- * (aumento imediato em alta de CMV e repasse de desconto em quedas >= 15%).
+ * analisa histórico de custos e executa repasse de preços pelo motor de
+ * precificação dinâmica assimétrica (Fase 2): alta > 3% repassa na hora, 1ª queda
+ * > 8% segura o preço, 2ª queda repassa 50%, banda neutra -8% a +3% mantém o preço.
+ * O estado do motor (custo de referência + sequência de quedas) persiste no SQLite
+ * local (product_pricing_state); nada é gravado em CAB_NOTAS / ITEM_NOTAS.
  */
 
 const { XMLParser } = require('fast-xml-parser');
 const { db, initErpDatabase } = require('./erp-database');
 const { obterProdutoPorCodigo, obterProdutoPorCodigoSync, cadastrarProduto } = require('./erp-products.service');
-const { roundUpToAcceptedCents, calcularPrecoSugeridoMarkup } = require('../../services/pricing-customizations.service');
+const {
+  calcularPrecoAssimetrico,
+  carregarEstadoProduto,
+  processarNovaCompra,
+  TAXAS_VARIAVEIS_PADRAO
+} = require('../../services/asymmetric-pricing.service');
 const { atualizarPrecoVendaDigifarma } = require('../../services/digifarma.service');
 const { espelharXmlNfeEntrada } = require('../../services/digifarma-xml-mirror-entrada.service');
 
@@ -58,48 +66,79 @@ function converterCfopEntrada(cfopOriginal, fornecedorUf = 'MG') {
 }
 
 /**
- * Calcula o novo preço de venda preservando rigorosamente a margem de contribuição atual
- * @param {Object} params { currentCost, currentSalePrice, finalUnitCost, categoryId }
- * @returns {number} Preço sugerido comercialmente
+ * Calcula o repasse de preço de um item da NF-e pelo motor assimétrico (Fase 2).
+ * Somente leitura: o preview não persiste nada — o estado só é atualizado na
+ * confirmação da importação (processarNovaCompra). Retorna o resultado do motor
+ * com a ação legada correspondente (cost_action) para a tela de conferência.
+ *
+ * @param {Object} params { productCode, nome, curvaAbc, custoReposicao, precoVendaAtual }
+ * @returns {Object} { resultado, costAction, suggestedSalePrice, applyRepricing }
  */
-function calcularNovoPrecoVendaPreservandoMargem({ currentCost, currentSalePrice, finalUnitCost, categoryId = 0 }) {
-  const c = Number(finalUnitCost) || 0;
-  if (c <= 0) return 0;
-
-  const costRef = Number(currentCost) || 0;
-  const priceRef = Number(currentSalePrice) || 0;
-
-  if (costRef > 0 && priceRef > 0) {
-    const markupMultiplier = priceRef / costRef;
-    const precoCalculado = c * markupMultiplier;
-    return roundUpToAcceptedCents(precoCalculado);
+function calcularRepasseAssimetrico({ productCode, nome, curvaAbc, custoReposicao, precoVendaAtual }) {
+  const custo = Number(custoReposicao) || 0;
+  const precoAtual = Number(precoVendaAtual) || 0;
+  if (custo <= 0) {
+    return {
+      resultado: null,
+      costAction: precoAtual > 0 ? 'STABLE' : 'NEW_PRODUCT',
+      suggestedSalePrice: precoAtual,
+      applyRepricing: false
+    };
   }
 
-  // Se o item não possuía preço ou custo anterior, usa o motor oficial de markup da categoria
-  return calcularPrecoSugeridoMarkup(c, categoryId);
+  const estado = productCode ? carregarEstadoProduto(db, productCode) : null;
+  const produtoNovo = !estado;
+  const resultado = calcularPrecoAssimetrico({
+    custoReposicao: custo,
+    custoReferenciaAtual: produtoNovo ? 0 : estado.custo_referencia_atual,
+    sequenciaQuedas: produtoNovo ? 0 : estado.sequencia_quedas,
+    curvaAbc: curvaAbc || (estado ? estado.curva_abc : 'C'),
+    taxasVariaveis: estado ? estado.taxas_variaveis : TAXAS_VARIAVEIS_PADRAO,
+    tetoPreco: estado ? estado.teto_preco : 0,
+    historicoCompras: estado ? estado.historico_compras : []
+  });
+
+  // Decisão do motor -> ação legada da tela de conferência.
+  // QUEDA_PRIMEIRA e NEUTRA mantêm o preço de venda atual (não o preço do motor).
+  let costAction = 'STABLE';
+  let suggestedSalePrice = precoAtual;
+  let applyRepricing = false;
+  if (resultado.decisao === 'NOVO_PRODUTO') {
+    costAction = 'NEW_PRODUCT';
+    suggestedSalePrice = resultado.preco_final;
+    applyRepricing = precoAtual <= 0 || resultado.preco_final !== precoAtual;
+  } else if (resultado.decisao === 'ALTA') {
+    costAction = 'INCREASE';
+    suggestedSalePrice = resultado.preco_final;
+    applyRepricing = true;
+  } else if (resultado.decisao === 'QUEDA_REPETIDA') {
+    costAction = 'DECREASE_8PCT';
+    suggestedSalePrice = resultado.preco_final;
+    applyRepricing = true;
+  }
+
+  return { resultado, costAction, suggestedSalePrice, applyRepricing };
 }
 
 /**
- * Obtém o custo de referência que determinou o preço de venda atual do produto
- * Busca prioritariamente no histórico de alterações ou fallback no cadastro
+ * DEPRECADO (Fase 2): a regra antiga de repasse por multiplicador de markup
+ * (preço/custo) foi substituída pelo motor assimétrico. Mantido por
+ * compatibilidade para quem importava esta função: delega ao motor com a
+ * curva B e taxas padrão, sem acesso ao estado persistido do produto.
+ * @param {Object} params { currentCost, currentSalePrice, finalUnitCost, categoryId }
+ * @returns {number} Preço sugerido pelo motor assimétrico.
  */
-function obterCustoReferenciaPreco(productCode, currentCostCadastrado) {
-  try {
-    const row = db.prepare(`
-      SELECT cost_price_new, sale_price_new
-      FROM product_price_cost_history
-      WHERE product_code = ?
-      ORDER BY created_at DESC
-      LIMIT 1
-    `).get(productCode);
-
-    if (row && Number(row.cost_price_new) > 0) {
-      return Number(row.cost_price_new);
-    }
-  } catch (err) {
-    // ignora se tabela ainda não tiver dados
-  }
-  return Number(currentCostCadastrado) || 0;
+function calcularNovoPrecoVendaPreservandoMargem({ currentCost, currentSalePrice, finalUnitCost, categoryId = 0 }) {
+  const custo = Number(finalUnitCost) || 0;
+  if (custo <= 0) return 0;
+  const resultado = calcularPrecoAssimetrico({
+    custoReposicao: custo,
+    custoReferenciaAtual: Number(currentCost) || 0,
+    sequenciaQuedas: 0,
+    curvaAbc: 'B',
+    taxasVariaveis: TAXAS_VARIAVEIS_PADRAO
+  });
+  return resultado.preco_final;
 }
 
 /**
@@ -250,55 +289,61 @@ async function processarPreviewNfe(xmlContent) {
     const currentSalePrice = matchedProduct ? Number(matchedProduct.sale_price || 0) : 0;
     const categoryId = matchedProduct ? Number(matchedProduct.category_id || 0) : 0;
 
-    // Busca o custo de referência da última correção de preço para medir a queda/aumento com precisão
-    const baseReferenceCost = matchedProduct 
-      ? obterCustoReferenciaPreco(matchedProduct.code, currentCost)
+    // Repasse de preços pelo motor assimétrico (Fase 2). O preview só lê o estado
+    // (product_pricing_state); nada é persistido aqui — a confirmação persiste.
+    const baseReferenceCost = matchedProduct
+      ? (carregarEstadoProduto(db, matchedProduct.code)?.custo_referencia_atual || currentCost)
       : 0;
-
     const referenceCostToUse = baseReferenceCost > 0 ? baseReferenceCost : currentCost;
 
-    // Cálculo das diferenças e da regra de repasse de preços
     let costVariationPct = 0;
     let costDifferenceVal = 0;
-    let costAction = 'STABLE'; // 'INCREASE' | 'DECREASE_15PCT' | 'STABLE' | 'NEW_PRODUCT'
+    let costAction = 'STABLE'; // 'INCREASE' | 'DECREASE_8PCT' | 'STABLE' | 'NEW_PRODUCT'
     let suggestedSalePrice = currentSalePrice;
     let applyRepricing = false;
+    let sequenciaQuedas = 0;
+    let novoCustoRef = referenceCostToUse;
+    let motivoRepasse = '';
+    let alertasRepasse = [];
 
-    if (referenceCostToUse > 0 && vUnCom > 0 && currentSalePrice > 0) {
+    if (referenceCostToUse > 0 && vUnCom > 0) {
       costDifferenceVal = Math.round((vUnCom - referenceCostToUse) * 100) / 100;
       costVariationPct = Math.round(((vUnCom - referenceCostToUse) / referenceCostToUse) * 1000) / 10;
 
-      if (vUnCom > referenceCostToUse) {
-        // 1. Aumento de CMV -> Repasse obrigatório para cima (Preserva Margem)
-        costAction = 'INCREASE';
-        suggestedSalePrice = calcularNovoPrecoVendaPreservandoMargem({
-          currentCost: referenceCostToUse,
-          currentSalePrice,
-          finalUnitCost: vUnCom,
-          categoryId
-        });
-        applyRepricing = true;
-      } else if (costVariationPct <= -15.0) {
-        // 2. Queda de custo >= 15% -> Repasse de desconto (Preserva Margem e estimula venda)
-        costAction = 'DECREASE_15PCT';
-        suggestedSalePrice = calcularNovoPrecoVendaPreservandoMargem({
-          currentCost: referenceCostToUse,
-          currentSalePrice,
-          finalUnitCost: vUnCom,
-          categoryId
-        });
-        applyRepricing = true;
-      } else {
-        // 3. Variação pequena (< 15% de queda) -> Mantém preço estável
-        costAction = 'STABLE';
-        suggestedSalePrice = currentSalePrice;
-        applyRepricing = false;
+      const repasse = calcularRepasseAssimetrico({
+        productCode: matchedProduct ? matchedProduct.code : null,
+        nome: xProd,
+        curvaAbc: matchedProduct ? (matchedProduct.curve || 'C') : 'C',
+        custoReposicao: vUnCom,
+        precoVendaAtual: currentSalePrice
+      });
+      costAction = repasse.costAction;
+      suggestedSalePrice = repasse.suggestedSalePrice;
+      applyRepricing = repasse.applyRepricing;
+      if (repasse.resultado) {
+        sequenciaQuedas = repasse.resultado.sequencia_quedas;
+        novoCustoRef = repasse.resultado.novo_custo_ref;
+        motivoRepasse = repasse.resultado.motivo_decisao;
+        alertasRepasse = repasse.resultado.alertas;
       }
     } else if (vUnCom > 0) {
       // Produto novo ou sem preço cadastrado
-      costAction = 'NEW_PRODUCT';
-      suggestedSalePrice = calcularPrecoSugeridoMarkup(vUnCom, categoryId);
-      applyRepricing = true;
+      const repasse = calcularRepasseAssimetrico({
+        productCode: matchedProduct ? matchedProduct.code : null,
+        nome: xProd,
+        curvaAbc: matchedProduct ? (matchedProduct.curve || 'C') : 'C',
+        custoReposicao: vUnCom,
+        precoVendaAtual: currentSalePrice
+      });
+      costAction = repasse.costAction;
+      suggestedSalePrice = repasse.suggestedSalePrice;
+      applyRepricing = repasse.applyRepricing;
+      if (repasse.resultado) {
+        sequenciaQuedas = repasse.resultado.sequencia_quedas;
+        novoCustoRef = repasse.resultado.novo_custo_ref;
+        motivoRepasse = repasse.resultado.motivo_decisao;
+        alertasRepasse = repasse.resultado.alertas;
+      }
     }
 
     processedItems.push({
@@ -337,13 +382,17 @@ async function processarPreviewNfe(xmlContent) {
       last_cost: referenceCostToUse,
       current_sale_price: currentSalePrice,
 
-      // Motor de Repasse de Preços
+      // Motor de Repasse de Preços (assimétrico, Fase 2)
       cost_difference_val: costDifferenceVal,
       cost_difference_pct: costVariationPct,
       cost_variation_pct: costVariationPct,
       cost_action: costAction,
       suggested_sale_price: suggestedSalePrice,
       apply_repricing: applyRepricing,
+      sequencia_quedas: sequenciaQuedas,
+      novo_custo_ref: novoCustoRef,
+      motivo_repasse: motivoRepasse,
+      alertas_repasse: alertasRepasse,
 
       // Conversão padrão (1x1)
       conversion_factor: 1,
@@ -639,17 +688,44 @@ async function confirmarImportacaoNfe(payload) {
         targetProductCode
       );
 
-      // 3. Aplica Repasse de Preço se aprovado pelo usuário
-      const shouldApplyRepricing = Boolean(it.apply_repricing) && Number(it.suggested_sale_price) > 0;
-      if (shouldApplyRepricing) {
-        const novoPrecoVenda = Number(it.suggested_sale_price);
-        const precoVendaAnterior = Number(it.current_sale_price || 0);
-        const custoAnterior = Number(it.last_cost || it.current_cost || 0);
-        const varPct = Number(it.cost_difference_pct || it.cost_variation_pct || 0);
+      // 3. Motor assimétrico (Fase 2): registra a compra no histórico do produto,
+      //    atualiza o custo de referência / sequência de quedas em
+      //    product_pricing_state e decide o preço. A compra é registrada mesmo
+      //    quando o preço é mantido (1ª queda / banda neutra), porque a sequência
+      //    de quedas precisa avançar. O preço só é aplicado se o preview aprovou
+      //    o repasse (it.apply_repricing) e o preço do motor diferir do atual.
+      const precoVendaAnterior = Number(it.current_sale_price || 0);
+      const custoAnterior = Number(it.last_cost || it.current_cost || 0);
+      const varPct = Number(it.cost_difference_pct || it.cost_variation_pct || 0);
+      let curvaProduto = 'C';
+      try {
+        const rowCurva = db.prepare('SELECT curve FROM products WHERE code = ?').get(targetProductCode);
+        if (rowCurva && rowCurva.curve) curvaProduto = String(rowCurva.curve).toUpperCase();
+      } catch (errCurva) { /* mantém 'C' */ }
 
+      let resultadoMotor = null;
+      try {
+        resultadoMotor = processarNovaCompra(db, {
+          produtoId: targetProductCode,
+          nome: it.description,
+          curvaAbc: curvaProduto,
+          quantidade: qtdConvertida,
+          custoUnitarioLiquido: custoFinalUnitario,
+          data: String(issue_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10)
+        });
+      } catch (errMotor) {
+        console.warn(`[NF-e Inbound] Motor assimétrico indisponível p/ ${targetProductCode}: ${errMotor.message}. Preço mantido.`);
+      }
+
+      const novoPrecoVenda = resultadoMotor ? Number(resultadoMotor.preco_final) : Number(it.suggested_sale_price);
+      const shouldApplyRepricing = Boolean(it.apply_repricing)
+        && Number(novoPrecoVenda) > 0
+        && Number(novoPrecoVenda) !== precoVendaAnterior;
+      if (shouldApplyRepricing) {
         let triggerType = 'MANUAL';
         if (it.cost_action === 'INCREASE') triggerType = 'AUMENTO_CMV';
-        else if (it.cost_action === 'DECREASE_15PCT') triggerType = 'QUEDA_15PCT';
+        else if (it.cost_action === 'DECREASE_8PCT') triggerType = 'QUEDA_8PCT_REPASSE_50';
+        else if (it.cost_action === 'DECREASE_15PCT') triggerType = 'QUEDA_15PCT'; // previews antigos
         else if (it.cost_action === 'NEW_PRODUCT') triggerType = 'NOVO_PRODUTO';
 
         // Atualiza preço de venda no SQLite
