@@ -378,6 +378,31 @@ class DivimedRobot {
       }
 
       const produtoId = cotacao.produtoId;
+      const eanLimpo = String(cotacao.ean || ean || '').trim();
+      const descricaoRef = cotacao.descricao || descricaoProduto || '';
+
+      // P0 checkout (Lote 2, padrão PR #2): registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DivimedRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DivimedRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
+      // O snapshot acima navega para #/carrinho; volta para a tela de compra
+      // antes de digitar a quantidade no input #qty-<produtoId>.
+      try {
+        await this._garantirTelaComprar();
+      } catch (eTela) {
+        console.warn('[DivimedRobot] Não foi possível voltar à tela de compra antes da adição:', eTela.message);
+      }
+
       const selectorInput = `#qty-${produtoId}`;
       const inputFound = await this.page.waitForSelector(selectorInput, { timeout: 6000 }).catch(() => null);
 
@@ -389,15 +414,6 @@ class DivimedRobot {
         await this.page.keyboard.press('Backspace');
         await this.page.type(selectorInput, String(qtdNum), { delay: 20 });
         await this.page.keyboard.press('Enter');
-        await new Promise(r => setTimeout(r, 1200));
-
-        return {
-          sucesso: true,
-          ean,
-          produtoId,
-          quantidade: qtdNum,
-          motivo: 'Adicionado com sucesso no carrinho da Divimed'
-        };
       } else {
         const added = await this.page.evaluate(async (pId, qtd) => {
           const inp = document.querySelector(`#qty-${pId}`);
@@ -410,15 +426,78 @@ class DivimedRobot {
           return false;
         }, produtoId, qtdNum);
 
+        if (!added) {
+          return {
+            sucesso: false,
+            ean,
+            produtoId,
+            quantidade: qtdNum,
+            motivo: 'Campo de quantidade não localizado'
+          };
+        }
+      }
+
+      // P0 checkout: aguarda a contagem mudar em vez de assumir sucesso;
+      // a confirmação é feita relendo o carrinho abaixo.
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const botoes = Array.from(document.querySelectorAll('button, a, div'));
+          const btn = botoes.find(b => {
+            const t = (b.innerText || '').trim();
+            return t.includes('Carrinho') && /\d+/.test(t);
+          });
+          if (!btn) return false;
+          const m = (btn.innerText || '').match(/(\d+)\s*Carrinho|Carrinho\s*(\d+)/);
+          const n = m ? parseInt(m[1] || m[2], 10) : NaN;
+          return !isNaN(n) && n !== qtdAntes;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[DivimedRobot] Timeout aguardando mudança na contagem do carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[DivimedRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const confere = (it) => {
+        if (!it) return false;
+        if (it.produtoId && String(it.produtoId) === String(produtoId)) return true;
+        return this._itemConfereAdicao(it, eanLimpo, descricaoRef);
+      };
+      const itemAntes = itensAntes.find(confere);
+      const itemDepois = itensDepois.find(confere);
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      try {
+        await this._garantirTelaComprar();
+      } catch (_) {}
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
         return {
-          sucesso: added,
+          sucesso: true,
           ean,
           produtoId,
           quantidade: qtdNum,
-          motivo: added ? 'Adicionado com sucesso no carrinho da Divimed' : 'Campo de quantidade não localizado'
+          motivo: 'Adicionado com sucesso no carrinho da Divimed (confirmado pela releitura do carrinho)'
         };
       }
-
+      return {
+        sucesso: false,
+        ean,
+        produtoId,
+        quantidade: qtdNum,
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho da Divimed (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
+      };
     } catch (err) {
       return {
         sucesso: false,
@@ -426,6 +505,116 @@ class DivimedRobot {
         quantidade: qtdNum,
         motivo: 'Erro na adição ao carrinho: ' + err.message
       };
+    }
+  }
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho da Divimed ({ ean, quantidade, descricao, preco, produtoId }).
+   * Navega para a tela do carrinho (#/carrinho) e extrai uma linha por botão
+   * qty-btn-delete, reaproveitando os seletores que contarItensCarrinho/
+   * limparCarrinho já usam. O EAN é extraído quando aparece no texto da linha
+   * (13/14 dígitos, padrão 789...); quando não aparece, a linha é identificada
+   * pela descrição normalizada + quantidade, e a confirmação da adição usa a
+   * descrição ou o produtoId (input #qty-<produtoId>). EAN ausente vira null,
+   * nunca inventado. Retorna [] (sem lançar) se o carrinho estiver vazio ou a
+   * leitura falhar, registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string, preco: number|null, produtoId: string|null}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Divimed não iniciado.');
+    try {
+      await this.page.goto('https://divimed.artpedidoweb.com.br/#/carrinho', {
+        waitUntil: 'networkidle2',
+        timeout: 25000
+      });
+      await new Promise(r => setTimeout(r, 1500));
+
+      const itens = await this.page.evaluate(() => {
+        const bodyText = document.body.innerText || '';
+        if (
+          bodyText.includes('Carrinho vazio') ||
+          bodyText.includes('Nenhum item') ||
+          bodyText.includes('Nenhum produto adicionado')
+        ) {
+          return [];
+        }
+
+        const linhas = [];
+        const vistos = new Set();
+
+        const extrairLinha = (raiz) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const inputQtd = raiz.querySelector ? raiz.querySelector('input[id^="qty-"], input[type="number"], input.qty') : null;
+          const quantidade = inputQtd ? Math.max(1, parseInt(inputQtd.value, 10) || 1) : 1;
+          const mProdutoId = inputQtd && inputQtd.id ? inputQtd.id.match(/^qty-(.+)$/) : null;
+          const precos = Array.from(texto.matchAll(/R\$\s*([\d.]+,\d{2})/g)).map(m => parseFloat(m[1].replace(/\./g, '').replace(',', '.')));
+          const preco = precos.length > 0 && !isNaN(precos[0]) && precos[0] > 0 ? precos[0] : null;
+          const descricao = texto.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade,
+            descricao,
+            preco,
+            produtoId: mProdutoId ? mProdutoId[1] : null
+          });
+        };
+
+        const botoesRemover = Array.from(document.querySelectorAll('button.qty-btn-delete, button[class*="delete"], button[class*="trash"]'));
+        if (botoesRemover.length > 0) {
+          for (const btn of botoesRemover) {
+            let raiz = btn;
+            for (let i = 0; i < 6 && raiz.parentElement; i++) {
+              raiz = raiz.parentElement;
+              if (raiz.querySelector && raiz.querySelector('input[id^="qty-"], input[type="number"], input.qty')) break;
+            }
+            extrairLinha(raiz);
+          }
+          return linhas;
+        }
+
+        const inputsQtd = Array.from(document.querySelectorAll('input[id^="qty-"], input.qty'));
+        for (const input of inputsQtd) {
+          let raiz = input;
+          for (let i = 0; i < 6 && raiz.parentElement; i++) {
+            raiz = raiz.parentElement;
+            if ((raiz.innerText || '').includes('R$')) break;
+          }
+          extrairLinha(raiz);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[DivimedRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
     }
   }
 
@@ -436,6 +625,11 @@ class DivimedRobot {
   async contarItensCarrinho() {
     if (!this.page) throw new Error('Robô Divimed não iniciado.');
     try {
+      // P0 checkout (Lote 2, padrão PR #2): conta relendo o carrinho e só usa
+      // o selo do topo como conferência anti-falso-vazio.
+      const itens = await this.listarItensCarrinho();
+      if (itens.length > 0) return itens.length;
+
       const qtdTopo = await this.page.evaluate(() => {
         const botoes = Array.from(document.querySelectorAll('button, a, div'));
         const btnCarrinho = botoes.find(b => {
@@ -451,37 +645,18 @@ class DivimedRobot {
           }
         }
         return null;
-      });
+      }).catch(() => null);
 
-      if (qtdTopo !== null) return qtdTopo;
-
-      await this.page.goto('https://divimed.artpedidoweb.com.br/#/carrinho', {
-        waitUntil: 'networkidle2',
-        timeout: 25000
-      });
-      await new Promise(r => setTimeout(r, 1500));
-
-      const qtdTela = await this.page.evaluate(() => {
-        const bodyText = document.body.innerText || '';
-        if (
-          bodyText.includes('Carrinho vazio') ||
-          bodyText.includes('Nenhum item') ||
-          bodyText.includes('Nenhum produto adicionado')
-        ) {
-          return 0;
-        }
-
-        const lixeiras = document.querySelectorAll('button.qty-btn-delete, button[class*="delete"], button[class*="trash"]');
-        return lixeiras ? lixeiras.length : 0;
-      });
-
-      return qtdTela;
+      if (qtdTopo !== null && qtdTopo > 0) {
+        console.warn(`[DivimedRobot] Carrinho leu 0 linhas mas o selo indica ${qtdTopo}; usando o selo.`);
+        return qtdTopo;
+      }
+      return 0;
     } catch (err) {
       console.error('[DivimedRobot] Erro ao contar itens no carrinho:', err.message);
       throw err;
     }
   }
-
   /**
    * Esvazia o carrinho da Divimed e confirma 0 itens
    * @returns {Promise<{ sucesso: boolean, itensRestantes: number }>}
