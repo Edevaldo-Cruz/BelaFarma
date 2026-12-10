@@ -3156,6 +3156,17 @@ try {
       CREATE INDEX IF NOT EXISTS idx_cec_saldo ON compras_estoque_cache(saldo);
     `);
 
+    // iFood Direto (Fase 1, Issue #20): tabelas de config, mapa de catálogo e
+    // log de sincronização. O SQL vive em backend/services/ifood-schema.js
+    // (fonte única, testável offline com SQLite :memory:).
+    const { criarTabelasIfood, garantirSeedIfoodConfig } = require('./services/ifood-schema.js');
+    criarTabelasIfood(db);
+    try {
+      garantirSeedIfoodConfig(db);
+    } catch (errIfoodSeed) {
+      console.warn('Aviso ao inicializar ifood_config:', errIfoodSeed.message);
+    }
+
     console.log('Tabelas verificadas/criadas com sucesso.');
   };
 
