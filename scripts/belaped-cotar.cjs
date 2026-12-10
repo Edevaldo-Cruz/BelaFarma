@@ -33,7 +33,7 @@ async function main() {
     const data = await res.json();
     if (!data.success) {
       console.error('❌ Falha ao iniciar:', data.error);
-      return;
+      process.exit(1);
     }
 
     console.log(`✅ Lote iniciado! Total a cotar: ${data.status?.total || limite} produtos.`);
@@ -68,11 +68,13 @@ async function main() {
       } catch (e) {
         clearInterval(timer);
         console.error('Erro no polling:', e.message);
+        process.exit(1);
       }
     }, 2500);
 
   } catch (err) {
     console.error('❌ Erro no disparo:', err.message);
+    process.exit(1);
   }
 }
 
