@@ -35,6 +35,18 @@ const farmacoMatcher = require('./belaped-farmaco-matcher');
 const motorEssencia = require('./belaped-motor-essencia');
 const { auditarPortalSeguro, auditarTodasDistribuidoras } = require('./belaped-auditoria-prazos');
 const { executarCheckoutRobo } = require('./belaped-checkout');
+const {
+  normalizarDistribuidora,
+  normalizarItens,
+  validarPrazoEscolhido,
+  derivarIdempotencyKey,
+  adquirirTravaCheckout,
+  liberarTravaCheckout,
+  buscarPedidoPorIdempotencyKey,
+  inserirPedidoEmAndamento,
+  ehViolacaoUnique,
+  atualizarPedidoAguardandoConfirmacao
+} = require('./belaped-compra-segura');
 const radarIaService = require('./services/radar-ia.service');
 const { exec } = require('child_process');
 const { optionalEnv } = require('./belaped-config');
@@ -8576,7 +8588,7 @@ function belapedEndpoints(db) {
    * Helper: Lança automaticamente a compra realizada no BelaPed na guia "Pedidos" (orders + boletos) do Belinha
    * com previsão de chegada de +2 dias úteis e parcelas/boletos calculados.
    */
-  function lancarPedidoNaGuiaBelinha({ distribuidora, valorTotal, prazoEscolhido, parcelasCustomizadas, itens = [], numeroPedido = '' }) {
+  function lancarPedidoNaGuiaBelinha({ distribuidora, valorTotal, prazoEscolhido, parcelasCustomizadas, itens = [], numeroPedido = '', pedidoId = null }) {
     const total = Number((Number(valorTotal) || 0).toFixed(2));
     if (!distribuidora || total <= 0) return null;
 
@@ -8635,7 +8647,11 @@ function belapedEndpoints(db) {
     const primeiraData = installments[0]?.dueDate ? new Date(installments[0].dueDate + 'T12:00:00') : hoje;
     const paymentMonth = nomesMeses[primeiraData.getMonth()] || 'Novembro';
 
-    const orderId = `belaped_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    // Opção A (P0 checkout item 2): quando pedidoId é informado (compra via
+    // robô), ele vira orders.id — o mesmo id do belaped_pedidos criado como
+    // EM_ANDAMENTO antes do checkout. Sem ele (lançamento manual e importação
+    // Oriente), mantém o comportamento legado com id belaped_<ts>_<rand>.
+    const orderId = pedidoId || `belaped_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const resumoItens = Array.isArray(itens) && itens.length > 0
       ? itens.slice(0, 8).map(i => `${i.quantidade || 1}x ${i.descricao}`).join(', ') + (itens.length > 8 ? ` (+${itens.length - 8} itens)` : '')
       : '';
@@ -8666,22 +8682,40 @@ function belapedEndpoints(db) {
 
       // Também registra em belaped_pedidos e belaped_pedidos_itens para rastreamento completo
       try {
-        const stmtBelapedPed = db.prepare(`
-          INSERT INTO belaped_pedidos (id, distribuidora, status, total, qtd_itens, qtd_unidades, prazo_previsto, nf, observacoes, criado_por, created_at, updated_at, numero_pedido_portal, prazo_escolhido)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?)
-        `);
         const totalUnidades = (itens || []).reduce((acc, it) => acc + (Number(it.quantidade || it.qtd_pedida || 1) || 1), 0);
-        stmtBelapedPed.run(orderId, distribuidora, 'FINALIZADO_PELO_USUARIO', total, (itens || []).length, totalUnidades, arrivalForecast, numeroPedido || null, notes, 'BelaPed', numeroPedido || null, prazoEscolhido || null);
-
         const stmtItem = db.prepare(`
           INSERT INTO belaped_pedidos_itens (pedido_id, ean, descricao, qtd_pedida, preco_cotado, qtd_faturada, preco_cobrado)
           VALUES (?, ?, ?, ?, ?, ?, ?)
         `);
-        for (const it of (itens || [])) {
-          const qtd = Number(it.quantidade || it.qtd_pedida || 1) || 1;
-          const qtdAtend = it.quantidadeAtendida !== undefined ? Number(it.quantidadeAtendida) : qtd;
-          const pr = Number(it.precoUnitario || it.preco_cotado || 0);
-          stmtItem.run(orderId, it.ean || it.codigoBarras || null, it.descricao || '', qtd, pr, qtdAtend, pr);
+        const gravarItens = () => {
+          for (const it of (itens || [])) {
+            const qtd = Number(it.quantidade || it.qtd_pedida || 1) || 1;
+            const qtdAtend = it.quantidadeAtendida !== undefined ? Number(it.quantidadeAtendida) : qtd;
+            const pr = Number(it.precoUnitario || it.preco_cotado || 0);
+            stmtItem.run(orderId, it.ean || it.codigoBarras || null, it.descricao || '', qtd, pr, qtdAtend, pr);
+          }
+        };
+        if (pedidoId) {
+          // Opção A: o pedido já existe (EM_ANDAMENTO, com itens). Atualiza o
+          // MESMO registro para FINALIZADO_PELO_ROBO e regrava os itens
+          // (apaga os da pré-inserção e insere com qtd_faturada/preco_cobrado)
+          // na mesma transação do lançamento financeiro — sem segundo pedido.
+          db.prepare(`
+            UPDATE belaped_pedidos
+            SET status = 'FINALIZADO_PELO_ROBO', total = ?, qtd_itens = ?, qtd_unidades = ?,
+                prazo_previsto = ?, numero_pedido_portal = ?, prazo_escolhido = ?,
+                observacoes = ?, updated_at = datetime('now')
+            WHERE id = ?
+          `).run(total, (itens || []).length, totalUnidades, arrivalForecast, numeroPedido || null, prazoEscolhido || null, notes, orderId);
+          db.prepare('DELETE FROM belaped_pedidos_itens WHERE pedido_id = ?').run(orderId);
+          gravarItens();
+        } else {
+          const stmtBelapedPed = db.prepare(`
+            INSERT INTO belaped_pedidos (id, distribuidora, status, total, qtd_itens, qtd_unidades, prazo_previsto, nf, observacoes, criado_por, created_at, updated_at, numero_pedido_portal, prazo_escolhido)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?)
+          `);
+          stmtBelapedPed.run(orderId, distribuidora, 'FINALIZADO_PELO_USUARIO', total, (itens || []).length, totalUnidades, arrivalForecast, numeroPedido || null, notes, 'BelaPed', numeroPedido || null, prazoEscolhido || null);
+          gravarItens();
         }
       } catch (eBelaPed) {
         console.warn('[BelaPed] Aviso ao salvar em belaped_pedidos:', eBelaPed.message);
@@ -8730,7 +8764,10 @@ function belapedEndpoints(db) {
    */
   router.post('/lancar-pedido-belinha', (req, res) => {
     try {
-      const { distribuidora, valorTotal, prazoEscolhido, parcelasCustomizadas, itens, numeroPedido } = req.body || {};
+      // P0 checkout item 2: numeroPedido do cliente é IGNORADO aqui. O número
+      // do portal só vem de confirmação real (robô em /comprar-carrinho ou
+      // importação Oriente); lançamento manual nunca inventa número de portal.
+      const { distribuidora, valorTotal, prazoEscolhido, parcelasCustomizadas, itens } = req.body || {};
       if (!distribuidora || !valorTotal) {
         return res.status(400).json({ success: false, error: 'Distribuidora e valorTotal são obrigatórios.' });
       }
@@ -8740,7 +8777,7 @@ function belapedEndpoints(db) {
         prazoEscolhido,
         parcelasCustomizadas,
         itens: itens || [],
-        numeroPedido: numeroPedido || ''
+        numeroPedido: ''
       });
       res.json({ success: true, lancamento });
     } catch (err) {
@@ -8992,15 +9029,45 @@ function belapedEndpoints(db) {
    * Executa a compra direta no portal da distribuidora via robô com o prazo eleito
    * e já lança automaticamente na guia "Pedidos" (orders + boletos) do Belinha!
    */
+  /**
+   * POST /api/belaped/comprar-carrinho
+   * Executa a compra direta no portal da distribuidora via robô com o prazo eleito
+   * e já lança automaticamente na guia "Pedidos" (orders + boletos) do Belinha!
+   *
+   * Segurança (P0 checkout item 2):
+   *  - Total recalculado no servidor (Σ qtd × precoUnitario); o total do
+   *    cliente nunca é usado (nem para a trava de pedido mínimo).
+   *  - Pedido criado como EM_ANDAMENTO com chave de idempotência ANTES do
+   *    robô; reenvio da mesma chave devolve o pedido existente (HTTP 200)
+   *    sem rodar o robô de novo.
+   *  - Trava em memória por distribuidora (409 se já houver compra em
+   *    andamento na mesma distribuidora; liberada no finally).
+   *  - Lançamento financeiro só com confirmação real (sucesso:true); sem
+   *    ela o pedido vira AGUARDANDO_CONFIRMACAO_MANUAL e nada é lançado.
+   */
   router.post('/comprar-carrinho', async (req, res) => {
+    let pedidoId = null;
+    let distribuidoraNormalizada = '';
     try {
-      const { distribuidora, carrinho, prazoEscolhido, parcelasCustomizadas } = req.body;
-      if (!distribuidora) {
+      const { distribuidora, carrinho, prazoEscolhido, parcelasCustomizadas, idempotencyKey } = req.body || {};
+      if (!distribuidora || String(distribuidora).trim() === '') {
         return res.status(400).json({ success: false, error: 'Distribuidora é obrigatória.' });
       }
+      distribuidoraNormalizada = normalizarDistribuidora(distribuidora);
 
-      const itens = carrinho?.itens || [];
-      const valorTotal = Number(carrinho?.total) || 0;
+      // 1. Validação + total recalculado no servidor (nunca Number(carrinho?.total)).
+      const validacaoItens = normalizarItens(carrinho?.itens);
+      if (!validacaoItens.ok) {
+        return res.status(400).json({ success: false, error: validacaoItens.erro });
+      }
+      const itens = validacaoItens.itens;
+      const valorTotal = validacaoItens.total;
+
+      const validacaoPrazo = validarPrazoEscolhido(prazoEscolhido);
+      if (!validacaoPrazo.ok) {
+        return res.status(400).json({ success: false, error: validacaoPrazo.erro });
+      }
+      const prazo = validacaoPrazo.prazo;
 
       const configPortal = db.prepare('SELECT pedido_minimo FROM belaped_portais WHERE upper(nome) = upper(?) OR id = lower(?)').get(distribuidora, distribuidora);
       const minOficial = configPortal ? Number(configPortal.pedido_minimo) : 300;
@@ -9011,71 +9078,120 @@ function belapedEndpoints(db) {
         });
       }
 
-      const robot = obterInstanciaRobo(distribuidora);
+      // 2. Idempotência: chave do cliente ou derivada (SHA-256, sem data/hora).
+      const chaveIdempotencia = (typeof idempotencyKey === 'string' && idempotencyKey.trim() !== '')
+        ? idempotencyKey.trim().slice(0, 128)
+        : derivarIdempotencyKey({ distribuidora, itens, total: valorTotal, prazoEscolhido: prazo });
 
+      const existente = buscarPedidoPorIdempotencyKey(db, chaveIdempotencia);
+      if (existente) {
+        return res.json({
+          success: existente.status === 'FINALIZADO_PELO_ROBO',
+          resultado: null,
+          pedidoId: existente.id,
+          pedidoExistente: true,
+          status: existente.status,
+          numeroPedido: existente.numero_pedido_portal || null,
+          lancamentoBelinha: null
+        });
+      }
+
+      const robot = obterInstanciaRobo(distribuidora);
       if (!robot) {
         return res.status(400).json({ success: false, error: `Robô não disponível para ${distribuidora}.` });
       }
 
-      console.log(`[BelaPed Compra Direta] 🚀 Disparando compra na ${distribuidora}... Prazo: ${prazoEscolhido} | Total: R$ ${valorTotal}`);
+      // 3. Trava por distribuidora + pedido EM_ANDAMENTO (com itens) antes do robô.
+      pedidoId = crypto.randomUUID();
+      const trava = adquirirTravaCheckout(distribuidora, pedidoId);
+      if (!trava.ok) {
+        return res.status(409).json({
+          success: false,
+          error: `Já existe uma compra em andamento para ${distribuidora}.`,
+          pedidoId: trava.pedidoIdEmAndamento
+        });
+      }
+
+      try {
+        inserirPedidoEmAndamento(db, {
+          pedidoId,
+          distribuidora,
+          total: valorTotal,
+          prazoEscolhido: prazo,
+          idempotencyKey: chaveIdempotencia,
+          itens
+        });
+      } catch (insErr) {
+        liberarTravaCheckout(distribuidora, pedidoId);
+        if (ehViolacaoUnique(insErr)) {
+          // Corrida: outro request inseriu a mesma chave entre o SELECT e o INSERT.
+          const concorrente = buscarPedidoPorIdempotencyKey(db, chaveIdempotencia);
+          if (concorrente) {
+            return res.json({
+              success: concorrente.status === 'FINALIZADO_PELO_ROBO',
+              resultado: null,
+              pedidoId: concorrente.id,
+              pedidoExistente: true,
+              status: concorrente.status,
+              numeroPedido: concorrente.numero_pedido_portal || null,
+              lancamentoBelinha: null
+            });
+          }
+        }
+        throw insErr;
+      }
+
+      console.log(`[BelaPed Compra Direta] 🚀 Disparando compra na ${distribuidora}... Prazo: ${prazo} | Total: R$ ${valorTotal} | Pedido: ${pedidoId}`);
 
       let resultadoCompra = null;
       try {
         await robot.iniciar();
         resultadoCompra = await executarCheckoutRobo(distribuidora, robot, {
-          prazoEscolhido,
+          prazoEscolhido: prazo,
           valorTotal,
           itens,
           parcelasCustomizadas: parcelasCustomizadas || carrinho?.parcelasCalculadas || null
         });
+      } catch (roboErr) {
+        // Falha do robô (ex.: iniciar falhou): trata como não-confirmado,
+        // sem 500 — o pedido EM_ANDAMENTO vira AGUARDANDO_CONFIRMACAO_MANUAL.
+        resultadoCompra = {
+          sucesso: false,
+          requerConfirmacaoManual: true,
+          motivo: `Falha ao executar o robô de ${distribuidora}: ${roboErr.message}`,
+          numeroPedido: null,
+          comprovanteUrl: null
+        };
       } finally {
         await robot.fechar().catch(() => {});
       }
 
-      // Registra no banco de dados belaped_pedidos
-      const pedidoId = crypto.randomUUID();
       let lancamentoBelinha = null;
       try {
-        db.prepare(`
-          INSERT INTO belaped_pedidos (
-            id, distribuidora, status, total, qtd_itens, prazo_previsto,
-            numero_pedido_portal, comprovante_url, prazo_escolhido, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        `).run(
-          pedidoId,
-          distribuidora,
-          resultadoCompra?.sucesso ? 'FINALIZADO_PELO_ROBO' : 'ERRO_COMPRA',
-          valorTotal,
-          itens.length,
-          prazoEscolhido,
-          resultadoCompra?.numeroPedido || null,
-          resultadoCompra?.comprovanteUrl || null,
-          prazoEscolhido
-        );
-
-        if (Array.isArray(itens) && itens.length > 0) {
-          const insertItem = db.prepare(`
-            INSERT INTO belaped_pedidos_itens (pedido_id, ean, descricao, qtd_pedida, preco_cotado)
-            VALUES (?, ?, ?, ?, ?)
-          `);
-          itens.forEach(it => {
-            insertItem.run(pedidoId, it.ean || null, it.descricao || '', Number(it.quantidade) || 1, Number(it.precoUnitario) || 0);
-          });
-        }
-
-        // Lança automaticamente na guia "Pedidos" do Belinha (orders + boletos)
         if (resultadoCompra?.sucesso) {
+          // Confirmação real: lança orders/boletos com o MESMO pedidoId
+          // (orders.id == belaped_pedidos.id) e atualiza o pedido para
+          // FINALIZADO_PELO_ROBO na mesma transação — sem segundo pedido.
           lancamentoBelinha = lancarPedidoNaGuiaBelinha({
             distribuidora,
             valorTotal,
-            prazoEscolhido,
+            prazoEscolhido: prazo,
             parcelasCustomizadas: parcelasCustomizadas || carrinho?.parcelasCalculadas || null,
             itens,
-            numeroPedido: resultadoCompra?.numeroPedido || ''
+            numeroPedido: resultadoCompra?.numeroPedido || '',
+            pedidoId
+          });
+        } else {
+          // Sem confirmação real: nada é lançado; pedido aguarda conferência manual.
+          atualizarPedidoAguardandoConfirmacao(db, {
+            pedidoId,
+            numeroPedido: resultadoCompra?.numeroPedido || null,
+            comprovanteUrl: resultadoCompra?.comprovanteUrl || null,
+            motivo: resultadoCompra?.motivo || 'Checkout não confirmado pelo robô.'
           });
         }
       } catch (dbErr) {
-        console.warn('[BelaPed Compra Direta] Erro ao gravar pedido no banco:', dbErr.message);
+        console.warn('[BelaPed Compra Direta] Erro ao finalizar pedido no banco:', dbErr.message);
       }
 
       res.json({
@@ -9087,6 +9203,8 @@ function belapedEndpoints(db) {
     } catch (err) {
       console.error('[BelaPed] Erro em comprar-carrinho:', err.message);
       res.status(500).json({ success: false, error: err.message });
+    } finally {
+      if (pedidoId) liberarTravaCheckout(distribuidoraNormalizada || (req.body && req.body.distribuidora), pedidoId);
     }
   });
 
@@ -9109,6 +9227,7 @@ function belapedEndpoints(db) {
         numero_pedido_portal TEXT,
         comprovante_url TEXT,
         prazo_escolhido TEXT,
+        idempotency_key TEXT UNIQUE,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
@@ -9126,11 +9245,15 @@ function belapedEndpoints(db) {
     try { db.exec(`ALTER TABLE belaped_pedidos ADD COLUMN numero_pedido_portal TEXT;`); } catch (e) {}
     try { db.exec(`ALTER TABLE belaped_pedidos ADD COLUMN comprovante_url TEXT;`); } catch (e) {}
     try { db.exec(`ALTER TABLE belaped_pedidos ADD COLUMN prazo_escolhido TEXT;`); } catch (e) {}
+    try { db.exec(`ALTER TABLE belaped_pedidos ADD COLUMN idempotency_key TEXT;`); } catch (e) {}
+    // P0 checkout item 2: idempotência da compra + unicidade do nº do portal por distribuidora.
+    try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_belaped_pedidos_idempotency_key ON belaped_pedidos(idempotency_key);`); } catch (e) {}
+    try { db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_belaped_pedidos_numero_portal_unico ON belaped_pedidos(distribuidora, numero_pedido_portal) WHERE numero_pedido_portal IS NOT NULL;`); } catch (e) {}
   } catch (e) {
     console.error('[BelaPed] Erro ao criar tabelas de pedidos:', e.message);
   }
 
-  const STATUS_PEDIDO = ['RASCUNHO', 'CARRINHO_GERADO', 'FINALIZADO_PELO_ROBO', 'FINALIZADO_PELO_USUARIO', 'ERRO_COMPRA', 'FATURADO', 'RECEBIDO', 'CANCELADO'];
+  const STATUS_PEDIDO = ['RASCUNHO', 'CARRINHO_GERADO', 'EM_ANDAMENTO', 'FINALIZADO_PELO_ROBO', 'FINALIZADO_PELO_USUARIO', 'ERRO_COMPRA', 'AGUARDANDO_CONFIRMACAO_MANUAL', 'FATURADO', 'RECEBIDO', 'CANCELADO'];
 
   /**
    * POST /api/belaped/pedidos

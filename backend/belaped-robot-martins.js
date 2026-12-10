@@ -452,6 +452,20 @@ class MartinsRobot {
     const qtdNum = Math.max(1, parseInt(quantidade) || 1);
 
     try {
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[MartinsRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[MartinsRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
       const cotacao = await this.cotarEAN(ean, descricaoProduto);
       if (!cotacao.disponivel) {
         return {
@@ -490,12 +504,66 @@ class MartinsRobot {
         return { sucesso: false, motivo: 'Botão comprar não encontrado' };
       }, qtdNum);
 
+      if (!adicionou.sucesso) {
+        return {
+          sucesso: false,
+          ean,
+          quantidade: qtdNum,
+          motivo: adicionou.motivo || 'Botão comprar não encontrado'
+        };
+      }
+
+      // P0 checkout: o clique no botão "comprar" NÃO é confirmação. Aguarda a
+      // contagem mudar (badge do carrinho) e confirma relendo o carrinho.
       await new Promise(r => setTimeout(r, 2000));
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const badges = document.querySelectorAll('[class*="cart-badge"], [class*="badge"], [data-testid*="cart-count"], [class*="minicart"] span');
+          for (const b of badges) {
+            const m = (b.innerText || '').match(/(\d+)/);
+            if (m) {
+              const n = parseInt(m[1], 10);
+              if (!isNaN(n)) return n !== qtdAntes;
+            }
+          }
+          return false;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[MartinsRobot] Timeout aguardando mudança na contagem do carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[MartinsRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, ean, descricaoProduto || (cotacao.descricao || '')));
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, ean, descricaoProduto || (cotacao.descricao || '')));
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
+        return {
+          sucesso: true,
+          ean,
+          quantidade: qtdNum,
+          motivo: 'Adicionado com sucesso no carrinho do Martins (confirmado pela releitura do carrinho)'
+        };
+      }
+
       return {
-        sucesso: adicionou.sucesso,
+        sucesso: false,
         ean,
         quantidade: qtdNum,
-        motivo: adicionou.sucesso ? 'Adicionado com sucesso no carrinho do Martins' : adicionou.motivo
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho do Martins (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
       };
     } catch (err) {
       return {
@@ -507,6 +575,108 @@ class MartinsRobot {
     }
   }
 
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho do Martins ({ ean, quantidade, descricao }).
+   * Navega para a tela do carrinho (/checkout/cart) e extrai uma linha por
+   * item, reaproveitando os seletores que contarItensCarrinho/limparCarrinho
+   * já usam ([data-testid*="item"], tr.item, [class*="product-item"],
+   * [class*="cart-item"] e botões remove/delete como fallback).
+   * A tela do carrinho nem sempre exibe o EAN de cada linha: o EAN é extraído
+   * quando aparece no texto da linha (13/14 dígitos, padrão 789...); quando
+   * não aparece, a linha é identificada pela descrição normalizada +
+   * quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Martins não iniciado.');
+    try {
+      await this.page.goto('https://www.martinsatacado.com.br/checkout/cart', {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000
+      });
+      await new Promise(r => setTimeout(r, 2000));
+
+      const itens = await this.page.evaluate(() => {
+        const text = document.body.innerText || '';
+        if (
+          text.includes('Seu carrinho está vazio') ||
+          text.includes('Carrinho vazio') ||
+          text.includes('nenhum produto') ||
+          text.includes('0 produtos')
+        ) {
+          return [];
+        }
+
+        const linhas = [];
+        const vistos = new Set();
+        const extrair = (raiz, qtdPadrao) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const inputQtd = raiz.querySelector ? raiz.querySelector('input[type="number"], input[name*="qtd"], input[name*="quantity"]') : null;
+          const quantidade = inputQtd ? Math.max(1, parseInt(inputQtd.value, 10) || 1) : Math.max(1, qtdPadrao || 1);
+          const descricao = texto.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade,
+            descricao
+          });
+        };
+
+        const rows = Array.from(document.querySelectorAll('[data-testid*="item"], tr.item, [class*="product-item"], [class*="cart-item"]'));
+        if (rows.length > 0) {
+          for (const row of rows) extrair(row, 1);
+          return linhas;
+        }
+
+        // Fallback: um botão remover/excluir por linha do carrinho.
+        const botoesRemover = Array.from(document.querySelectorAll('button[class*="remove"], button[class*="delete"], [data-testid*="remove"]'));
+        for (const btn of botoesRemover) {
+          let row = btn;
+          for (let i = 0; i < 7 && row.parentElement; i++) {
+            row = row.parentElement;
+            if (/R\$/.test(row.innerText || '')) break;
+          }
+          extrair(row, 1);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[MartinsRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    }
+  }
+
   /**
    * Conta quantos itens existem no carrinho do Martins Atacado
    * @returns {Promise<number>}
@@ -514,6 +684,13 @@ class MartinsRobot {
   async contarItensCarrinho() {
     if (!this.page) throw new Error('Robô Martins não iniciado.');
     try {
+      // Padronizado (P0 checkout): vai primeiro à tela do carrinho do portal
+      // (/checkout/cart) e só então conta as linhas lidas.
+      const itens = await this.listarItensCarrinho();
+      if (itens.length > 0) return itens.length;
+
+      // Se a leitura das linhas voltou vazia, confere o badge do cabeçalho
+      // antes de afirmar 0 (evita um falso "vazio" se a leitura falhou).
       const qtdBadge = await this.page.evaluate(() => {
         const badges = document.querySelectorAll('[class*="cart-badge"], [class*="badge"], [data-testid*="cart-count"], [class*="minicart"] span');
         for (const b of badges) {
@@ -524,35 +701,12 @@ class MartinsRobot {
           }
         }
         return null;
-      });
-
-      if (qtdBadge !== null) return qtdBadge;
-
-      await this.page.goto('https://www.martinsatacado.com.br/checkout/cart', {
-        waitUntil: 'domcontentloaded',
-        timeout: 30000
-      });
-      await new Promise(r => setTimeout(r, 2000));
-
-      const qtdTela = await this.page.evaluate(() => {
-        const text = document.body.innerText || '';
-        if (
-          text.includes('Seu carrinho está vazio') ||
-          text.includes('Carrinho vazio') ||
-          text.includes('nenhum produto') ||
-          text.includes('0 produtos')
-        ) {
-          return 0;
-        }
-
-        const linhas = document.querySelectorAll('[data-testid*="item"], tr.item, [class*="product-item"], [class*="cart-item"]');
-        if (linhas && linhas.length > 0) return linhas.length;
-
-        const botoesRemover = document.querySelectorAll('button[class*="remove"], button[class*="delete"], [data-testid*="remove"]');
-        return botoesRemover ? botoesRemover.length : 0;
-      });
-
-      return qtdTela;
+      }).catch(() => null);
+      if (qtdBadge !== null && qtdBadge > 0) {
+        console.warn(`[MartinsRobot] Carrinho leu 0 linhas mas o badge indica ${qtdBadge}; usando o badge.`);
+        return qtdBadge;
+      }
+      return 0;
     } catch (err) {
       console.error('[MartinsRobot] Erro ao contar itens no carrinho:', err.message);
       throw err;

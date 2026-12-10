@@ -375,6 +375,21 @@ class DpcRobot {
 
     try {
       const eanLimpo = String(ean || '').trim();
+
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DpcRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DpcRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
       const urlBusca = `https://dpcnet.com.br/catalogo?busca=${encodeURIComponent(eanLimpo)}&visualizacao=bloco-1&ordenacao=ordem-0`;
       await this.page.goto(urlBusca, { waitUntil: 'networkidle2', timeout: 25000 });
       await new Promise(r => setTimeout(r, 1000));
@@ -472,13 +487,57 @@ class DpcRobot {
         await new Promise(r => setTimeout(r, 1500));
       }
 
-      const adicionou = { sucesso: true };
+      // P0 checkout: aguarda a contagem mudar (ou o item aparecer) em vez de
+      // assumir sucesso; a confirmação é feita relendo o carrinho abaixo.
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const btn = document.querySelector('.btn-floating-cart, [class*="floating-cart"], [class*="badge-cart"]');
+          if (btn) {
+            const linhas = (btn.innerText || '').trim().split('\n').map(l => l.trim()).filter(Boolean);
+            const m = linhas.length ? linhas[linhas.length - 1].match(/^(\d+)$/) : null;
+            if (m) return parseInt(m[1], 10) !== qtdAntes;
+          }
+          // Na página do catálogo, o input de quantidade do produto surge após a adição.
+          if (document.querySelector('input.qty, .produto-content input[type="number"]')) return true;
+          return document.querySelectorAll('.item-remove').length !== qtdAntes;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[DpcRobot] Timeout aguardando mudança na contagem do carrinho DPC; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[DpcRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const descricaoRef = descricaoProduto || dados.descricao;
+      const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoRef));
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoRef));
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
+        return {
+          sucesso: true,
+          ean,
+          quantidade: qtdNum,
+          motivo: 'Adicionado com sucesso no carrinho da DPC (confirmado pela releitura do carrinho)'
+        };
+      }
 
       return {
-        sucesso: adicionou.sucesso,
+        sucesso: false,
         ean,
         quantidade: qtdNum,
-        motivo: adicionou.sucesso ? 'Adicionado com sucesso no carrinho da DPC' : adicionou.motivo
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho da DPC (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
       };
     } catch (err) {
       return {
@@ -490,6 +549,115 @@ class DpcRobot {
     }
   }
 
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho da DPC ({ ean, quantidade, descricao }).
+   * Navega para a tela do carrinho (/checkout/review) e extrai uma linha por
+   * botão .item-remove, reaproveitando os seletores que contarItensCarrinho/
+   * limparCarrinho já usam (.item-remove e input.qty).
+   * A tela do carrinho da DPC não exibe o EAN de forma garantida em cada linha:
+   * o EAN é extraído quando aparece no texto da linha (13/14 dígitos, padrão
+   * 789...); quando não aparece, a linha é identificada pela descrição
+   * normalizada + quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô DPC não iniciado.');
+    try {
+      await this.page.goto('https://dpcnet.com.br/checkout/review', {
+        waitUntil: 'domcontentloaded',
+        timeout: 25000
+      });
+      await new Promise(r => setTimeout(r, 1200));
+
+      const itens = await this.page.evaluate(() => {
+        const bodyText = document.body.innerText || '';
+        if (
+          bodyText.includes('Seu carrinho está vazio') ||
+          bodyText.includes('Nenhum produto no carrinho') ||
+          bodyText.includes('0 produtos')
+        ) {
+          return [];
+        }
+
+        const linhas = [];
+        const vistos = new Set();
+
+        const extrairLinha = (raiz) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const inputQtd = raiz.querySelector ? raiz.querySelector('input.qty, input[type="number"]') : null;
+          const quantidade = inputQtd ? Math.max(1, parseInt(inputQtd.value, 10) || 1) : 1;
+          // Descrição: parte do texto antes do preço.
+          const descricao = texto.split('R$')[0].replace(/^(Emb\.:\s*\d+\s*)?/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade,
+            descricao
+          });
+        };
+
+        const botoesRemover = Array.from(document.querySelectorAll('.item-remove'));
+        if (botoesRemover.length > 0) {
+          for (const btn of botoesRemover) {
+            // Sobe até o ancestral que contém o input de quantidade da linha.
+            let raiz = btn;
+            for (let i = 0; i < 6 && raiz.parentElement; i++) {
+              raiz = raiz.parentElement;
+              if (raiz.querySelector && raiz.querySelector('input.qty, input[type="number"]')) break;
+            }
+            extrairLinha(raiz);
+          }
+          return linhas;
+        }
+
+        const inputsQtd = Array.from(document.querySelectorAll('input.qty'));
+        for (const input of inputsQtd) {
+          let raiz = input;
+          for (let i = 0; i < 6 && raiz.parentElement; i++) {
+            raiz = raiz.parentElement;
+            if ((raiz.innerText || '').includes('R$')) break;
+          }
+          extrairLinha(raiz);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[DpcRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    }
+  }
+
   /**
    * Conta quantos itens existem no carrinho da DPC
    * @returns {Promise<number>}
@@ -497,44 +665,8 @@ class DpcRobot {
   async contarItensCarrinho() {
     if (!this.page) throw new Error('Robô DPC não iniciado.');
     try {
-      // Se já estiver na página de checkout/review, conta diretamente os elementos .item-remove
-      const currentUrl = this.page.url() || '';
-      if (currentUrl.includes('/checkout/review') || currentUrl.includes('/checkout')) {
-        const qtdDireta = await this.page.evaluate(() => {
-          const bodyText = document.body.innerText || '';
-          if (
-            bodyText.includes('Seu carrinho está vazio') ||
-            bodyText.includes('Nenhum produto no carrinho') ||
-            bodyText.includes('0 produtos')
-          ) {
-            return 0;
-          }
-          return document.querySelectorAll('.item-remove').length;
-        });
-        return qtdDireta;
-      }
-
-      // Tenta ler o botão flutuante de carrinho no topo: a quantidade fica na última linha
-      const qtdBadge = await this.page.evaluate(() => {
-        const btnFloating = document.querySelector('.btn-floating-cart, [class*="floating-cart"], [class*="badge-cart"]');
-        if (btnFloating) {
-          const t = (btnFloating.innerText || '').trim();
-          const lines = t.split('\n').map(l => l.trim()).filter(Boolean);
-          // O formato é: linha 1 = valor em R$, linha 2 = quantidade inteira de itens
-          if (lines.length >= 2) {
-            const m = lines[lines.length - 1].match(/^(\d+)$/);
-            if (m) return parseInt(m[1], 10);
-          } else if (lines.length === 1) {
-            const m = lines[0].match(/^(\d+)$/);
-            if (m) return parseInt(m[1], 10);
-          }
-        }
-        return null;
-      });
-
-      if (qtdBadge !== null && qtdBadge >= 0) return qtdBadge;
-
-      // Se não encontrou no badge ou está na dúvida, navega para /checkout/review
+      // Padronizado (P0 checkout): vai primeiro à tela do carrinho do portal
+      // (/checkout/review) e só então conta, sem confiar no badge flutuante.
       await this.page.goto('https://dpcnet.com.br/checkout/review', {
         waitUntil: 'domcontentloaded',
         timeout: 25000

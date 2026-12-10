@@ -523,6 +523,20 @@ class OrienteRobot {
       const eanLimpo = String(ean || '').trim();
       const qtdDesejada = parseInt(quantidade, 10) || 1;
 
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[OrienteRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[OrienteRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
       console.log(`[OrienteRobot] Adicionando EAN ${eanLimpo} (Qtd: ${qtdDesejada}) ao carrinho...`);
 
       // 1. MODO TURBO: Inserção direta no carrinho via POST /api/carrinho/<id>/itens (~300ms)
@@ -543,8 +557,17 @@ class OrienteRobot {
             const rProd = await fetch(urlProd, { method: 'GET', credentials: 'include' });
             if (!rProd.ok) return { ok: false };
             const dProd = await rProd.json();
-            const prod = (dProd.produtos || []).find(p => String(p.codigoBarras || '').trim() === eanAlvo) || (dProd.produtos || [])[0];
-            if (!prod || !prod.codigoProduto) return { ok: false };
+            // NUNCA usar o primeiro da lista quando o EAN não casa: sem
+            // codigoBarras === EAN (com tolerância a zero à esquerda em
+            // 13/14 dígitos), o produto é considerado não encontrado.
+            const alvoDig = String(eanAlvo).replace(/\D/g, '');
+            const prod = (dProd.produtos || []).find(p => {
+              const d = String(p.codigoBarras || '').replace(/\D/g, '');
+              return d === alvoDig ||
+                (d.length === 14 && alvoDig.length === 13 && d === '0' + alvoDig) ||
+                (alvoDig.length === 14 && d.length === 13 && alvoDig === '0' + d);
+            });
+            if (!prod || !prod.codigoProduto) return { ok: false, motivo: 'ean-nao-encontrado' };
 
             // 1b. Obtém o ID do carrinho ativo para o cliente e condição comercial
             const urlCart = `/api/carrinho/cliente/${codCliente}?codigoCondicaoComercial=${condicao}`;
@@ -578,13 +601,26 @@ class OrienteRobot {
         }, eanLimpo, qtdDesejada, codCondicao, this.codCliente);
 
         if (resApiAdd && resApiAdd.ok) {
-          console.log(`[OrienteRobot] ⚡ EAN ${eanLimpo} adicionado via API direta (Carrinho #${resApiAdd.idCarrinho}, Qtd: ${qtdDesejada}).`);
+          console.log(`[OrienteRobot] ⚡ EAN ${eanLimpo} enviado via API direta (Carrinho #${resApiAdd.idCarrinho}, Qtd: ${qtdDesejada}); confirmando pela releitura do carrinho...`);
+          const confApi = await this._confirmarAdicaoCarrinho(eanLimpo, descricao, qtdDesejada, antes, itensAntes);
+          if (confApi.confirmado) {
+            return {
+              sucesso: true,
+              ean: eanLimpo,
+              quantidadeAdicionada: qtdDesejada,
+              viaApi: true
+            };
+          }
           return {
-            sucesso: true,
+            sucesso: false,
             ean: eanLimpo,
-            quantidadeAdicionada: qtdDesejada,
+            erro: 'adicao-nao-confirmada',
+            motivo: confApi.motivo,
             viaApi: true
           };
+        }
+        if (resApiAdd && resApiAdd.motivo === 'ean-nao-encontrado') {
+          console.warn(`[OrienteRobot] EAN ${eanLimpo} não encontrado por codigoBarras na API da Oriente; não usando o primeiro da lista.`);
         }
       } catch (eApi) {
         console.warn('[OrienteRobot] Fallback para teclado DOM ao adicionar item:', eApi.message);
@@ -662,11 +698,21 @@ class OrienteRobot {
 
       await new Promise(r => setTimeout(r, 2200));
 
-      console.log(`[OrienteRobot] ✅ EAN ${eanLimpo} adicionado com sucesso (Qtd: ${qtdDesejada}).`);
+      // P0 checkout: o caminho DOM também confirma por listarItensCarrinho.
+      const confDom = await this._confirmarAdicaoCarrinho(eanLimpo, descricao, qtdDesejada, antes, itensAntes);
+      if (confDom.confirmado) {
+        console.log(`[OrienteRobot] ✅ EAN ${eanLimpo} adicionado com sucesso (Qtd: ${qtdDesejada}, confirmado pela releitura do carrinho).`);
+        return {
+          sucesso: true,
+          ean: eanLimpo,
+          quantidadeAdicionada: qtdDesejada
+        };
+      }
       return {
-        sucesso: true,
+        sucesso: false,
         ean: eanLimpo,
-        quantidadeAdicionada: qtdDesejada
+        erro: 'adicao-nao-confirmada',
+        motivo: confDom.motivo
       };
 
     } catch (err) {
@@ -677,6 +723,162 @@ class OrienteRobot {
         erro: err.message
       };
     }
+  }
+
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho da Oriente Farma ({ ean, quantidade, descricao }).
+   * Navega para a tela do carrinho (/carrinho) e extrai uma linha por botão de
+   * lixeira, reaproveitando os seletores que contarItensCarrinho/
+   * limparCarrinho já usam (svg.lucide-trash / .text-red e input[type="number"]).
+   * A tela do carrinho nem sempre exibe o EAN de cada linha: o EAN é extraído
+   * quando aparece no texto da linha (13/14 dígitos, padrão 789...); quando
+   * não aparece, a linha é identificada pela descrição normalizada +
+   * quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log.
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Oriente Farma não iniciado.');
+    try {
+      await this.page.goto('https://pedidoweb.orientefarma.com.br/carrinho', {
+        waitUntil: 'networkidle2',
+        timeout: 30000
+      });
+      await new Promise(r => setTimeout(r, 1200));
+
+      const itens = await this.page.evaluate(() => {
+        const bodyText = document.body.innerText || '';
+        if (bodyText.includes('Seu carrinho está vazio')) return [];
+
+        const linhas = [];
+        const vistos = new Set();
+        const extrair = (raiz) => {
+          const texto = (raiz.innerText || '').replace(/\s+/g, ' ').trim();
+          if (!texto || vistos.has(texto)) return;
+          vistos.add(texto);
+          const mEan = texto.match(/\b(?:EAN|C[oó]d\.?\s*(?:de\s*)?Barras?|Barras?)\s*:?\s*(\d{8,14})\b/i) ||
+                       texto.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const inputQtd = raiz.querySelector ? raiz.querySelector('input[type="number"], input.qty') : null;
+          const quantidade = inputQtd ? Math.max(1, parseInt(inputQtd.value, 10) || 1) : 1;
+          const descricao = texto.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade,
+            descricao
+          });
+        };
+
+        const trashBtns = Array.from(document.querySelectorAll('button')).filter(b => {
+          return b.querySelector('svg.lucide-trash, svg.lucide-trash-2') ||
+                 (b.className || '').includes('text-red');
+        });
+        if (trashBtns.length > 0) {
+          for (const btn of trashBtns) {
+            // Sobe até o ancestral que contém o input de quantidade da linha.
+            let raiz = btn;
+            for (let i = 0; i < 7 && raiz.parentElement; i++) {
+              raiz = raiz.parentElement;
+              if (raiz.querySelector && raiz.querySelector('input[type="number"]')) break;
+            }
+            extrair(raiz);
+          }
+          return linhas;
+        }
+
+        // Fallback: linhas de tabela / cards com preço.
+        const rows = Array.from(document.querySelectorAll('table tbody tr, [class*="cart-item"], [class*="item"]'))
+          .filter(el => /R\$/.test(el.innerText || ''));
+        for (const row of rows) extrair(row);
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[OrienteRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    }
+  }
+
+  /**
+   * Confirmação compartilhada (P0 checkout) após adicionar via API ou via DOM:
+   * vai à tela do carrinho, aguarda o item aparecer / a contagem mudar
+   * (waitForFunction, ~10s, sem sleep fixo como critério) e relê o carrinho.
+   * Sucesso só se (a) o EAN/descrição aparece com quantidade >= pedida, ou
+   * (b) a contagem é antes + 1 (linha nova), ou (c) o item já estava no
+   * carrinho e a quantidade da linha aumentou na quantidade pedida.
+   */
+  async _confirmarAdicaoCarrinho(ean, descricao, qtdNum, antes, itensAntes) {
+    await this.page.goto('https://pedidoweb.orientefarma.com.br/carrinho', {
+      waitUntil: 'networkidle2',
+      timeout: 30000
+    }).catch(() => {});
+
+    try {
+      await this.page.waitForFunction((eanAlvo, qtdAntes) => {
+        const bodyText = document.body.innerText || '';
+        if (bodyText.includes(eanAlvo)) return true;
+        if (bodyText.includes('Seu carrinho está vazio')) return false;
+        const trashBtns = Array.from(document.querySelectorAll('button')).filter(b => {
+          return b.querySelector('svg.lucide-trash, svg.lucide-trash-2') ||
+                 (b.className || '').includes('text-red');
+        });
+        return trashBtns.length !== qtdAntes;
+      }, { timeout: 10000 }, ean, antes);
+    } catch (eEspera) {
+      console.warn('[OrienteRobot] Timeout aguardando item no carrinho; confirmando pela releitura:', eEspera.message);
+    }
+
+    let depois = antes;
+    try {
+      depois = await this.contarItensCarrinho();
+    } catch (eDepois) {
+      console.warn('[OrienteRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+    }
+    const itensDepois = await this.listarItensCarrinho();
+
+    const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, ean, descricao));
+    const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, ean, descricao));
+
+    const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+    const confirmadoPorLinhaNova = depois === antes + 1;
+    const confirmadoPorAumento = Boolean(
+      itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+    );
+
+    const confirmado = confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento;
+    return {
+      confirmado,
+      depois,
+      itensDepois,
+      motivo: confirmado
+        ? 'Adição confirmada pela releitura do carrinho'
+        : `Adição não confirmada no carrinho da Oriente (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
+    };
   }
 
   /**

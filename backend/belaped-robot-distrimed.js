@@ -577,6 +577,16 @@ class DistrimedRobot {
     if (!this.page) throw new Error('Robô Distrimed não iniciado.');
 
     try {
+      // P0 checkout: registra o estado do carrinho ANTES da importação.
+      let itensAntes = [];
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DistrimedRobot] Não foi possível listar o carrinho antes da importação:', eAntes.message);
+      }
+      const antesLinhas = itensAntes.length;
+      const antesQtd = itensAntes.reduce((acc, it) => acc + (it.quantidade || 1), 0);
+
       console.log('[DistrimedRobot] Abrindo modal de importação...');
       await this.page.evaluate(() => {
         const btns = Array.from(document.querySelectorAll('button'));
@@ -669,11 +679,41 @@ class DistrimedRobot {
         }
       });
 
-      await new Promise(r => setTimeout(r, 5000));
+      // P0 checkout: o sleep fixo de 5000ms NÃO é critério de sucesso.
+      // Aguarda a importação refletir no carrinho (badge mudar) e confirma
+      // relendo o carrinho; sucesso só se houver linhas a mais (ou quantidade
+      // total maior) do que antes da importação.
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const botoes = Array.from(document.querySelectorAll('button, a, div, span'));
+          const btn = botoes.find(b => (b.innerText || '').trim().includes('Carrinho'));
+          if (btn) {
+            const m = btn.innerText.match(/Carrinho\s*(\d+)/i);
+            if (m) return parseInt(m[1], 10) !== qtdAntes;
+          }
+          return false;
+        }, { timeout: 10000 }, antesLinhas);
+      } catch (eEspera) {
+        console.warn('[DistrimedRobot] Timeout aguardando reflexo da importação no carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      const itensDepois = await this.listarItensCarrinho();
+      const depoisLinhas = itensDepois.length;
+      const depoisQtd = itensDepois.reduce((acc, it) => acc + (it.quantidade || 1), 0);
+
+      if (itensDepois.length === 0 || (depoisLinhas <= antesLinhas && depoisQtd <= antesQtd)) {
+        return {
+          sucesso: false,
+          erro: 'importacao-nao-confirmada',
+          motivo: `Importação não confirmada no carrinho da Distrimed (linhas antes=${antesLinhas}, depois=${depoisLinhas}; qtd antes=${antesQtd}, depois=${depoisQtd})`
+        };
+      }
 
       return {
         sucesso: true,
-        mensagem: 'Arquivo importado com sucesso na modal da Distrimed!'
+        mensagem: 'Arquivo importado com sucesso na modal da Distrimed (confirmado pela releitura do carrinho)!',
+        itensImportados: depoisLinhas - antesLinhas,
+        itensCarrinho: depoisLinhas
       };
 
     } catch (err) {
@@ -693,14 +733,82 @@ class DistrimedRobot {
     const qtdNum = Math.max(1, parseInt(quantidade) || 1);
     const tempFile = path.resolve(__dirname, `temp_distrimed_item_${ean}_${Date.now()}.csv`);
     try {
+      // P0 checkout: registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        antes = await this.contarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DistrimedRobot] Não foi possível contar o carrinho antes da adição:', eAntes.message);
+      }
+      try {
+        itensAntes = await this.listarItensCarrinho();
+      } catch (eAntes) {
+        console.warn('[DistrimedRobot] Não foi possível listar o carrinho antes da adição, seguindo só com a contagem:', eAntes.message);
+      }
+
       const csvContent = `EAN;Quantidade\r\n${ean};${qtdNum}\r\n`;
       fs.writeFileSync(tempFile, csvContent, 'utf-8');
       const res = await this.importarCarrinhoArquivo(tempFile);
+      if (!res.sucesso) {
+        return {
+          sucesso: false,
+          ean,
+          quantidade: qtdNum,
+          erro: res.erro || 'importacao-nao-confirmada',
+          motivo: res.motivo || 'Falha na importação'
+        };
+      }
+
+      // P0 checkout: a importação já verifica o carrinho de volta; aqui a
+      // confirmação final relê o carrinho e aplica os critérios (a)/(b)/(c).
+      try {
+        await this.page.waitForFunction((qtdAntes) => {
+          const botoes = Array.from(document.querySelectorAll('button, a, div, span'));
+          const btn = botoes.find(b => (b.innerText || '').trim().includes('Carrinho'));
+          if (btn) {
+            const m = btn.innerText.match(/Carrinho\s*(\d+)/i);
+            if (m) return parseInt(m[1], 10) !== qtdAntes;
+          }
+          return false;
+        }, { timeout: 10000 }, antes);
+      } catch (eEspera) {
+        console.warn('[DistrimedRobot] Timeout aguardando mudança na contagem do carrinho; confirmando pela releitura:', eEspera.message);
+      }
+
+      let depois = antes;
+      try {
+        depois = await this.contarItensCarrinho();
+      } catch (eDepois) {
+        console.warn('[DistrimedRobot] Não foi possível contar o carrinho após a adição:', eDepois.message);
+      }
+      const itensDepois = await this.listarItensCarrinho();
+
+      const eanLimpo = String(ean || '').trim();
+      const itemAntes = itensAntes.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoProduto));
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, eanLimpo, descricaoProduto));
+
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdNum);
+      const confirmadoPorLinhaNova = depois === antes + 1;
+      const confirmadoPorAumento = Boolean(
+        itemAntes && itemDepois && itemDepois.quantidade >= itemAntes.quantidade + qtdNum
+      );
+
+      if (confirmadoPorItem || confirmadoPorLinhaNova || confirmadoPorAumento) {
+        return {
+          sucesso: true,
+          ean,
+          quantidade: qtdNum,
+          motivo: 'Adicionado com sucesso no carrinho da Distrimed (confirmado pela releitura do carrinho)'
+        };
+      }
+
       return {
-        sucesso: res.sucesso,
+        sucesso: false,
         ean,
         quantidade: qtdNum,
-        motivo: res.sucesso ? 'Adicionado com sucesso no carrinho da Distrimed' : (res.motivo || 'Falha na importação')
+        erro: 'adicao-nao-confirmada',
+        motivo: `Adição não confirmada no carrinho da Distrimed (antes=${antes}, depois=${depois}, itensDepois=${itensDepois.length})`
       };
     } catch (err) {
       return {
@@ -714,6 +822,121 @@ class DistrimedRobot {
     }
   }
 
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lista as linhas do carrinho da Distrimed ({ ean, quantidade, descricao }).
+   * Abre o drawer do carrinho (mesmo caminho usado por limparCarrinho, botão
+   * "Carrinho" + "Limpar carrinho") e extrai uma linha por input de quantidade
+   * do drawer, reaproveitando esses seletores.
+   * O drawer nem sempre exibe o EAN de cada linha: o EAN é extraído quando
+   * aparece no texto da linha ("EAN: ..." ou 13 dígitos padrão 789...);
+   * quando não aparece, a linha é identificada pela descrição normalizada +
+   * quantidade, e a confirmação da adição usa a descrição.
+   * Retorna [] (sem lançar) se o carrinho estiver vazio ou a leitura falhar,
+   * registrando o motivo em log. Fecha o drawer ao final (best effort).
+   * @returns {Promise<Array<{ean: string|null, quantidade: number, descricao: string}>>}
+   */
+  async listarItensCarrinho() {
+    if (!this.page) throw new Error('Robô Distrimed não iniciado.');
+    try {
+      // Abre o drawer do carrinho (mesmo caminho usado por limparCarrinho).
+      await this.page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('button'));
+        const btnCart = btns.find(b => (b.innerText || '').includes('Carrinho'));
+        if (btnCart) btnCart.click();
+      });
+      await new Promise(r => setTimeout(r, 1500));
+
+      const itens = await this.page.evaluate(() => {
+        // Container do drawer: ancestral do botão "Limpar carrinho", ou o body.
+        const btnLimpar = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('Limpar carrinho'));
+        let raiz = document.body;
+        if (btnLimpar) {
+          let el = btnLimpar;
+          for (let i = 0; i < 8 && el.parentElement; i++) {
+            el = el.parentElement;
+            raiz = el;
+            if (el.querySelector && el.querySelector('input[type="number"], input.qty')) break;
+          }
+        }
+
+        const linhas = [];
+        const vistos = new Set();
+        const extrair = (texto, qtd) => {
+          const t = (texto || '').replace(/\s+/g, ' ').trim();
+          if (!t || vistos.has(t)) return;
+          vistos.add(t);
+          const mEan = t.match(/\bEAN:\s*(\d{8,14})\b/i) || t.match(/\b(789\d{10}|790\d{10}|\d{13})\b/);
+          const descricao = t.split('R$')[0].replace(/^EAN:\s*\d{8,14}\s*/i, '').trim();
+          linhas.push({
+            ean: mEan ? (mEan[1] || mEan[0]) : null,
+            quantidade: Math.max(1, qtd || 1),
+            descricao
+          });
+        };
+
+        const inputs = Array.from(raiz.querySelectorAll('input[type="number"], input.qty'));
+        if (inputs.length > 0) {
+          for (const input of inputs) {
+            let row = input;
+            for (let i = 0; i < 6 && row.parentElement; i++) {
+              row = row.parentElement;
+              if (/EAN/i.test(row.innerText || '') || (row.innerText || '').includes('R$')) break;
+            }
+            extrair(row.innerText, parseInt(input.value, 10));
+          }
+          return linhas;
+        }
+
+        // Fallback: blocos de texto com "EAN:" dentro do drawer (só os mais internos).
+        const candidatos = Array.from(raiz.querySelectorAll('div, li, tr'))
+          .filter(el => /EAN:/i.test(el.innerText || '') && (el.innerText || '').length < 600)
+          .filter(el => !Array.from(el.querySelectorAll('div, li, tr')).some(c => /EAN:/i.test(c.innerText || '')));
+        for (const el of candidatos) {
+          const mQtd = (el.innerText || '').match(/(?:Qtd\.?|Quantidade)\s*:?\s*(\d+)/i);
+          extrair(el.innerText, mQtd ? parseInt(mQtd[1], 10) : 1);
+        }
+        return linhas;
+      });
+
+      return Array.isArray(itens) ? itens : [];
+    } catch (err) {
+      console.warn('[DistrimedRobot] Falha ao listar itens do carrinho (retornando []):', err.message);
+      return [];
+    } finally {
+      // Fecha o drawer para devolver a página ao estado anterior (best effort).
+      if (this.page) {
+        await this.page.evaluate(() => {
+          const btnClose = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').trim() === 'close');
+          if (btnClose) btnClose.click();
+        }).catch(() => {});
+      }
+    }
+  }
+
   /**
    * Conta quantos itens existem no carrinho da Distrimed
    * @returns {Promise<number>}
@@ -721,35 +944,27 @@ class DistrimedRobot {
   async contarItensCarrinho() {
     if (!this.page) throw new Error('Robô Distrimed não iniciado.');
     try {
-      const qtd = await this.page.evaluate(() => {
-        const botoes = Array.from(document.querySelectorAll('button, a, div, span'));
-        const btnCarrinho = botoes.find(b => {
-          const t = (b.innerText || '').trim();
-          return t.includes('Carrinho');
-        });
+      // Padronizado (P0 checkout): vai primeiro à tela do carrinho do portal
+      // (drawer do carrinho) e só então conta as linhas lidas.
+      const itens = await this.listarItensCarrinho();
+      if (itens.length > 0) return itens.length;
 
-        if (btnCarrinho) {
-          const m = btnCarrinho.innerText.match(/Carrinho\s*(\d+)/i);
+      // Se a leitura do drawer voltou vazia, confere o badge antes de afirmar 0
+      // (evita um falso "vazio" caso a leitura do drawer tenha falhado).
+      const badge = await this.page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('button, a, div, span'));
+        const btn = btns.find(b => (b.innerText || '').trim().includes('Carrinho'));
+        if (btn) {
+          const m = btn.innerText.match(/Carrinho\s*(\d+)/i);
           if (m) return parseInt(m[1], 10);
         }
-
-        const iconesCarrinho = document.querySelectorAll('[class*="cart"], [class*="shopping"], [data-icon*="cart"]');
-        for (const icone of iconesCarrinho) {
-          const parent = icone.closest('button, a, div');
-          if (parent) {
-            const m = parent.innerText.match(/(\d+)/);
-            if (m) return parseInt(m[1], 10);
-          }
-        }
-
-        if (document.body.innerText.includes('Carrinho vazio') || document.body.innerText.includes('Carrinho 0')) {
-          return 0;
-        }
-
-        return 0;
-      });
-
-      return qtd;
+        return null;
+      }).catch(() => null);
+      if (badge !== null && badge > 0) {
+        console.warn(`[DistrimedRobot] Drawer do carrinho leu 0 linhas mas o badge indica ${badge}; usando o badge.`);
+        return badge;
+      }
+      return 0;
     } catch (err) {
       console.error('[DistrimedRobot] Erro ao contar itens no carrinho:', err.message);
       throw err;
