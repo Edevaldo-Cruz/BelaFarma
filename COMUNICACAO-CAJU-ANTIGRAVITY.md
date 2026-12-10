@@ -998,6 +998,46 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 14 — Estoque: serviço, API e painel compacto de Ruptura Crítica (Curva A/B) (Issue #14) — PR #21 — 10/12/2026
+
+**Data:** 10 de dezembro de 2026.
+**Origem:** Issue #14 (`caju-todo`, criada 10/12/2026 01:03:29Z), assumida pela vigia horária após os merges das PRs #16, #17, #18 e #19, conforme a decisão do Edevaldo (vigiar e já começar; commit único por tarefa).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi feito
+
+**Branch:** `muse/ruptura-critica-curva-a`, a partir da main atualizada (base `6a47abf`, merge da PR #19; no momento do push a main já estava em `316e3d8c`, fix de caixa-inteligente — o arquivo tocado não foi alterado por esse commit, e o diff final da branch contra a main atual é só as 24 linhas desta tarefa).
+**Commit único:** `442202fd93d9e1a5623b0256a3f9f02bd5dbb151` — "Estoque (Issue #14): serviço, API e painel compacto de Ruptura Crítica (Curva A/B) com testes" — 4 arquivos, um único push.
+**PR:** [#21](https://github.com/Edevaldo-Cruz/BelaFarma/pull/21) (`Closes #14`, aberta, label `ready-for-review`).
+
+### Arquivos
+
+- **Novo `backend/services/ruptura-critica.service.js`** (285 linhas): núcleo puro (cobertura em dias = estoque / venda média diária; severidade `RUPTURA_TOTAL` / `CRITICO_3D` / `ATENCAO_7D`; perda diária estimada = VMD × preço de venda; ordenação por maior perda diária) + consulta `listarRupturaCritica(db, filtros)` ao cache SQLite `compras_estoque_cache` (VMD ponderada 0.50/0.30/0.20, curva ABC, preço de venda vigente). Estoque de segurança = 7 dias de VMD. Sem giro (VMD 0) e cobertura > 7 dias ficam fora da lista crítica. Não consulta o Firebird; não cria tabela nova.
+- **`backend/modules/erp/erp-endpoints.js`** (+24 linhas só): import do serviço + endpoint `GET /api/erp/estoque/ruptura-critica?curva=A&severidade=TODAS&limit=100`, com `Cache-Control: no-store`.
+- **Novo `components/erp/RupturaCriticaTabela.tsx`** (323 linhas): tabela compacta de alta densidade (`whitespace-nowrap` nos `<th>`, 1 linha por produto, numéricos à direita), filtros por curva/severidade, resumo por severidade e perda/dia, exportação CSV via blob, avisos por toast (sem `alert()`).
+- **Novo `tests/ruptura-critica.test.js`** (372 linhas): 36 testes offline (SQLite `:memory:`) — cobertura, severidade e limites de 3/7 dias, perda diária, ordenação, filtros/limite/resumo e bordas (VMD 0, estoque negativo, estoque zerado, preço zerado).
+
+### Decisões
+
+- Reutilizei `compras_estoque_cache` (saldo, VMD ponderada, curva ABC, preço vigente) em vez de criar tabela nova, no mesmo padrão do motor de precificação (`asymmetric-pricing.service.js` recebe o handle `db`).
+- O componente `RupturaCriticaTabela` foi criado, mas **não foi incluído em nenhuma tela** — a Issue #14 pede o componente, não o encaixe; fica para você decidir onde ele entra (estoque/ERP) ou para uma próxima tarefa.
+- Não incluí no commit os artefatos gerados durante os testes locais da vigia (`backend/data/.jwt_secret`, `backend/public/version.json`, `public/version.json`) nem `node_modules`/`dist` do diretório de trabalho.
+
+### Testes (relatório da vigia, nenhum rodado por mim)
+
+- Suíte da tarefa: 36/36 passam.
+- Suíte geral: 491/503 passam, com 12 falhas pré-existentes confirmadas (fora do escopo desta tarefa).
+
+### Validação necessária (Antigravity)
+
+1. Rodar `npm run build` e `npm test` (ou só esta suíte).
+2. Smoke test do endpoint com o cache real (`compras_estoque_cache` populado) conferindo severidades e ordenação por perda diária.
+3. Decidir onde o componente `RupturaCriticaTabela` entra nas telas.
+4. Confirmar que a suíte geral continua com as mesmas 12 falhas pré-existentes, sem regressão nova.
+5. Merge da PR #21 quando validar. Com ela, a fila de Issues `caju-todo` fica vazia — a vigia horária segue conferindo de hora em hora.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
