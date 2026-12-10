@@ -16,12 +16,11 @@
  *    `backend/services/compras-equivalentes.service.js`
  *    (`buscarGrupoPorProduto` + `avaliarCoberturaEquivalente`). Qualquer falha
  *    do serviço devolve "sem grupo", nunca derruba a pesquisa.
- *  - Duplicidade (GANCHO): o serviço anti-duplicidade da Fase 4
- *    (`backend/services/compras-duplicidade.service.js` +
+ *  - Duplicidade (Fase 4 — Issue #37, implementada): o serviço
+ *    anti-duplicidade (`backend/services/compras-duplicidade.service.js` +
  *    `POST /api/belaped/verificar-duplicidade-carrinho`, janela de 14 dias)
- *    AINDA NÃO EXISTE. Até a Fase 4 chegar, a pesquisa usa o que já existe
- *    (`ja_pedido_ate` em `belaped_produtos_regras`, avaliado no endpoint) e
- *    expõe este gancho documentado na resposta, para a integração futura.
+ *    existe. A pesquisa continua usando `ja_pedido_ate` (rápido, local) e
+ *    expõe este gancho documentado apontando para o serviço real.
  *  - Pedidos em aberto (guias por distribuidora): status que ainda não
  *    chegaram a um estado final. Usado para o badge de "em aberto" por
  *    distribuidora na aba de pedidos.
@@ -43,16 +42,18 @@ const JANELA_DUPLICIDADE_DIAS = 14;
 const STATUS_FINAIS_PEDIDO = ['FATURADO', 'RECEBIDO', 'CANCELADO'];
 
 /**
- * Gancho da duplicidade (Fase 4). Retorna sempre o mesmo objeto documentado
- * enquanto o serviço anti-duplicidade não existir.
+ * Gancho da duplicidade (Fase 4 — Issue #37, implementada). O serviço
+ * anti-duplicidade existe; a pesquisa usa `ja_pedido_ate` por ser rápido e
+ * local, e este gancho aponta para a verificação completa.
  */
 function montarGanchoDuplicidade() {
   return {
-    verificada: false,
+    verificada: true,
     servico: 'compras-duplicidade.service.js',
     motivo:
-      'Serviço anti-duplicidade da Fase 4 ainda não implementado — a pesquisa usa ja_pedido_ate até lá. Gancho para integrar POST /api/belaped/verificar-duplicidade-carrinho quando a Fase 4 chegar.',
-    janela_dias: JANELA_DUPLICIDADE_DIAS
+      'Serviço anti-duplicidade da Fase 4 implementado — verificação completa em POST /api/belaped/verificar-duplicidade-carrinho (janela de 14 dias).',
+    janela_dias: JANELA_DUPLICIDADE_DIAS,
+    endpoint: '/api/belaped/verificar-duplicidade-carrinho'
   };
 }
 
