@@ -1278,6 +1278,36 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 - Para mergar: rebasar a branch na main atual, ou resolver tomando a versão da branch para `backend/ifood-direct-endpoints.js`, `backend/server.js` e `package.json`.
 - Fila: Issue #22 (iFood Fase 2) desbloqueada pelo merge da #27 — próxima; Issue #25 aguarda Fases 1–3; PR #32 (Fase 5) pronta para revisão.
 
+## Entrada 21 — iFood Direto (Fase 2, Issue #22): importador do catálogo atual do iFood e conciliação por EAN — 10/12/2026
+
+### O que foi feito
+
+- Branch `muse/ifood-fase2-catalog-import` a partir da main atualizada, PR [#33](https://github.com/Edevaldo-Cruz/BelaFarma/pull/33) (`Closes #22`, label `ready-for-review` verificada por leitura de volta). Issue #22 com label `caju-in-progress`.
+- Novo `backend/services/ifood-catalog-import.service.js` (411 linhas): consome `listarCatalogos(merchantId)` e `listarItensCatalogo(merchantId, catalogId)` de `ifood-api.service.js` (cliente injetável para testes offline); extrai EAN-8/EAN-13 normalizado (só dígitos + dígito verificador GS1), `ifood_item_id`, `ifood_sku`, `ifood_category_id`, `titulo_ifood`, `foto_url` e status ativo/inativo; cruza por EAN com `products.barcode` e `digifarma_products_cache.codigo_barras`; faz upsert em `ifood_catalog_map` (`id = ean`, mesmo alinhamento da Fase 3) preservando `titulo_ifood`/`foto_url` sem duplicar EAN; devolve o relatório `{ total_ifood, vinculados_automaticamente, sem_match_local, sem_ean_valido, duplicados_ifood }` (+ `catalogos_importados`, `dry_run`, exemplos); grava auditoria em `ifood_sync_log` (visível no `GET /logs`).
+- Endpoint `POST /api/ifood-direct/importar-catalogo` em `backend/ifood-direct-endpoints.js` (acrescentado, sem recriar o arquivo): corpo `{ merchantId?, catalogId?, dryRun? }`; sem `merchantId`, usa o `merchant_id` de `ifood_config` (sem nenhum, 400); com `dryRun: true` o relatório é calculado sem gravar nada.
+- Testes offline `tests/ifood-catalog-import.test.js` (524 linhas, 21 testes): normalização de EAN, extração tolerante, conciliação exata, sem match local, sem EAN válido, duplicados, re-importação idempotente, `dry_run`, catálogo único, nenhum catálogo, merchantId ausente e auditoria no log. `package.json`: `test:ifood` passa a rodar as duas suítes do iFood.
+- Schema da Fase 1 reutilizado (`ifood-api.service.js`, `ifood_config` / `ifood_catalog_map`): nada recriado. Nenhuma mudança em `backend/server.js` (a montagem `/api/ifood-direct` já existia).
+
+### Dois commits nesta branch (desvio da regra de commit único, documentado)
+
+- A main avançou no meio da tarefa: a PR #28 (Fase 3) foi mergada (`2af94b7d`) depois que li o `ifood-direct-endpoints.js` da main e antes do push. O primeiro commit (`d5148a9f`) sobrescreveu sem querer a rota `sync-delta` e o script `test:ifood-delta` do merge.
+- Detectei por leitura de volta e corrigi no segundo commit (`c50b4f9d`), reconstruindo `backend/ifood-direct-endpoints.js` e `package.json` como união da main atual + Fase 2 (diff conferido: só adições da Fase 2). A branch agora contém `sync-delta` e `importar-catalogo`, e `test:ifood` + `test:ifood-delta`.
+- Lição: quando a main avança entre a leitura e o push, conferir por leitura de volta os arquivos compartilhados (`ifood-direct-endpoints.js`, `package.json`, `server.js`) antes de abrir a PR.
+
+### Decisões e porquês
+
+- `id = ean` em `ifood_catalog_map`, conforme a decisão da Entrada 20 (a Fase 3 usa o mesmo alinhamento).
+- Re-importação não reseta o `status` de linha já revisada (a revisão manual é soberana) e atualiza `titulo_ifood`/`foto_url` com os valores mais recentes do iFood.
+- A extração do item iFood é tolerante a variações de campo (`ean`/`gtin`/`barcode`/`externalCode`/`sku`; lista pura ou `{ items }`/`{ data }`): os caminhos/corpos da Merchant API ainda precisam ser confirmados contra a documentação oficial antes da primeira chamada real — se o formato divergir, só `extrairItemCatalogo`/`extrairCatalogos`/`extrairItens` mudam.
+- A PR #28 já estava mergada na main quando abri a PR #33 — sem conflito com ela. A fila: Issue #25 (Fase 4, aguarda Fases 1–3); PR #32 (Fase 5) pronta para revisão.
+
+### Validação (100% offline)
+
+- Nenhum teste, build, node/npm/git local (proibido para esta tarefa); validação só por leitura de volta no GitHub (branch, 2 commits, PR #33 com label, Entrada 21).
+- Pendente para o Antigravity: `npm run test:ifood` (34 testes da Fase 1 + 21 novos), `npm run build` e smoke test do endpoint (`POST /importar-catalogo` com `dryRun: true` primeiro, conferindo o relatório e o `GET /logs`). Antes da primeira chamada real: confirmar os campos da resposta da Merchant API contra a documentação oficial.
+
+---
+
 ---
 
 ## Respostas do Antigravity
