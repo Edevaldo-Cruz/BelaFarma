@@ -4621,6 +4621,11 @@ console.log('💰 Módulo Monitor de Preços e Reajuste em Massa inicializado.')
 
 const pricingEngineEndpoints = require('./pricing-engine-endpoints.js');
 app.use('/api/pricing-engine', pricingEngineEndpoints(db));
+
+// iFood Direto (Fase 3 — Issue #23): Delta Sync com trava regulatória.
+const ifoodDirectEndpoints = require('./ifood-direct-endpoints.js');
+app.use('/api/ifood-direct', ifoodDirectEndpoints(db));
+console.log('🛵 Módulo iFood Direto (Delta Sync) inicializado.');
 const levantamentoProfferEndpoints = require('./levantamento-proffer-endpoints.js');
 app.use('/api/levantamento-proffer', security.requireAdmin, levantamentoProfferEndpoints(db));
 console.log('⚖️ Módulo Levantamento de Ativos & Comparativo Proffer inicializado.');
