@@ -1,23 +1,22 @@
 /**
  * ================================================================================
- * Belinha — Endpoints REST do iFood Direto (Fase 1) — Issue #20
+ * Belinha — Endpoints REST do iFood Direto (Fases 1–2) — Issues #20 e #22
  * ================================================================================
  *
  * Base HTTP da integração direta Belinha ↔ API oficial do iFood. Fase 1 cobre
  * só configuração e logs — nenhuma chamada ao iFood acontece aqui (o cliente
  * OAuth2 de `backend/services/ifood-api.service.js` só é usado a partir da
- * Fase 2, sempre com `dryRun: true` por padrão).
+ * Fase 2, sempre com `dryRun: true` por padrão). Fase 2 acrescenta a
+ * importação do catálogo atual (somente leitura na API do iFood + gravação
+ * local em `ifood_catalog_map`).
  *
  * Rotas (montadas em `backend/server.js` sob `/api/ifood-direct`):
  *  - GET  /config — lê a linha `primary` de `ifood_config`.
  *  - POST /config — atualiza a configuração (validação estrita; UPSERT
  *    preservando os demais campos).
  *  - GET  /logs?limit=20 — últimos registros de `ifood_sync_log`.
- *  - POST /sync-delta — Delta Sync da Fase 3 (Issue #23): trava
- *    regulatória + preço iFood + delta por hash. Corpo:
- *    { dryRun?: boolean, limit?: number }. Sem `dryRun`, usa `dry_run`
- *    de `ifood_config` (padrão true, fail-closed). `limit` padrão 100
- *    (teto 1000). Devolve { success: true, data: <resumo> }.
+ *  - POST /importar-catalogo — importa o catálogo atual do iFood e
+ *    concilia por EAN com a base local (Fase 2, Issue #22).
  *
  * Padrão seguido: mesmo formato dos demais módulos `*-endpoints.js`
  * (`module.exports = function (db) { ... return router; }`).
@@ -27,7 +26,7 @@ const {
   obterIfoodConfig,
   validarPatchIfoodConfig
 } = require('./services/ifood-schema.js');
-const { executarSyncDelta } = require('./services/ifood-delta-sync.service');
+const { importarCatalogoIfood } = require('./services/ifood-catalog-import.service.js');
 
 function normalizarConfig(linha) {
   return {
@@ -162,21 +161,49 @@ module.exports = function (db) {
     }
   });
 
-
   /**
-   * POST /api/ifood-direct/sync-delta (Fase 3 — Issue #23)
-   * Executa o Delta Sync (trava regulatória + preço iFood + delta por hash).
+   * POST /api/ifood-direct/importar-catalogo
+   * Importa o catálogo atual do iFood e concilia por EAN com a base local
+   * (Fase 2, Issue #22). Somente leitura na API do iFood + gravação local
+   * em `ifood_catalog_map` (e auditoria em `ifood_sync_log`).
+   *
+   * Corpo (tudo opcional):
+   *  - `merchantId` — sem ele, usa o `merchant_id` de `ifood_config`;
+   *    sem nenhum dos dois, devolve 400.
+   *  - `catalogId` — importa só este catálogo; sem ele, importa todos.
+   *  - `dryRun` — quando definido, vence o `dry_run` da configuração;
+   *    com `dryRun: true` o relatório é calculado sem gravar nada.
    */
-  router.post('/sync-delta', async (req, res) => {
+  router.post('/importar-catalogo', async (req, res) => {
     try {
-      const body = req.body || {};
-      const dryRun = body.dryRun !== undefined ? !!body.dryRun : undefined;
-      const limiteBruto = Number(body.limit);
-      const limit = Number.isFinite(limiteBruto) ? limiteBruto : undefined;
-      const resumo = await executarSyncDelta(db, { dryRun, limit });
-      res.json({ success: true, data: resumo });
+      const corpo = req.body || {};
+      const config = obterIfoodConfig(db);
+      const merchantId =
+        typeof corpo.merchantId === 'string' && corpo.merchantId.trim() !== ''
+          ? corpo.merchantId.trim()
+          : config && config.merchant_id
+            ? config.merchant_id
+            : null;
+      if (!merchantId) {
+        return res.status(400).json({
+          error:
+            'iFood: merchantId é obrigatório para importar o catálogo (passe merchantId ou configure merchant_id em ifood_config).'
+        });
+      }
+      const dryRun =
+        corpo.dryRun !== undefined ? !!corpo.dryRun : config ? config.dry_run !== 0 : true;
+      const catalogId =
+        typeof corpo.catalogId === 'string' && corpo.catalogId.trim() !== ''
+          ? corpo.catalogId.trim()
+          : undefined;
+      const relatorio = await importarCatalogoIfood(db, {
+        merchantId,
+        catalogId,
+        dryRun
+      });
+      res.json({ success: true, data: relatorio });
     } catch (err) {
-      console.error('[iFood Direct] Erro no sync-delta:', err);
+      console.error('[iFood Direto API] Erro ao importar catálogo:', err);
       res.status(500).json({ error: err.message });
     }
   });
