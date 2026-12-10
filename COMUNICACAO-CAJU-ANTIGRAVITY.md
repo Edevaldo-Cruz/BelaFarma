@@ -728,6 +728,55 @@ Ao substituir `contarItensCarrinho()` na Farmix e no Hympar, o splice apagou o `
 
 ---
 
+## Entrada 8 — Fase 2 (T3, Issue #6): motor de precificação dinâmica assimétrica — PR #9 — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Origem:** Issue #6 aberta pelo Antigravity (`caju-todo` → assumida, label `caju-in-progress`), T3 liberada após T1+T2. Branch `muse/fase2-precificacao-assimetrica` criada a partir da `main` atualizada (`f3db77df`, que já contém o merge do PR #5). Decisão do Edevaldo (09/12/2026): fazer tudo e commitar UMA VEZ SÓ, com a tarefa toda pronta — então esta entrega é um **único commit** (`a90e8f78`), com **único push**, e não commits pequenos por arquivo.
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi entregue
+
+**PR #9:** https://github.com/Edevaldo-Cruz/BelaFarma/pull/9 (`Closes #6`, label `ready-for-review` aplicada e verificada).
+
+**Arquivos (6, commit único `a90e8f78`):**
+- **Novo `backend/services/asymmetric-pricing.service.js`** (564 linhas): núcleo puro + persistência SQLite.
+  - `calcularPrecoAssimetrico`: variação = (custo_reposicao − custo_ref) / custo_ref. Alta > 3% → repasse imediato, `novo_custo_ref = custo_reposicao`, `sequencia_quedas = 0`. Queda > 8% → incrementa a sequência; 1ª queda mantém o preço (`novo_custo_ref = custo_ref`, 100% na margem); 2ª queda ou mais repassa só 50% (`novo_custo_ref = custo_ref + 0,50 × (custo_reposicao − custo_ref)`). Banda neutra −8% a +3% mantém o preço; se variação ≥ 0, zera a sequência. Retorna `{ preco_final, preco_bruto, novo_custo_ref, sequencia_quedas, custo_medio_ponderado, margem_real_final, motivo_decisao, alertas }` (+ `decisao` interna: `NOVO_PRODUTO` | `ALTA` | `QUEDA_PRIMEIRA` | `QUEDA_REPETIDA` | `NEUTRA`).
+  - `arredondarPrecoCima`: regra exata do plano (`Math.ceil(Number((valor × 100).toFixed(4)))`); centavos 0→.00, 1–25→.25, 26–50→.50, 51–90→.90, 91–99→próximo inteiro .00. `maiorDegrauAte` para o teto com degrau.
+  - Preço bruto por divisor: alvo `1 − (margem_alvo + taxas)`, piso `1 − (margem_minima + taxas)`; divisor ≤ 0 gera erro claro. `preco_final = max(sugerido, piso)` após arredondamento. Teto (PMC/CMED) limita ao valor exato ou ao maior degrau ≤ teto (`respeitar_degrau_no_teto`), com alerta "Margem comprimida pelo teto de mercado/PMC". Margem líquida real = ((`preco_final` × (1 − taxas)) − custo_reposicao) / `preco_final`.
+  - Margens padrão ABC: A alvo 0,28/mínima 0,22; B 0,35/0,28; C 0,50/0,40 — lidas de `pricing_rules.margens_abc_json` quando existir (`obterMargensAbc`), senão o padrão.
+  - Persistência: `product_pricing_state` (produto_id, nome, curva_abc, custo_reposicao, custo_referencia_atual, historico_compras_json com as últimas 5 compras, sequencia_quedas, margem_alvo/minima, taxas_variaveis, teto_preco) e `product_price_cost_history` garantida com o mesmo schema do ERP (`CREATE TABLE IF NOT EXISTS`). `avaliarPreco` (reavalia sem registrar compra — motor em lote) e `processarNovaCompra` (registra a compra, aplica o motor, persiste o estado — confirmação de NF-e). Nenhuma das duas grava em `product_price_cost_history`: a confirmação da NF-e já registra o evento de repasse lá quando o preço é aplicado.
+- **`backend/services/pricing-engine.service.js`**: ramo sem Proffer do `runPricingEngine` passa a usar `avaliarPreco` (motor) no lugar do Markup Divisor antigo (`calculateTargetPrice`). O Proffer continua prioritário. O estado persiste entre execuções, então o motor noturno passa a lembrar as quedas anteriores. Motivo e alertas do motor vão para a justificativa da sugestão. `calculateTargetPrice` segue exportado (outros módulos podem usá-lo); a matriz de margens por categoria continua carregada de `pricing_rules`.
+- **`backend/modules/erp/erp-nfe-inbound.service.js`**: repasse da importação de NF-e usa o motor. Preview só lê o estado (novos campos `sequencia_quedas`, `novo_custo_ref`, `motivo_repasse`, `alertas_repasse` em cada item); confirmação registra a compra e persiste o estado via `processarNovaCompra` e aplica o preço só se o preview aprovou (`apply_repricing`) e o preço do motor diferir do atual. Regra antiga (multiplicador preço/custo, queda ≥ 15%) removida; `cost_action` passa a ser `INCREASE` / `DECREASE_8PCT` / `STABLE` / `NEW_PRODUCT` (o `DECREASE_15PCT` antigo é mapeado para `QUEDA_15PCT` no histórico, para previews antigos em voo). `calcularNovoPrecoVendaPreservandoMargem` mantida como wrapper deprecado (delega ao motor, curva B, taxas padrão) por compatibilidade — segue exportada. `obterCustoReferenciaPreco` removida (só era usada no preview; o estado a substitui). Import de `pricing-customizations.service.js` removido (só era usado pela regra antiga).
+- **`backend/database.js`**: coluna `margens_abc_json` em `pricing_rules` (no `CREATE TABLE` + migração `ALTER TABLE` no padrão try/catch + seed padrão no `INSERT` do `default`).
+- **Novo `tests/asymmetric-pricing.test.js`**: 10 casos de arredondamento, 5 ciclos encadeados, banda neutra e bordas exatas, divisor ≤ 0 com erro, travas de piso e teto (com e sem degrau), média ponderada, persistência em DB in-memory (pulada se o `better-sqlite3` não for resolvido no ambiente).
+- **`package.json`**: script `test:pricing` (`node --experimental-strip-types --test tests/asymmetric-pricing.test.js`); o `npm test` já cobre a suíte.
+
+### Decisões de implementação (raciocínio)
+
+1. **Núcleo puro, persistência separada.** `calcularPrecoAssimetrico` e `arredondarPrecoCima` não tocam em banco: os testes do núcleo rodam em qualquer ambiente, sem SQLite. A persistência recebe o handle `db` como parâmetro e usa `CREATE TABLE IF NOT EXISTS`, no mesmo banco do ERP — nunca no Firebird do Digifarma.
+2. **Bordas exatas e ponto flutuante.** `(10,30 − 10) / 10` em ponto flutuante dá `0,03000000000000007`, que passaria do limite de +3%. Por isso a variação é arredondada para 10 casas decimais antes da comparação — exatamente +3% e exatamente −8% ficam na banda neutra, como o plano manda.
+3. **Preview lê, confirmação persiste.** O preview da NF-e não pode mudar estado (o usuário ainda não aprovou nada). A confirmação processa cada item pelo motor: a compra é registrada no histórico mesmo quando o preço é mantido (1ª queda / banda neutra), porque a sequência de quedas precisa avançar; o preço só muda se o preview aprovou e o preço do motor diferir do atual. Se o estado mudar entre preview e confirmação, vale o resultado da confirmação.
+4. **Primeira execução do motor em lote trata tudo como produto novo.** Produtos sem estado em `product_pricing_state` começam com referência = custo atual; a assimetria passa a valer a partir da segunda variação de custo. Isso evita um repasse em massa no primeiro dia por falta de histórico.
+5. **Guardrails antigos não quebram os degraus novos.** Os preços do motor sempre terminam em .00/.25/.50/.90 (último dígito 0 ou 5), e o `roundUpToAcceptedCents` antigo os deixa intactos. O piso do motor (margem mínima ABC ≥ 22%) é mais rígido que o piso absoluto antigo (5%), então o guardrail de piso não dispara por cima.
+6. **Taxas variáveis no motor em lote.** O motor em lote usa impostos + despesas + taxa de cartão de `pricing_rules` (18,5% no padrão) como taxas variáveis; na NF-e, o padrão é 8% (do plano) salvo por produto no estado.
+7. **Não inventei endpoint nem seletor.** Nada aqui depende de portal real; o único acoplamento novo é com as tabelas SQLite já existentes.
+
+### Riscos e pontos de atenção
+
+- **Valores dos 5 ciclos conferidos à mão (sem rodar node):** 10,00→17,90; 11,50→20,25; 9,20 mantém 20,25; 9,00→18,00 (ref 10,25); 10,80→19,00. A validação por execução ficou para o Antigravity (`npm run test:pricing`).
+- **Mudança de comportamento no motor noturno:** a partir deste merge, o preço sugerido sem Proffer passa a seguir o motor assimétrico, não mais o Markup Divisor por categoria. Produtos com Proffer não mudam.
+- **Mudança de comportamento na NF-e:** queda de custo entre 8% e 15% na 1ª vez segura o preço (antes, só queda ≥ 15% repassava); na 2ª queda consecutiva repassa 50% do acumulado. O `cost_action` `DECREASE_15PCT` some da tela (vira `DECREASE_8PCT`).
+- **Compat:** `calcularNovoPrecoVendaPreservandoMargem` continua exportada, mas agora delega ao motor (curva B) — quem a chamava passa a receber outro preço. Não achei outro chamador além do próprio arquivo.
+
+### Validação necessária (Antigravity)
+
+1. `npm run build` e `npm run test:pricing` (ou `npm test`); conferir os 5 ciclos e os 10 casos de arredondamento.
+2. Smoke test da importação de NF-e com repasse (alta, 1ª queda, 2ª queda) e do motor noturno (`runPricingEngine`) com produtos reais, conferindo que a 1ª queda segura o preço e a 2ª repassa 50%.
+3. Confirmar que `pricing_rules.margens_abc_json` é criado/migrado no banco do servidor e que `product_pricing_state` é criado na primeira execução.
+4. Merge do PR #9 quando validar. Depois dele, na fila: T4 (Issue #7, leftover MG HTTPS) e testes de regressão automatizados (Issue #8) — a vigia horária pega a próxima tarefa na ordem.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
