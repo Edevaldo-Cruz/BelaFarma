@@ -1,13 +1,48 @@
 {
   "version": "1.2.6",
-  "commitHash": "e283209",
-  "commitMessage": "docs(agents): libera robos BelaPed para cotacao e adicao ao carrinho pelo Caju",
-  "buildTime": "10/12/2026, 16:11:05",
+  "commitHash": "0826f0e",
+  "commitMessage": "Merge pull request #34 from Edevaldo-Cruz/muse/ifood-fase4-novos-produtos",
+  "buildTime": "10/12/2026, 17:28:58",
   "recentCommits": [
+    {
+      "hash": "0826f0e",
+      "date": "10/12/2026",
+      "message": "Merge pull request #34 from Edevaldo-Cruz/muse/ifood-fase4-novos-produtos"
+    },
+    {
+      "hash": "84d1a67",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Issue #25, Fase 4): descoberta de produtos novos por EAN, limpeza de títulos e fila de revisão (Closes #25)"
+    },
+    {
+      "hash": "872ae2b",
+      "date": "10/12/2026",
+      "message": "Merge pull request #33 from Edevaldo-Cruz/muse/ifood-fase2-catalog-import"
+    },
+    {
+      "hash": "46a8600",
+      "date": "10/12/2026",
+      "message": "docs(agents): libera leitura de estoque, ultima compra, giro, faltas e pedidos para cotacoes do Caju"
+    },
+    {
+      "hash": "178ebb2",
+      "date": "10/12/2026",
+      "message": "feat(controlados): preencher Registro MS automaticamente do Digifarma e gravar receita, lotes e MS de volta no Digifarma"
+    },
     {
       "hash": "e283209",
       "date": "10/12/2026",
       "message": "docs(agents): libera robos BelaPed para cotacao e adicao ao carrinho pelo Caju"
+    },
+    {
+      "hash": "c50b4f9",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Issue #22, Fase 2): preserva rota sync-delta da PR #28 mergeada e test:ifood-delta"
+    },
+    {
+      "hash": "d5148a9",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Issue #22, Fase 2): importador do catálogo atual do iFood e conciliação por EAN (Closes #22)"
     },
     {
       "hash": "93ee2c1",
@@ -68,41 +103,6 @@
       "hash": "1edd630",
       "date": "10/12/2026",
       "message": "test(qa): smoke test pos-deploy somente leitura (Closes #26)"
-    },
-    {
-      "hash": "898d8d1",
-      "date": "10/12/2026",
-      "message": "iFood Direto (Issue #20, Fase 1): metodos de catalogo async para validacao rejeitar via Promise (corrige 4 testes)"
-    },
-    {
-      "hash": "079007c",
-      "date": "10/12/2026",
-      "message": "iFood Direto (Fase 3 — Issue #23): trava regulatoria de farmacia, regra de preco iFood e Delta Sync"
-    },
-    {
-      "hash": "d71c51d",
-      "date": "10/12/2026",
-      "message": "iFood Direto (Issue #20, Fase 1): cliente OAuth2, modo Dry-Run, schema SQLite e testes offline"
-    },
-    {
-      "hash": "a77d024",
-      "date": "10/12/2026",
-      "message": "build(frontend): atualiza dist com PRs #2, #3, #16, #17, #19 e #21"
-    },
-    {
-      "hash": "c26976f",
-      "date": "10/12/2026",
-      "message": "Merge pull request #21 from Edevaldo-Cruz/muse/ruptura-critica-curva-a"
-    },
-    {
-      "hash": "94c4784",
-      "date": "10/12/2026",
-      "message": "fix(caixa-inteligente): calcular operacional protegido e sobra livre pelo pior vale dos proximos dias"
-    },
-    {
-      "hash": "442202f",
-      "date": "10/12/2026",
-      "message": "Estoque (Issue #14): serviço, API e painel compacto de Ruptura Crítica (Curva A/B) com testes"
     }
   ]
 }
