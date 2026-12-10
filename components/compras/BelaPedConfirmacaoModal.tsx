@@ -44,6 +44,8 @@ export interface BelaPedConfirmacaoModalProps {
   onCancelar: () => void;
   onConfirmar: () => void;
   campoNF?: { valor: string; onChange: (v: string) => void };
+  campoTexto?: { label: string; valor: string; onChange: (v: string) => void; placeholder?: string };
+  confirmarDesabilitado?: boolean;
 }
 
 const brl = (v: number) => 'R$ ' + (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
@@ -67,7 +69,9 @@ const BelaPedConfirmacaoModal: React.FC<BelaPedConfirmacaoModalProps> = ({
   enviando,
   onCancelar,
   onConfirmar,
-  campoNF
+  campoNF,
+  campoTexto,
+  confirmarDesabilitado
 }) => {
   if (!aberto) return null;
 
@@ -200,6 +204,20 @@ const BelaPedConfirmacaoModal: React.FC<BelaPedConfirmacaoModalProps> = ({
           </div>
         )}
 
+        {campoTexto && (
+          <div className="space-y-1">
+            <label className="text-[11px] font-black uppercase text-slate-400">{campoTexto.label}</label>
+            <input
+              type="text"
+              value={campoTexto.valor}
+              onChange={(e) => campoTexto.onChange(e.target.value)}
+              disabled={enviando}
+              placeholder={campoTexto.placeholder || ''}
+              className="w-full bg-[#070e1c] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-600 disabled:opacity-40"
+            />
+          </div>
+        )}
+
         {campoNF && (
           <div className="space-y-1">
             <label className="text-[11px] font-black uppercase text-slate-400">Número da NF (opcional)</label>
@@ -225,7 +243,7 @@ const BelaPedConfirmacaoModal: React.FC<BelaPedConfirmacaoModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={enviando}
+            disabled={enviando || confirmarDesabilitado}
             onClick={onConfirmar}
             className={`w-full py-2.5 px-4 rounded-xl text-white text-xs font-black uppercase shadow-md cursor-pointer transition-all active:scale-95 disabled:opacity-40 ${corBotaoConfirmar}`}
           >

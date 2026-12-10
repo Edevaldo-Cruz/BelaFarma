@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ClipboardList, RefreshCw, AlertTriangle, TrendingDown, Sparkles } from 'lucide-react';
+import { ClipboardList, RefreshCw, AlertTriangle, TrendingDown, Sparkles, CheckCircle2, Ban, ExternalLink } from 'lucide-react';
 import BelaPedEconomiaModal from './BelaPedEconomiaModal';
 import BelaPedConfirmacaoModal from './BelaPedConfirmacaoModal';
 import { useToast } from '../ToastContext';
@@ -13,13 +13,22 @@ interface Pedido {
   qtd_unidades: number;
   prazo_previsto: string | null;
   nf: string | null;
+  numero_pedido_portal?: string | null;
+  comprovante_url?: string | null;
+  observacoes?: string | null;
+  prazo_escolhido?: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 const STATUS_LABEL: Record<string, string> = {
   RASCUNHO: 'Rascunho',
   CARRINHO_GERADO: 'Carrinho gerado',
+  EM_ANDAMENTO: 'Em andamento',
+  AGUARDANDO_CONFIRMACAO_MANUAL: 'Aguardando confirmação manual',
+  FINALIZADO_PELO_ROBO: 'Finalizado pelo robô',
   FINALIZADO_PELO_USUARIO: 'Finalizado por você',
+  ERRO_COMPRA: 'Erro na compra',
   FATURADO: 'Faturado',
   RECEBIDO: 'Recebido',
   CANCELADO: 'Cancelado'
@@ -27,12 +36,30 @@ const STATUS_LABEL: Record<string, string> = {
 
 const STATUS_COR: Record<string, string> = {
   CARRINHO_GERADO: 'bg-amber-900/40 text-amber-300 border-amber-700',
+  EM_ANDAMENTO: 'bg-amber-900/40 text-amber-300 border-amber-700',
+  AGUARDANDO_CONFIRMACAO_MANUAL: 'bg-rose-900/40 text-rose-300 border-rose-700',
+  FINALIZADO_PELO_ROBO: 'bg-emerald-900/40 text-emerald-300 border-emerald-700',
   FINALIZADO_PELO_USUARIO: 'bg-blue-900/40 text-blue-300 border-blue-700',
+  ERRO_COMPRA: 'bg-rose-950/60 text-rose-300 border-rose-800',
   FATURADO: 'bg-cyan-900/40 text-cyan-300 border-cyan-700',
   RECEBIDO: 'bg-emerald-900/40 text-emerald-300 border-emerald-700',
   CANCELADO: 'bg-slate-800 text-slate-400 border-slate-700',
   RASCUNHO: 'bg-slate-800 text-slate-300 border-slate-700'
 };
+
+// Issue #12: EM_ANDAMENTO travado = em execução há mais de 15 min sem
+// confirmação do robô; pode ser resolvido manualmente pelo operador.
+const MINUTOS_TRAVADO = 15;
+
+const isEmAndamentoTravado = (p: Pedido): boolean => {
+  if (p.status !== 'EM_ANDAMENTO' || !p.created_at) return false;
+  const criado = new Date(p.created_at.replace(' ', 'T') + 'Z').getTime();
+  if (Number.isNaN(criado)) return false;
+  return Date.now() - criado > MINUTOS_TRAVADO * 60 * 1000;
+};
+
+const precisaResolucaoManual = (p: Pedido): boolean =>
+  p.status === 'AGUARDANDO_CONFIRMACAO_MANUAL' || isEmAndamentoTravado(p);
 
 const brl = (v: number) => 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
@@ -150,11 +177,101 @@ const PedidosTab: React.FC = () => {
     setStatusPendente(null);
   };
 
+  // ── Issue #12: resolução manual (confirmar nº real / cancelar) ──────────
+  const [confirmarManual, setConfirmarManual] = useState<Pedido | null>(null);
+  const [numeroPortal, setNumeroPortal] = useState('');
+  const [cancelarManual, setCancelarManual] = useState<Pedido | null>(null);
+  const [motivoCancelamento, setMotivoCancelamento] = useState('');
+  const [resolvendo, setResolvendo] = useState(false);
+
+  const abrirConfirmacaoManual = (pedido: Pedido) => {
+    setNumeroPortal(pedido.numero_pedido_portal || '');
+    setConfirmarManual(pedido);
+  };
+
+  const abrirCancelamentoManual = (pedido: Pedido) => {
+    setMotivoCancelamento('');
+    setCancelarManual(pedido);
+  };
+
+  const lerErroResposta = async (r: Response): Promise<string> => {
+    try {
+      const d = await r.json();
+      return d.error || 'Falha na operação.';
+    } catch {
+      return 'Falha na operação.';
+    }
+  };
+
+  const executarConfirmacaoManual = async () => {
+    if (!confirmarManual || resolvendo) return;
+    const numero = numeroPortal.trim();
+    if (!numero) { addToast('Informe o número real do pedido no portal.', 'error'); return; }
+    setResolvendo(true);
+    try {
+      const r = await fetch(`/api/belaped/pedidos/${confirmarManual.id}/confirmar-manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numeroPedido: numero })
+      });
+      if (r.ok) {
+        addToast(`Pedido confirmado manualmente com o nº ${numero} e lançado na guia Pedidos.`, 'success');
+        setConfirmarManual(null);
+        setNumeroPortal('');
+        carregar();
+      } else {
+        addToast('Falha ao confirmar pedido: ' + (await lerErroResposta(r)), 'error');
+      }
+    } catch {
+      addToast('Falha ao confirmar pedido.', 'error');
+    } finally {
+      setResolvendo(false);
+    }
+  };
+
+  const executarCancelamentoManual = async () => {
+    if (!cancelarManual || resolvendo) return;
+    const motivo = motivoCancelamento.trim();
+    if (motivo.length < 3) { addToast('Informe o motivo do cancelamento.', 'error'); return; }
+    setResolvendo(true);
+    try {
+      const r = await fetch(`/api/belaped/pedidos/${cancelarManual.id}/cancelar-manual`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo })
+      });
+      if (r.ok) {
+        addToast('Pedido cancelado. Nenhum valor foi lançado.', 'success');
+        setCancelarManual(null);
+        setMotivoCancelamento('');
+        carregar();
+      } else {
+        addToast('Falha ao cancelar pedido: ' + (await lerErroResposta(r)), 'error');
+      }
+    } catch {
+      addToast('Falha ao cancelar pedido.', 'error');
+    } finally {
+      setResolvendo(false);
+    }
+  };
+
+  const pendentesResolucao = pedidos.filter(precisaResolucaoManual).length;
+
   return (
     <div className="space-y-4">
       <div className="bg-amber-950/30 border border-amber-800/60 rounded-xl p-3 text-xs text-amber-200">
         🔒 O BelaPed <b>nunca finaliza compras sozinho</b>. Ele só monta o carrinho; você confere e finaliza no portal da distribuidora e depois marca aqui como "Finalizado por você".
       </div>
+
+      {pendentesResolucao > 0 && (
+        <div className="flex items-start gap-2 p-3 rounded-xl border text-sm bg-rose-950/40 border-rose-800 text-rose-200">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            <b>{pendentesResolucao} {pendentesResolucao === 1 ? 'pedido' : 'pedidos'} aguardando confirmação manual</b> — o robô não confirmou a compra no portal.
+            Confira o pedido no portal da distribuidora e use <b>Confirmar Manualmente</b> (com o nº real do pedido) ou <b>Cancelar Pedido</b>. Nenhum valor foi lançado até a confirmação.
+          </span>
+        </div>
+      )}
 
       {alertas.length > 0 && (
         <div className="space-y-2">
@@ -211,7 +328,7 @@ const PedidosTab: React.FC = () => {
             )}
             {pedidos.map(p => (
               <React.Fragment key={p.id}>
-              <tr className="border-b border-slate-800/60 hover:bg-slate-900/40">
+              <tr className={`border-b border-slate-800/60 hover:bg-slate-900/40 ${precisaResolucaoManual(p) ? 'bg-amber-950/25' : ''}`}>
                 <td className="px-3 py-2 whitespace-nowrap text-slate-300">{new Date(p.created_at + 'Z').toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</td>
                 <td className="px-3 py-2 whitespace-nowrap font-bold text-white">{p.distribuidora}</td>
                 <td className="px-3 py-2 text-right text-slate-300">{p.qtd_itens}</td>
@@ -221,27 +338,69 @@ const PedidosTab: React.FC = () => {
                 <td className="px-3 py-2 whitespace-nowrap text-slate-400">{p.nf || '—'}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${STATUS_COR[p.status] || STATUS_COR.RASCUNHO}`}>{STATUS_LABEL[p.status] || p.status}</span>
+                  {p.numero_pedido_portal && (
+                    <span className="block text-[11px] text-slate-400 mt-0.5">Portal #{p.numero_pedido_portal}</span>
+                  )}
+                  {p.comprovante_url && (
+                    <a
+                      href={p.comprovante_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-cyan-300 hover:text-cyan-200"
+                      title="Ver comprovante/screenshot da compra no portal"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Ver comprovante
+                    </a>
+                  )}
                 </td>
                 <td className="px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => abrirConferencia(p.id)}
-                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold cursor-pointer whitespace-nowrap"
-                      title="Conferir quantidades faturadas e preços cobrados"
-                    >
-                      {confId === p.id ? 'Fechar' : 'Conferir'}
-                    </button>
-                    <select
-                      value=""
-                      onChange={e => e.target.value && mudarStatus(p, e.target.value)}
-                      className="bg-[#080d18] border border-slate-700 rounded-lg text-xs text-slate-200 px-2 py-1 cursor-pointer"
-                    >
-                      <option value="">Marcar como…</option>
-                      {['FINALIZADO_PELO_USUARIO', 'FATURADO', 'RECEBIDO', 'CANCELADO'].map(s => (
-                        <option key={s} value={s}>{STATUS_LABEL[s]}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {precisaResolucaoManual(p) ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => abrirConfirmacaoManual(p)}
+                        disabled={resolvendo}
+                        className="p-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-700 text-emerald-300 cursor-pointer disabled:opacity-50"
+                        title="Confirmar manualmente — informar o nº real do pedido no portal"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => abrirCancelamentoManual(p)}
+                        disabled={resolvendo}
+                        className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-700 text-rose-300 cursor-pointer disabled:opacity-50"
+                        title="Cancelar pedido — informar o motivo (nenhum valor é lançado)"
+                      >
+                        <Ban className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => abrirConferencia(p.id)}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold cursor-pointer whitespace-nowrap"
+                        title="Conferir quantidades faturadas e preços cobrados"
+                      >
+                        {confId === p.id ? 'Fechar' : 'Conferir'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => abrirConferencia(p.id)}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold cursor-pointer whitespace-nowrap"
+                        title="Conferir quantidades faturadas e preços cobrados"
+                      >
+                        {confId === p.id ? 'Fechar' : 'Conferir'}
+                      </button>
+                      <select
+                        value=""
+                        onChange={e => e.target.value && mudarStatus(p, e.target.value)}
+                        className="bg-[#080d18] border border-slate-700 rounded-lg text-xs text-slate-200 px-2 py-1 cursor-pointer"
+                      >
+                        <option value="">Marcar como…</option>
+                        {['FINALIZADO_PELO_USUARIO', 'FATURADO', 'RECEBIDO', 'CANCELADO'].map(s => (
+                          <option key={s} value={s}>{STATUS_LABEL[s]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </td>
               </tr>
               {confId === p.id && (
@@ -317,6 +476,42 @@ const PedidosTab: React.FC = () => {
           onCancelar={() => setStatusPendente(null)}
           onConfirmar={confirmarMudancaStatus}
           campoNF={(statusPendente.status === 'FATURADO' || statusPendente.status === 'RECEBIDO') ? { valor: nfPendente, onChange: setNfPendente } : undefined}
+        />
+      )}
+
+      {confirmarManual && (
+        <BelaPedConfirmacaoModal
+          aberto={confirmarManual !== null}
+          variante="lancar-pedido"
+          titulo="Confirmar pedido manualmente"
+          distribuidora={confirmarManual.distribuidora}
+          itens={[]}
+          total={confirmarManual.total}
+          aviso={`Pedido com ${confirmarManual.qtd_itens} ${confirmarManual.qtd_itens === 1 ? 'item' : 'itens'} • Status atual: ${STATUS_LABEL[confirmarManual.status] || confirmarManual.status}. Confira o pedido no portal da distribuidora e informe abaixo o número REAL do pedido — ele será lançado na guia Pedidos com esse número e não pode ser inventado.`}
+          textoConfirmar="Confirmar com nº do portal"
+          enviando={resolvendo}
+          confirmarDesabilitado={numeroPortal.trim() === ''}
+          onCancelar={() => setConfirmarManual(null)}
+          onConfirmar={executarConfirmacaoManual}
+          campoTexto={{ label: 'Número real do pedido no portal (obrigatório)', valor: numeroPortal, onChange: setNumeroPortal, placeholder: 'Ex.: 987654' }}
+        />
+      )}
+
+      {cancelarManual && (
+        <BelaPedConfirmacaoModal
+          aberto={cancelarManual !== null}
+          variante="cancelar-pedido"
+          titulo="Cancelar pedido"
+          distribuidora={cancelarManual.distribuidora}
+          itens={[]}
+          total={cancelarManual.total}
+          aviso={`Pedido com ${cancelarManual.qtd_itens} ${cancelarManual.qtd_itens === 1 ? 'item' : 'itens'} • Status atual: ${STATUS_LABEL[cancelarManual.status] || cancelarManual.status}. O pedido será marcado como cancelado e nenhum valor será lançado na guia Pedidos. O motivo ficará registrado nas observações.`}
+          textoConfirmar="Confirmar cancelamento"
+          enviando={resolvendo}
+          confirmarDesabilitado={motivoCancelamento.trim().length < 3}
+          onCancelar={() => setCancelarManual(null)}
+          onConfirmar={executarCancelamentoManual}
+          campoTexto={{ label: 'Motivo do cancelamento (obrigatório)', valor: motivoCancelamento, onChange: setMotivoCancelamento, placeholder: 'Ex.: pedido duplicado no portal' }}
         />
       )}
     </div>
