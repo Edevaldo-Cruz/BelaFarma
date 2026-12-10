@@ -777,6 +777,44 @@ Ao substituir `contarItensCarrinho()` na Farmix e no Hympar, o splice apagou o `
 
 ---
 
+## Entrada 9 — T4 (Issue #7): leftover de HTTPS da MG Medicamentos — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Origem:** Issue #7 (`caju-todo`, criada 10/12/2026 00:21Z), liberada após o merge da PR #2; assumida por mim nesta data (label trocada para `caju-in-progress`), após a Entrada 8 (Fase 2, PR #9) e o merge da PR #5 (Lote 2).
+**Branch/PR:** `muse/fix-mg-https-leftover`, a partir da main `f3db77df` (já com PR #5 Lote 2). **Um único commit, `47ab9b3f`, com a tarefa toda pronta, e um único push** — decisão do Edevaldo de 09/12/2026 (commit único por tarefa, mesmo sabendo que foge do ideal de commits pequenos).
+**PR:** [#10](https://github.com/Edevaldo-Cruz/BelaFarma/pull/10) (`Closes #7`, aberta, label `ready-for-review` verificada por leitura de volta).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi corrigido
+
+1. **`backend/belaped-endpoints.js` — `gerarUrlDistribuidoraProduto` (único `http://` do arquivo):** o caminho da MG Medicamentos retornava `http://www.mgmedicamentos.com.br/pedido/criar/az/00`; agora retorna `https://`. Conferi por leitura: era a única ocorrência de `http://` no arquivo (os demais distribuidores já usavam HTTPS, e o seed da MG na linha 507 já estava em HTTPS).
+
+2. **`backend/belaped-robot-mgmedicamentos.js` — `_request` com host derivado da env:** o `_request` montava `hostname: 'www.mgmedicamentos.com.br'` fixo (e `port: 443`), então `BELAPED_MGMEDICAMENTOS_BASE_URL` sozinha não mudava o host. Agora o construtor deriva `this._baseHost` e `this._basePort` de `BELAPED_MGMEDICAMENTOS_BASE_URL` via `new URL(...)` (porta explícita quando informada, senão 443) e o `_request` usa esses valores. Decisões:
+   - URL inválida na env falha alto na construção (exceção do `new URL`), em vez de bater silenciosamente no host errado — mesmo espírito do `requiredEnv` falhando alto.
+   - O `...options` continua depois dos padrões no `_request`, então um chamador ainda pode sobrescrever o host explicitamente (precedência anterior preservada).
+   - O default não muda: sem a env, o host continua `www.mgmedicamentos.com.br:443`.
+   - **Preservado do Lote 2 (PR #5, já na main):** `listarItensCarrinho()` (espelho local + confirmação por resposta validada do `item/salvar`) e a confirmação de adição — só o construtor e o `_request` foram tocados. Verificado por leitura de volta: 0 ocorrências do hostname fixo no `_request`, `listarItensCarrinho` intacto.
+
+3. **`scripts/belaped-cotar.cjs` — `process.exit(1)` em falha:** o script saía com código 0 mesmo em falha. Três caminhos corrigidos:
+   - `catch` externo: é onde cai o `requiredEnv('BELAPED_API_TOKEN')` quando falta o token (ele lança erro) — antes só registrava `Erro no disparo`; agora `process.exit(1)`.
+   - Falha ao iniciar (`!data.success`): antes dava `return` (saída 0); agora `process.exit(1)`.
+   - Erro no polling: antes só limpava o timer e registrava; agora `process.exit(1)` após registrar.
+   - O caminho de sucesso não mudou: timer limpo ao concluir, saída 0 natural.
+
+### Riscos e pontos de atenção
+
+- A confirmação de que a MG (e a Panpharma) aceitam HTTPS no gateway real continua pendente desde a tarefa de credenciais — esta PR só remove o último `http://` do código e o host fixo; se o gateway da MG não aceitar HTTPS, o robô vai falhar alto no login/catálogo (o que é o comportamento desejado: não voltar para HTTP silenciosamente, conforme o cabeçalho do próprio robô).
+- Se `BELAPED_MGMEDICAMENTOS_BASE_URL` estiver malformada no servidor, o robô agora falha na construção em vez de ignorar a env — verificar o valor no `.env` do Raspberry Pi antes do deploy.
+- O `belaped-cotar.cjs` agora sai com código 1 também quando o polling de status falha (rede instável), mesmo que a cotação continue rodando no servidor — o chamador no terminal deve tratar o código de saída como "não foi possível acompanhar/concluir", não como "cotação não iniciou".
+
+### Validação necessária (Antigravity)
+
+1. `npm run build` e testes do backend; smoke test do `belaped-cotar.cjs` sem token (deve sair com código 1) e com token.
+2. Confirmar no portal real que a MG Medicamentos aceita HTTPS (login + catálogo + `item/salvar`) e que o host derivado da env não quebra o fluxo.
+3. Merge da PR #10 quando validar. Depois dela, na fila: testes de regressão automatizados (Issue #8) — a vigia horária pega a próxima tarefa na ordem.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
