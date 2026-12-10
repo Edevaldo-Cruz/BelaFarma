@@ -1,6 +1,6 @@
 /**
  * ================================================================================
- * Belinha — Endpoints REST do iFood Direto (Fases 1–2) — Issues #20 e #22
+ * Belinha — Endpoints REST do iFood Direto (Fases 1–3) — Issues #20, #22 e #23
  * ================================================================================
  *
  * Base HTTP da integração direta Belinha ↔ API oficial do iFood. Fase 1 cobre
@@ -17,6 +17,11 @@
  *  - GET  /logs?limit=20 — últimos registros de `ifood_sync_log`.
  *  - POST /importar-catalogo — importa o catálogo atual do iFood e
  *    concilia por EAN com a base local (Fase 2, Issue #22).
+ *  - POST /sync-delta — Delta Sync da Fase 3 (Issue #23): trava
+ *    regulatória + preço iFood + delta por hash. Corpo:
+ *    { dryRun?: boolean, limit?: number }. Sem `dryRun`, usa `dry_run`
+ *    de `ifood_config` (padrão true, fail-closed). `limit` padrão 100
+ *    (teto 1000). Devolve { success: true, data: <resumo> }.
  *
  * Padrão seguido: mesmo formato dos demais módulos `*-endpoints.js`
  * (`module.exports = function (db) { ... return router; }`).
@@ -26,6 +31,7 @@ const {
   obterIfoodConfig,
   validarPatchIfoodConfig
 } = require('./services/ifood-schema.js');
+const { executarSyncDelta } = require('./services/ifood-delta-sync.service');
 const { importarCatalogoIfood } = require('./services/ifood-catalog-import.service.js');
 
 function normalizarConfig(linha) {
@@ -160,6 +166,26 @@ module.exports = function (db) {
       res.status(500).json({ error: err.message });
     }
   });
+
+
+  /**
+   * POST /api/ifood-direct/sync-delta (Fase 3 — Issue #23)
+   * Executa o Delta Sync (trava regulatória + preço iFood + delta por hash).
+   */
+  router.post('/sync-delta', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const dryRun = body.dryRun !== undefined ? !!body.dryRun : undefined;
+      const limiteBruto = Number(body.limit);
+      const limit = Number.isFinite(limiteBruto) ? limiteBruto : undefined;
+      const resumo = await executarSyncDelta(db, { dryRun, limit });
+      res.json({ success: true, data: resumo });
+    } catch (err) {
+      console.error('[iFood Direct] Erro no sync-delta:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
 
   /**
    * POST /api/ifood-direct/importar-catalogo
