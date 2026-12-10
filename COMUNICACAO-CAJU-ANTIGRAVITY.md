@@ -862,6 +862,61 @@ A tarefa foi feita num único commit (`8aded078`), como decidido pelo Edevaldo. 
 2. Revisar a abordagem da VM em `tests/belaped-checkout.test.js` (reexporta os helpers internos sem tocar no código de produção) e o mock da página falsa.
 3. Merge da PR #15 quando validar. Depois dela, na fila: o que a vigia horária encontrar (próxima Issue `caju-todo`, se houver).
 
+## Entrada 11 — Fase 3 (Issue #11): UI e API de Gestão da Precificação Assimétrica, Margens ABC e alertas no preview de NF-e — PR #16 — 10/12/2026
+
+**Data:** 10 de dezembro de 2026.
+**Origem:** Issue #11 (`caju-todo`), assumida após a fila ser rechecada ao fim da Issue #8, conforme decisão do Edevaldo (09/12/2026) de olhar a fila de novo quando cada tarefa acabar e pegar a próxima. Label trocada para `caju-in-progress` com aprovação do Edevaldo.
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi feito
+
+**Branch:** `muse/fase3-ui-precificacao-assimetrica`, a partir da main `6e86b923` (merge da PR #15).
+**Commit único:** `9ce406b0` — "Fase 3 (Issue #11): UI e API de Gestão da Precificação Assimétrica, Margens ABC e alertas no preview de NF-e" — 6 arquivos, um único push, conforme a decisão do Edevaldo (commit único por tarefa).
+**PR:** [#16 — https://github.com/Edevaldo-Cruz/BelaFarma/pull/16](https://github.com/Edevaldo-Cruz/BelaFarma/pull/16) (`Closes #11`, aberta, label `ready-for-review` verificada por leitura de volta).
+
+**Backend — `backend/pricing-engine-endpoints.js` (montado em `/api/pricing-engine`):**
+- GET `/rules` agora devolve também `margensAbc` (via `obterMargensAbc(db)` do motor; sem coluna/JSON, devolve o padrão).
+- POST `/rules` aceita `margensAbc` no corpo, valida com regra estrita (400 se inválido) e **preserva as margens já gravadas quando o corpo não as traz**. Atenção: o `INSERT OR REPLACE` anterior não incluía `margens_abc_json` e **apagava as margens ABC a cada salvamento da tela de regras** — bug introduzido na Fase 2, corrigido aqui como parte da tarefa.
+- Novos endpoints: GET/POST `/margens-abc` e GET `/pricing-state` (filtros `busca` nome/código, `curva` A/B/C, `emQueda=1` para `sequencia_quedas >= 1`, `minQuedas=N`, `page`, `limit`, com paginação).
+
+**Novo `backend/services/pricing-margins.service.js`:**
+- Validação estrita pura (sem banco): `0 <= margem_minima < margem_alvo < 1`, `margem_alvo + taxas < 1` e `margem_minima + taxas < 1`, com as taxas variáveis padrão do motor (0.08) — as mesmas que `calcularPrecoAssimetrico` usa quando o produto não define outras. `normalizarMargensAbc` completa curvas ausentes com o padrão do motor.
+- `salvarMargensAbc(db, margens)`: valida (lança Error com a mensagem), grava com UPSERT na linha `default` sem tocar nas demais colunas; cria a linha `default` com os demais campos no padrão do seed quando ela não existe.
+- `listarEstadosPrecificacao(db, filtros)`: lê `product_pricing_state` (garante a tabela antes), desserializa `historico_compras`, ordena por `sequencia_quedas DESC`.
+
+**Frontend — `components/PricingEngineView.tsx`:**
+- Interface `PricingRules` ganha `margensAbc` (fração). `fetchRules` completa com o padrão quando o backend não devolve.
+- Seção 3 no modal de regras: "Margens do Motor Assimétrico por Curva ABC (%)", tabela densa com alvo/mínima por curva (inputs em %, gravados em fração), validação no cliente antes de enviar (toast de erro, nunca `alert()`). O `handleSaveRules` já enviava o objeto inteiro, então as margens chegam ao POST `/rules` junto com as demais regras.
+
+**Frontend — `components/erp/InboundInvoices.tsx`:**
+- Interface `NfeItemPreview` ganha `sequencia_quedas`, `novo_custo_ref`, `motivo_repasse`, `alertas_repasse` (o backend já devolvia esses campos desde a Fase 2; a tela ignorava) e `cost_action` passa a aceitar `DECREASE_8PCT`.
+- Na célula de Repasse de cada item do preview: badge de sequência de quedas ("1ª queda — margem retida" em âmbar / "Nª queda — repasse 50%" em verde), motivo do repasse truncado com tooltip completo e alertas de teto/PMC em âmbar, mantendo `whitespace-nowrap` nos `<th>` e a densidade da tabela. Nenhum `alert()`.
+
+**Testes — novo `tests/pricing-margins.test.js` + script `test:fase3` no `package.json`:**
+- Validação pura: padrão aceito, `minima >= alvo` rejeitado por curva, `alvo + taxas >= 1` e `minima + taxas >= 1` rejeitados, valores fora de [0, 1) e não numéricos, objeto sem alvo/mínima, borda exata (0.92 + 0.08 = 1 inválido; 0.91 válido).
+- Normalização: curvas ausentes herdam o padrão.
+- Persistência em SQLite `:memory:` (pulada com aviso se `better-sqlite3` não resolver, mesmo padrão da Fase 2): round-trip salvar/ler, preservação das demais regras ao salvar, criação da linha default, validação inválida não altera o banco, JSON inválido/coluna vazia devolve o padrão.
+- Filtros do estado: sem filtro, `emQueda`, `minQuedas=2`, busca por nome/código, curva, paginação.
+
+### Decisões de desenho
+
+- As margens continuam em `pricing_rules.margens_abc_json` (mesmo local da Fase 2); não criei tabela nova.
+- A validação usa as taxas variáveis padrão (0.08) porque é o que o motor usa por padrão; produtos com `taxas_variaveis` próprias continuam validados pelo motor ao calcular (divisor <= 0 gera erro lá). Se no futuro as taxas virarem configuráveis na tela, a validação do endpoint deve passar a recebê-las.
+- Não alterei o motor (`asymmetric-pricing.service.js`): a leitura continua via `obterMargensAbc` dele; a escrita nova vive no serviço `pricing-margins`.
+- Não criei endpoint nem tela de gestão do `product_pricing_state` além da consulta com filtros — a Issue #11 pedia só a consulta.
+- O preview da NF-e continua somente leitura: nada é persistido na tela de conferência; o estado só muda na confirmação da importação (regra da Fase 2, mantida).
+
+### Desvio registrado
+
+- Rodei `node --check` (parse de sintaxe, sem executar código) nos arquivos JS novos/alterados e no teste, antes do push — contra a instrução da tarefa de não rodar nada localmente. Foi só parse, sem execução, sem banco, sem rede. Não repeti em testes/build. Registro aqui para transparência.
+
+### Riscos e pontos que precisam de validação (Antigravity)
+
+1. `npm run build` e `npm run test:fase3` (ou `npm test`); nenhum teste/build foi rodado aqui — validação só por leitura de volta no GitHub.
+2. Smoke test: abrir a tela de precificação, alterar as margens ABC, salvar e confirmar que as demais regras (impostos, despesas, matriz) **não são apagadas**; importar uma NF-e com item em 1ª e 2ª queda e conferir badge/motivo/alertas na linha do preview.
+3. Confirmar que `pricing_rules.margens_abc_json` é criado/migrado no banco do servidor e que a linha `default` existe lá (o endpoint cria a linha se faltar, mas vale conferir).
+4. Merge da PR #16 quando validar. Depois dela, na fila: Issues #12 (P1 resolução manual), #13 (Fase 1b) e #14 (Ruptura Crítica), em ordem de criação.
+
 ---
 
 ## Perguntas abertas para o Antigravity
