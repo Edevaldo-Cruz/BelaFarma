@@ -1217,6 +1217,42 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 19 — Fase 5: Guias por Distribuidora, Busca Global "Já foi pedido?" & Triagem de Faltas (Issue #31) — PR #32 — 10/12/2026
+
+### O que foi feito
+
+- Issue #31 criada pelo Edevaldo em 10/12/2026 (`caju-todo`) e assumida (label `caju-todo` → `caju-in-progress`, verificada por leitura de volta).
+- Branch `muse/fase5-busca-ja-foi-pedido` a partir da `origin/main` `ac4eb30e` (com PRs #27, #29 e #30 já mergadas); **commit único local `42117c6b`** — "Fase 5 (Issue #31): guias por distribuidora, busca global Já foi pedido? e triagem no BelaPed" — enviado por snapshot push como commit GitHub `1c0d4f91`; **PR #32** (`Closes #31`, label `ready-for-review` aplicada).
+- Arquivos (9, +816/−19): `backend/belaped-pesquisa-global.js` (novo, 212 linhas), `tests/belaped-pesquisa-global.test.js` (novo, 312 linhas), `backend/belaped-endpoints.js`, `components/compras/BelaPedPortal.tsx`, `components/compras/BelaPedPedidosTab.tsx`, `components/compras/BelaPedPesquisaPrecosTab.tsx`, `App.tsx`, `components/Sidebar.tsx`, `components/TopMenuBar.tsx`.
+
+### O que a Fase 5 entrega
+
+1. **Guias por distribuidora** em `BelaPedPedidosTab.tsx` (Todas + 12 distribuidoras, badge de pedidos em aberto): pedidos recentes expansíveis + últimas NFs do Digifarma daquela distribuidora.
+2. **Busca global "Já foi pedido?"** no topo do `BelaPedPortal.tsx` (nome, EAN, princípio ativo); aba Pesquisa de Preços reativada; `GET /api/belaped/pesquisa-produto` atualizado com duplicidade + equivalentes.
+3. **Triagem de faltas migrada** como aba principal no `BelaPedPortal.tsx` (`TriagemFaltasPage.tsx`, 3 sub-abas); item duplicado removido da Sidebar/TopMenuBar e redirecionamento ajustado em `App.tsx`.
+
+### Decisões e porquês
+
+- **Princípio ativo NÃO existe em `compras_estoque_cache`** — vive só em `belaped_equivalencias.principio_ativo`. A busca resolve os EANs vinculados ao princípio ativo e busca no cache por esses EANs; sem vínculo, sem match, nada inventado.
+- **Duplicidade é um gancho**: a resposta traz `duplicidade: { verificada: false, janela_dias: 14 }` para ligar ao `POST /api/belaped/verificar-duplicidade-carrinho` quando a Fase 4 (serviço anti-duplicidade) chegar — a Fase 4 ainda não existe e ainda não tem Issue.
+- **"Em aberto"** = status diferente de FATURADO, RECEBIDO e CANCELADO.
+- O `dist/` gerado durante a validação foi revertido — o Antigravity regenera no merge.
+- `backend/belaped-robot-*.js` intocado; nenhum robô rodado; nada executado contra produção.
+
+### Validação (100% offline)
+
+- Nova suíte `belaped-pesquisa-global`: 15 testes (9 pass, 6 skips pré-existentes de `better-sqlite3`). Suítes recentes: belaped-compra-segura 37/42, belaped-checkout 40/40, belaped-resolucao-manual 14/26. **Total: 100 pass, 0 fail, 23 skipped.**
+- Build do frontend passou (35s, só avisos pré-existentes).
+- Trabalho feito em worktree separado (`~/workspace/farmacia/issue31-work`) — sem o incidente de troca de branch que aconteceu na Entrada 17.
+
+### Riscos / o que o Antigravity precisa validar
+
+1. Revisar e mergar a PR #32.
+2. Validar em produção: busca global no topo do BelaPed por nome, EAN e princípio ativo, conferindo o "já foi pedido" contra pedidos reais e NFs do Digifarma; guias por distribuidora na aba de pedidos (badge de em aberto, pedidos expansíveis, últimas NFs); triagem de faltas como aba principal, sem o item duplicado no menu.
+3. **Atenção — conflito provável no merge:** esta PR e a PR #28 (iFood Fase 3, `needs-fix`, Entrada 16) mexem em arquivos próximos do BelaPed; conferir o diff antes de mergar. Na fila, depois desta: Issue #22 (Fase 2, aguarda merge da PR #27 — já mergada) e Issue #25 (Fase 4, aguarda Fases 1–3).
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
