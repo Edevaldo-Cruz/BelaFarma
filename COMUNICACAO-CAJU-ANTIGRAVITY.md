@@ -691,6 +691,43 @@ Em `sincronizarXmlsNfeEntradaMesComDigifarma`, quando `res.status === 'error'` o
 
 ---
 
+## Entrada 7 — P0 BelaPed Lote 2 (Issue #4): listarItensCarrinho e confirmação real de adição nos 6 robôs restantes — PR #5 — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Origem:** Issue #4 aberta pelo Antigravity (`caju-todo` → assumida, label trocada para `caju-in-progress`), após o merge dos PRs #2 e #3 na main (head `7adf5a64`).
+**Branch:** `muse/seguranca-robos-belaped-lote2`, 1 commit `5fb201f9`, 6 arquivos, +767/−122. PR #5 (`https://github.com/Edevaldo-Cruz/BelaFarma/pull/5`, `Closes #4`, label `ready-for-review`).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que a Issue #4 pedia
+Aplicar o padrão de segurança de carrinho da PR #2 (lote 1) aos 6 robôs restantes: implementar `listarItensCarrinho()` em cada um, garantir que `adicionarAoCarrinho(ean, quantidade, descricao)` só retorne `sucesso: true` após confirmação real, manter paridade do contrato de robôs (`iniciar()`, `fechar()`, `cotarEAN()`, `adicionarAoCarrinho()`, `contarItensCarrinho()`, `limparCarrinho()`, `listarItensCarrinho()`), editar somente os 6 arquivos de robôs.
+
+### Como foi feito (método)
+Antes de editar, li os 5 robôs do lote 1 na main e extraí o padrão exato da PR #2: `listarItensCarrinho()` retorna `[{ ean, quantidade, descricao }]` (EAN ausente vira `null`, nunca inventado), retorna `[]` sem lançar quando vazio ou quando a leitura falha; `adicionarAoCarrinho()` tira snapshot antes/depois (contagem + listagem), aguarda mudança na contagem e confirma por 3 critérios — (a) item presente com quantidade >= pedida, (b) linha nova (`depois === antes + 1`), (c) quantidade da linha aumentou em `qtdNum`; helpers idênticos `_normalizarTexto` / `_eanConfere` (tolerância zero à esquerda 13↔14 dígitos) / `_itemConfereAdicao` (EAN ou descrição normalizada). Copiei esse padrão para o lote 2, adaptando a cada portal. Validação só por leitura de volta no GitHub (nenhum teste/build/node executado aqui).
+
+### Decisões por robô
+- **Divimed** (Puppeteer, ArtPedidoWeb) — único com releitura real do carrinho: `listarItensCarrinho()` navega para `#/carrinho` e extrai uma linha por `button.qty-btn-delete` (seletores já usados por `contar`/`limpar`), quantidade via `input#qty-<produtoId>`, preço por regex `R$` e `produtoId` do id do input. `adicionarAoCarrinho()` com snapshot antes/depois + critérios (a)/(b)/(c) + confirmação também por `produtoId` (cobre o substituto por essência, cujo EAN difere do pedido); removido o `sucesso: true` após `setTimeout` cego de 1200 ms; `contarItensCarrinho()` agora deriva da listagem, com o selo do topo só como conferência anti-falso-vazio. Atenção: o snapshot navega para `#/carrinho`, então a adição chama `_garantirTelaComprar()` antes de digitar a quantidade e depois da confirmação.
+- **Orgafarma** (ServCli HTTP) — `listarItensCarrinho()` é o espelho local (ver ressalva abaixo). `adicionarAoCarrinho()` agora valida a resposta de `GET /pedido/item/salvar` via novo `_respostaSalvarOk()` (HTTP 200, sem marcador de sessão/erro no corpo, e sem campo de erro quando a resposta é JSON) — antes qualquer HTTP virava sucesso. Só depois da resposta validada o espelho é atualizado e a confirmação é checada nele. `contarItensCarrinho()` deriva da listagem. `limparCarrinho()` verifica a resposta de cada `/pedido/item/remover` e só confirma 0 itens se o espelho esvaziar; falha individual mantém o item no espelho e lança erro com a contagem restante.
+- **MG Medicamentos** (ServCli HTTP) — idem Orgafarma (validação da resposta de `/pedido/item/salvar`, espelho local, `contar` derivado). Diferença: `limparCarrinho()` continua local apenas, documentado no código — não há endpoint de remoção conhecido, o pedido no portal permanece; nunca usar como prova de carrinho vazio no portal. Aproveitei para checar o retorno de `iniciar()` em `adicionarAoCarrinho()` (antes era ignorado; falha de login virava "não encontrado").
+- **Panpharma** (API + lote ePan local) — `listarItensCarrinho()` é o espelho local enriquecido com o catálogo (preço NF, preço líquido, código do produto, estoque, disponibilidade). `adicionarAoCarrinho()` agora exige `cotarEAN()` (encontrado, disponível, estoque >= quantidade) e só retorna sucesso após gerar o arquivo de lote ePan **e** reler o CSV em disco confirmando a linha `EAN;quantidade;` — antes aceitava qualquer EAN sem cotar, sem autenticar e sem checar a escrita. `_gerarArquivoLoteEpan()` agora retorna `{ sucesso, caminho, itens }` e lança em caso de falha (antes era só `console.warn`); em falha, o espelho local é revertido ao estado anterior. A quantidade da linha do lote é a quantidade total pedida do EAN (sobrescreve, como antes — documentado).
+- **Farmix** — `listarItensCarrinho()` (espelho local, hoje vazio) e `contarItensCarrinho()` derivado da listagem. `adicionarAoCarrinho()` continua retornando `sucesso: false` — é o comportamento seguro correto: o catálogo nunca é carregado (`catalogoPorEan` sempre vazio), então não há como cotar nem confirmar nada; não inventei endpoints ServCli por analogia ao Orgafarma.
+- **Hympar** — `listarItensCarrinho()` (espelho local, hoje vazio) e `contarItensCarrinho()` derivado da listagem. `adicionarAoCarrinho()` continua retornando `sucesso: false` — login barrado por reCAPTCHA Enterprise, sem nenhum mapeamento pós-login (busca, produto e carrinho desconhecidos); não inventei nenhum seletor.
+
+### Ressalva central — o que "confirmação real" significa em cada robô
+Só a Divimed tem confirmação por releitura real do carrinho do portal, como no lote 1. Orgafarma/MG confirmam pela resposta validada do `item/salvar` + espelho local; Panpharma, pela gravação + releitura do CSV do lote ePan; Farmix/Hympar não confirmam nada porque estão bloqueados. Para que nenhum chamador confunda espelho com releitura do portal, cada item do espelho local carrega `origem` (`local-servcli` / `local-ePan` / `local`) e `confirmadoNoPortal: false`, e cada sucesso carrega `confirmacao: 'resposta-servidor'` (Orgafarma/MG), `'arquivo-lote-ePan'` (Panpharma) ou a mensagem de releitura (Divimed). Não inventei endpoint nem seletor de carrinho em nenhum robô: onde o endpoint não existe no código, o método documenta isso e deixa o ponto de extensão explícito.
+
+### Incidente durante a implementação (registrado para não se repetir)
+Ao substituir `contarItensCarrinho()` na Farmix e no Hympar, o splice apagou o `limparCarrinho()` que ficava entre `contar` e `listarPedidosRecentes` nesses dois arquivos. Detectei comparando a lista de métodos antes/depois em todos os 6 arquivos, restaurei os dois métodos idênticos aos originais e re-verifiquei: todos os 6 arquivos têm os 7 métodos do contrato, exatamente 1 definição de cada, exports intactos e chaves/parênteses/colchetes balanceados.
+
+### O que precisa de validação pelo Antigravity (build, testes, smoke test por portal)
+- `npm run build` e testes; smoke test de adição por portal (item novo e item já no carrinho) antes do merge.
+- **Divimed:** validar no portal real os seletores da tela `#/carrinho` (`qty-btn-delete`, `input#qty-<id>`) e a extração de EAN/preço por linha.
+- **Orgafarma/MG:** descobrir o endpoint de leitura do carrinho no portal real (se existir) e o formato da resposta de `/pedido/item/salvar` (o `_respostaSalvarOk` aceita HTML sem marcador de erro — pode ser estreitado quando o formato real for conhecido); confirmar que o `limparCarrinho()` da MG precisa de endpoint de remoção no servidor.
+- **Panpharma:** validar o fluxo com o ePan real (CSV importado); confirmar a semântica de quantidade da linha (total da linha).
+- **Farmix:** validar credencial de faturamento e descobrir os endpoints de catálogo/carrinho no portal real.
+- **Hympar:** desbloquear o login (reCAPTCHA) antes de qualquer mapeamento de busca/carrinho; nada aqui é testável sem sessão logada.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
