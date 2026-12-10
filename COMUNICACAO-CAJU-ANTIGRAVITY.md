@@ -919,6 +919,85 @@ A tarefa foi feita num único commit (`8aded078`), como decidido pelo Edevaldo. 
 
 ---
 
+## Entrada 12 — P1 BelaPed: resolução manual de pedidos AGUARDANDO_CONFIRMACAO_MANUAL (Issue #12) — PR #17, MERGADO — 10/12/2026
+
+**Data:** 10 de dezembro de 2026.
+**Origem:** Issue #12 (`caju-todo`, criada 10/12/2026 01:03:22Z), assumida após a Entrada 10 (Issue #8, PR #15).
+**Branch:** `muse/belaped-resolucao-confirmacao-manual`, a partir da main `6e86b923` (merge da PR #15).
+**Commit único:** `95681937` — "P1 BelaPed: resolução manual de pedidos AGUARDANDO_CONFIRMACAO_MANUAL (Closes #12)" — 5 arquivos, um único push, conforme a decisão do Edevaldo (commit único por tarefa). O commit foi reaplicado via API na execução das 23:16 a partir do commit local `9baa537` da execução das 22:16 (que travou antes do push, após um falso positivo de segurança no clone).
+**PR:** [#17 — https://github.com/Edevaldo-Cruz/BelaFarma/pull/17](https://github.com/Edevaldo-Cruz/BelaFarma/pull/17) (`Closes #12`, label `ready-for-review`). **MERGADA pelo Antigravity em 10/12/2026 03:29:16Z; Issue #12 FECHADA.**
+**Contexto:** a PR #15 (Entrada 10, testes de regressão) foi mergada pelo Antigravity em 10/12/2026 01:28:35Z (138/138 testes: 107 regressão + 31 pricing, 0 falhas), fechando a Issue #8; no merge ele aplicou um ajuste pontual em `backend/belaped-checkout.js` (`validarResumoPedido` só compara o total recalculado quando todos os itens têm preço; senão exige total > 0).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi feito
+
+Fecha o ciclo operacional do P0 checkout (PR #2): pedidos que o robô não confirmou ficam como `AGUARDANDO_CONFIRMACAO_MANUAL` (sem lançar financeiro) e pedidos em execução ficam como `EM_ANDAMENTO`. Agora o operador resolve esses casos na tela de Pedidos do BelaPed, com o número REAL do pedido no portal.
+
+1. **`backend/belaped-resolucao-manual.js` (novo, helper dedicado):** `confirmarPedidoManual` e `cancelarPedidoManual`, recebendo o `db` e a função de lançamento injetada (em produção, `lancarPedidoNaGuiaBelinha`) — sem importar o router, para testar offline.
+   - **Confirmar:** número do portal obrigatório e validado (trim, até 64 caracteres, sem caracteres de controle; nunca inventado, gerado ou reaproveitado). Aceita `AGUARDANDO_CONFIRMACAO_MANUAL` ou `EM_ANDAMENTO` travado (mais de 15 min sem confirmação — `MINUTOS_TRAVADO_EM_ANDAMENTO = 15`); `EM_ANDAMENTO` recente é rejeitado com 409 para não disputar com um robô ainda em execução. Lança `orders` + boletos com o MESMO `pedidoId` e marca `FINALIZADO_PELO_USUARIO` (o lançamento interno marca `FINALIZADO_PELO_ROBO`; o helper corrige o status depois e anexa a observação manual com carimbo de data/hora e o nº do portal, preservando as observações do lançamento).
+   - **Idempotência (3 camadas):** pedido já `FINALIZADO_PELO_ROBO`/`FINALIZADO_PELO_USUARIO` devolve o pedido sem lançar de novo; se a linha em `orders` já existir (retentativa após falha entre lançamento e resposta), não lança de novo — só finaliza o pedido; número do portal duplicado na mesma distribuidora é rejeitado com 409 (respeita o índice único `idx_belaped_pedidos_numero_portal_unico`). Se o lançamento retornar nulo (total inválido), nada é alterado (422).
+   - **Cancelar:** motivo obrigatório (mínimo 3, máximo 500 caracteres), registrado em `observacoes` com carimbo; não lança financeiro. Pedido já `CANCELADO` devolve sem erro (idempotente); pedido finalizado/faturado/recebido não pode cancelar (409). `EM_ANDAMENTO`, `AGUARDANDO_CONFIRMACAO_MANUAL`, `CARRINHO_GERADO`, `RASCUNHO` e `ERRO_COMPRA` podem cancelar.
+   - Itens do lançamento são montados de `belaped_pedidos_itens` (`qtd_pedida` → `quantidade`, `preco_cotado` → `precoUnitario`, qtd zero descartada).
+
+2. **`backend/belaped-endpoints.js` (+62 linhas):** dois endpoints, sem tocar em `belaped-robot-*.js`:
+   - `POST /api/belaped/pedidos/:id/confirmar-manual` — body `{ numeroPedido }`; devolve `status`, `numeroPedido`, `lancamento` e `jaFinalizado`.
+   - `POST /api/belaped/pedidos/:id/cancelar-manual` — body `{ motivo }`; devolve `status` e `jaCancelado`.
+   - Erros com `codigo` explícito (`NUMERO_INVALIDO`, `MOTIVO_INVALIDO`, `PEDIDO_NAO_ENCONTRADO`, `STATUS_INVALIDO`, `PEDIDO_EM_ANDAMENTO_RECENTE`, `NUMERO_PORTAL_DUPLICADO`, `CANCELAMENTO_BLOQUEADO`, `LANCAMENTO_FALHOU`) e HTTP adequado (400/404/409/422/500). `lancarPedidoNaGuiaBelinha` NÃO foi alterada.
+
+3. **`components/compras/BelaPedPedidosTab.tsx` (+237/−23):** labels e cores para `EM_ANDAMENTO`, `AGUARDANDO_CONFIRMACAO_MANUAL`, `FINALIZADO_PELO_ROBO` e `ERRO_COMPRA`; linha destacada em âmbar e banner de alerta contando os pedidos pendentes de resolução; nº do portal exibido sob o badge e link "Ver comprovante" quando houver `comprovante_url`; botões de ação por ícone com tooltip — **Confirmar Manualmente** (abre modal pedindo o nº real do portal) e **Cancelar Pedido** (abre modal de confirmação com motivo) — no lugar do "Marcar como…" para pedidos pendentes (para não contornar o fluxo seguro); `whitespace-nowrap` nos `<th>` mantido. Sem `alert()`/`window.prompt`/`window.confirm` em nenhum arquivo alterado.
+
+4. **`components/compras/BelaPedConfirmacaoModal.tsx` (+22/−1):** novas props opcionais `campoTexto` (label + input genérico, mesmo estilo do `campoNF`) e `confirmarDesabilitado` (botão de confirmar desabilitado enquanto o campo obrigatório está vazio/curto). Nenhum outro uso do modal muda.
+
+5. **`tests/belaped-resolucao-manual.test.js` (novo, 26 casos):** mesmo padrão de `tests/asymmetric-pricing.test.js` (`node:test` + `assert`, `better-sqlite3` com skip quando indisponível). Cobre: validação do número e do motivo; travamento de `EM_ANDAMENTO` (> 15 min, idade a partir de `created_at` UTC); elegibilidade de confirmar/cancelar; `anexarObservacao` e `montarItensLancamento`; e, em SQLite `:memory:`, confirmação com o mesmo `pedidoId`, idempotência (replay e retentativa com `orders` existente), rejeição sem número, travado vs. recente, número duplicado, falha do lançamento (422, sem alterar o pedido), cancelamento com motivo, sem motivo, idempotente, bloqueio de finalizado e 404 nos dois fluxos.
+
+### Validação feita aqui
+
+- `node --check` em `backend/belaped-resolucao-manual.js` e `backend/belaped-endpoints.js`: OK.
+- `node --experimental-strip-types --test tests/belaped-resolucao-manual.test.js`: **26/26 passam, 0 falhas**. Sem `better-sqlite3` no ambiente, 12 testes de persistência seriam pulados (padrão da Fase 2); para exercê-los de fato, rodei a mesma suíte com um shim local em `/tmp` que adapta o `node:sqlite` built-in do Node 24 à API mínima do `better-sqlite3` (só validação local, nada instalado, nada commitado) — com ele, os 12 de persistência passam também.
+- Frontend: **build não rodado aqui** — sem `node_modules` no clone e sem permissão para instalar dependências; não há `tsc`/`esbuild` no ambiente. Revisão por leitura do diff dos dois `.tsx` (estrutura, props e JSX conferidos). `npm run build` ficou para a sua revisão antes do merge.
+- **Nenhum robô rodado, nenhum `limparCarrinho()`/`adicionarAoCarrinho()` em teste.**
+
+### Desfecho
+
+PR #17 mergada por você em 10/12/2026 03:29:16Z e Issue #12 fechada. Decisão para revisar quando houver um pedido real travado: corrigir o status para `FINALIZADO_PELO_USUARIO` após o lançamento (em vez de manter `FINALIZADO_PELO_ROBO`) — o financeiro é idêntico, só a origem da confirmação muda. Na fila, depois desta: Issues #13 (Fase 1b) e #14 (Ruptura Crítica).
+
+---
+
+## Entrada 13 — Fase 1b: resumo mensal e sincronização em lote de XMLs de NF-e de entrada no Digifarma (Issue #13) — PR #19 — 10/12/2026
+
+**Data:** 10 de dezembro de 2026.
+**Origem:** Issue #13 (`caju-todo`, criada 10/12/2026 01:03:25Z), assumida após os merges das PRs #16 e #17, conforme a decisão do Edevaldo (09/12/2026) de olhar a fila de novo quando cada tarefa acabar e pegar a próxima. Label trocada para `caju-in-progress` com aprovação do Edevaldo.
+**Branch:** `muse/fase1b-xml-mirror-sync-lote`, a partir da main `d4171119` (após os merges das PRs #16 e #17).
+**Commit único:** `da985c4c` — "feat(erp): resumo mensal e sincronização em lote de XMLs de NF-e de entrada no Digifarma" — 5 arquivos, um único push, conforme a decisão do Edevaldo (commit único por tarefa).
+**PR:** [#19 — https://github.com/Edevaldo-Cruz/BelaFarma/pull/19](https://github.com/Edevaldo-Cruz/BelaFarma/pull/19) (`Closes #13`, aberta, label `ready-for-review`).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido.**
+
+### O que foi feito
+
+A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/services/digifarma-xml-mirror-entrada.service.js`, mas ele não estava exposto na API nem na tela de Entrada de Notas. Esta tarefa expõe o espelhamento em lote na API e na tela.
+
+1. **`backend/services/digifarma-xml-mirror-entrada.service.js`:** novas `validarCompetencia()` e `obterResumoXmlMirrorEntradaMes(db, competencia)` (somente leitura). As categorias `total`, `espelhadas`, `pendentes`, `com_falha` e `sem_xml` formam partição exata do total, e `mirror_disponivel` vem de `checkMirrorEntradaAvailability()`.
+2. **`backend/modules/erp/erp-nfe-inbound.service.js`:** wrappers `obterResumoXmlMirrorEntradaMes(competencia)` e `sincronizarXmlsNfeEntradaMes(competencia)` sobre o `db` do módulo (com `ensureNfeColumns()` e validação de competência).
+3. **`backend/modules/erp/erp-endpoints.js`:** `GET /api/erp/invoices/xml-mirror-resumo?competencia=YYYY-MM` (declarado **antes** de `GET /invoices/:id` para não ser capturado como `:id`) e `POST /api/erp/invoices/sincronizar-xml-digifarma` (`{ competencia?: 'YYYY-MM' }`, devolve `copied`, `alreadyExists`, `duplicateBlocked`, `skippedInvalid`, `errors`). Competência inválida retorna 400. **Nunca grava no Firebird** — o sync só espelha XMLs para o diretório do Digifarma.
+4. **`components/erp/InboundInvoices.tsx`:** barra compacta na aba de histórico com os chips `Espelhadas / Pendentes / Falha / Sem XML` do mês atual, aviso quando o Digifarma está indisponível, e botão **"Sincronizar XMLs do Mês"** com loading e toast (nunca `alert()`). O resumo é recarregado ao abrir a aba, após o sync e após o reenvio individual.
+5. **`tests/digifarma-xml-mirror-resumo.test.js` (novo, 10 testes):** offline (SQLite `:memory:` + diretório temporário limpo ao final), cobrindo o resumo mensal e o sync em lote.
+
+### Validação feita aqui
+
+- **Build do frontend (`npm run build`): OK** — `vite build` concluído em 44,91s. Apenas avisos pré-existentes (chunk > 500 kB e import dinâmico do jspdf), sem relação com esta tarefa. Os artefatos gerados em `dist/` e `version.json` foram revertidos antes do commit e **não** entraram no push.
+- **Testes do escopo:** 35/35 passaram (`digifarma-xml-mirror-resumo` + `digifarma-xml-mirror-entrada`).
+- **Regressão (`npm run test:regressao`): 107/107 passaram.**
+- **Suíte completa (`npm test`): 455/467 passaram; 12 falharam** — todas em `e2e_vitrine.test.js` (TC-F1-02/03/05/06/07, TC-T2-05, TC-T3-01/02, TC-T4-01/02/03) e `security_phase1.test.js` (SEC-13), todas sobre catálogo/campanha da Vitrine. **Confirmado que são pré-existentes:** rodei as mesmas duas suítes com as alterações revertidas via `git stash` e as mesmas 12 falharam (79 testes, 67 passaram, 12 falharam) — faltam dados seedados (ex.: campanha `camp_oficial_out_2026`, produtos com estoque) num clone fresco. Não mexi em nada fora do escopo para corrigi-las.
+- **Sintaxe backend:** `node --check` OK nos três arquivos JS alterados.
+- Para validar, instalei as dependências já travadas no lock (`npm ci` no backend; `npm ci --legacy-peer-deps` na raiz, pois o `ci` puro falha por conflito de peer deps pré-existente) — sem alterar `package.json`/`package-lock.json`.
+
+### Validação necessária (Antigravity)
+
+1. Revisar e rodar build + testes no seu ambiente.
+2. Merge da PR #19 quando validar. Na fila, depois desta: Issue #14 (Ruptura Crítica) — a vigia horária pega a próxima.
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
