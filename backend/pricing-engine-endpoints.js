@@ -1,5 +1,12 @@
 ﻿const express = require('express');
 const { runPricingEngine } = require('./services/pricing-engine.service');
+const {
+  obterMargensAbc,
+  salvarMargensAbc,
+  normalizarMargensAbc,
+  validarMargensAbc,
+  listarEstadosPrecificacao
+} = require('./services/pricing-margins.service');
 
 module.exports = function (db) {
   const router = express.Router();
@@ -32,6 +39,9 @@ module.exports = function (db) {
           maxVariacaoAlertaPct: row.max_variacao_alerta_pct,
           diasAnaliseAbc: row.dias_analise_abc,
           matrizMargens,
+          // Margens do motor assimétrico (Fase 2/3): alvo/mínima por curva ABC.
+          // obterMargensAbc devolve o padrão quando a coluna está vazia.
+          margensAbc: obterMargensAbc(db),
           atualizadoEm: row.atualizado_em
         }
       });
@@ -54,8 +64,21 @@ module.exports = function (db) {
         margemMinimaAbsolutaPct,
         maxVariacaoAlertaPct,
         diasAnaliseAbc,
-        matrizMargens
+        matrizMargens,
+        margensAbc
       } = req.body;
+
+      // Margens ABC do motor assimétrico (Fase 3): quando enviadas, validar com
+      // regra estrita; quando ausentes, preservar as já gravadas (nunca apagar).
+      let margensAbcSalvar = obterMargensAbc(db);
+      if (margensAbc !== undefined && margensAbc !== null) {
+        const normalizadas = normalizarMargensAbc(margensAbc);
+        const errosValidacao = validarMargensAbc(normalizadas);
+        if (errosValidacao.length > 0) {
+          return res.status(400).json({ error: errosValidacao.join(' ') });
+        }
+        margensAbcSalvar = normalizadas;
+      }
 
       const timestamp = new Date().toISOString();
 
@@ -63,11 +86,11 @@ module.exports = function (db) {
         INSERT OR REPLACE INTO pricing_rules (
           id, aliquota_impostos_pct, despesas_operacionais_pct, taxa_cartao_pct,
           margem_minima_absoluta_pct, max_variacao_alerta_pct, dias_analise_abc,
-          matriz_margens_json, atualizado_em
+          matriz_margens_json, margens_abc_json, atualizado_em
         ) VALUES (
           'default', ?, ?, ?,
           ?, ?, ?,
-          ?, ?
+          ?, ?, ?
         )
       `).run(
         parseFloat(aliquotaImpostosPct) || 4.0,
@@ -77,6 +100,7 @@ module.exports = function (db) {
         parseFloat(maxVariacaoAlertaPct) || 20.0,
         parseInt(diasAnaliseAbc) || 60,
         JSON.stringify(matrizMargens || {}),
+        JSON.stringify(margensAbcSalvar),
         timestamp
       );
 
@@ -86,6 +110,73 @@ module.exports = function (db) {
       });
     } catch (err) {
       console.error('[Pricing Engine API] Erro ao salvar regras:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * 2b. GET /api/pricing-engine/margens-abc
+   * Retorna as margens do motor assimétrico por curva ABC (alvo/mínima).
+   * Fase 3 (Issue #11).
+   */
+  router.get('/margens-abc', (req, res) => {
+    try {
+      res.json({ success: true, data: obterMargensAbc(db) });
+    } catch (err) {
+      console.error('[Pricing Engine API] Erro ao obter margens ABC:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * 2c. POST /api/pricing-engine/margens-abc
+   * Salva as margens do motor assimétrico por curva ABC com validação estrita
+   * (margem_minima < margem_alvo, margem_alvo + taxas < 1).
+   * Corpo: { alvo: { A, B, C }, minima: { A, B, C } } em fração (0.35 = 35%).
+   * Fase 3 (Issue #11).
+   */
+  router.post('/margens-abc', (req, res) => {
+    try {
+      const salvas = salvarMargensAbc(db, req.body || {});
+      res.json({
+        success: true,
+        message: 'Margens ABC salvas com sucesso!',
+        data: salvas
+      });
+    } catch (err) {
+      console.error('[Pricing Engine API] Erro ao salvar margens ABC:', err);
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  /**
+   * 2d. GET /api/pricing-engine/pricing-state
+   * Consulta o estado de precificação por produto (product_pricing_state).
+   * Filtros: busca (nome/código), curva (A/B/C), emQueda=1 (sequencia_quedas >= 1),
+   * minQuedas=N, page, limit. Fase 3 (Issue #11).
+   */
+  router.get('/pricing-state', (req, res) => {
+    try {
+      const resultado = listarEstadosPrecificacao(db, {
+        busca: req.query.busca || '',
+        curva: req.query.curva || 'ALL',
+        emQueda: req.query.emQueda === '1' || req.query.emQueda === 'true',
+        minQuedas: req.query.minQuedas,
+        page: req.query.page,
+        limit: req.query.limit
+      });
+      res.json({
+        success: true,
+        data: resultado.items,
+        pagination: {
+          totalItems: resultado.total,
+          totalPages: resultado.totalPages,
+          currentPage: resultado.page,
+          limit: resultado.limit
+        }
+      });
+    } catch (err) {
+      console.error('[Pricing Engine API] Erro ao consultar estado de precificação:', err);
       res.status(500).json({ error: err.message });
     }
   });

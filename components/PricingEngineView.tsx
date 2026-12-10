@@ -81,6 +81,21 @@ interface PricingStats {
   } | null;
 }
 
+interface MargensAbc {
+  alvo: { A: number; B: number; C: number };
+  minima: { A: number; B: number; C: number };
+}
+
+// Margens padrão do motor assimétrico (Fase 2): alvo/mínima por curva ABC, em fração.
+const MARGENS_ABC_PADRAO: MargensAbc = {
+  alvo: { A: 0.28, B: 0.35, C: 0.5 },
+  minima: { A: 0.22, B: 0.28, C: 0.4 }
+};
+
+// Taxas variáveis padrão do motor (0.08), usadas na validação das margens:
+// margem_alvo + taxas < 1 e margem_minima + taxas < 1.
+const TAXAS_VARIAVEIS_PADRAO = 0.08;
+
 interface PricingRules {
   aliquotaImpostosPct: number;
   despesasOperacionaisPct: number;
@@ -89,6 +104,7 @@ interface PricingRules {
   maxVariacaoAlertaPct: number;
   diasAnaliseAbc: number;
   matrizMargens: Record<string, { A: number; B: number; C: number }>;
+  margensAbc: MargensAbc;
 }
 
 export const PricingEngineView: React.FC = () => {
@@ -185,8 +201,13 @@ export const PricingEngineView: React.FC = () => {
       if (res.ok) {
         const json = await res.json();
         if (json.success) {
-          setRules(json.data);
-          setEditRules(json.data);
+          // Fase 3: margens ABC do motor assimétrico; sem elas no backend, usa o padrão.
+          const data = {
+            ...json.data,
+            margensAbc: json.data.margensAbc || MARGENS_ABC_PADRAO
+          };
+          setRules(data);
+          setEditRules(data);
         }
       }
     } catch (err) {
@@ -231,6 +252,25 @@ export const PricingEngineView: React.FC = () => {
 
   const handleSaveRules = async () => {
     if (!editRules) return;
+    // Fase 3: validação estrita das margens ABC antes de enviar.
+    if (editRules.margensAbc) {
+      for (const curva of ['A', 'B', 'C'] as const) {
+        const alvo = editRules.margensAbc.alvo[curva];
+        const minima = editRules.margensAbc.minima[curva];
+        if (!(minima < alvo)) {
+          addToast(`Margens ABC: na curva ${curva} a margem mínima deve ser menor que a margem-alvo.`, 'error');
+          return;
+        }
+        if (alvo + TAXAS_VARIAVEIS_PADRAO >= 1) {
+          addToast(`Margens ABC: na curva ${curva} a margem-alvo + taxas (8%) não pode chegar a 100%.`, 'error');
+          return;
+        }
+        if (minima + TAXAS_VARIAVEIS_PADRAO >= 1) {
+          addToast(`Margens ABC: na curva ${curva} a margem mínima + taxas (8%) não pode chegar a 100%.`, 'error');
+          return;
+        }
+      }
+    }
     setSavingRules(true);
     try {
       const res = await fetch('/api/pricing-engine/rules', {
@@ -909,6 +949,72 @@ export const PricingEngineView: React.FC = () => {
                                   });
                                 }}
                                 className="w-16 px-2 py-1 text-center border border-slate-300 rounded font-bold text-slate-700 focus:ring-1 focus:ring-emerald-500"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 3. Margens do Motor Assimétrico por Curva ABC (Fase 3) */}
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                  3. Margens do Motor Assimétrico por Curva ABC (%)
+                </h4>
+                <p className="text-[11px] text-slate-500 mb-3">
+                  Margens usadas pelo motor de precificação assimétrica (Fase 2). A margem mínima deve ser menor que a margem-alvo, e margem-alvo + taxas (8%) não pode chegar a 100%.
+                </p>
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2.5 whitespace-nowrap">Curva ABC</th>
+                        <th className="px-3 py-2.5 text-center whitespace-nowrap text-emerald-700">Margem-alvo (%)</th>
+                        <th className="px-3 py-2.5 text-center whitespace-nowrap text-slate-700">Margem mínima (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(['A', 'B', 'C'] as const).map(curva => {
+                        const alvoPct = (editRules.margensAbc?.alvo[curva] ?? MARGENS_ABC_PADRAO.alvo[curva]) * 100;
+                        const minimaPct = (editRules.margensAbc?.minima[curva] ?? MARGENS_ABC_PADRAO.minima[curva]) * 100;
+                        const atualizar = (campo: 'alvo' | 'minima', valorPct: number) => {
+                          const atual = editRules.margensAbc || MARGENS_ABC_PADRAO;
+                          setEditRules({
+                            ...editRules,
+                            margensAbc: {
+                              alvo: { ...atual.alvo, [curva]: campo === 'alvo' ? valorPct / 100 : atual.alvo[curva] },
+                              minima: { ...atual.minima, [curva]: campo === 'minima' ? valorPct / 100 : atual.minima[curva] }
+                            }
+                          });
+                        };
+                        return (
+                          <tr key={curva}>
+                            <td className="px-3 py-2 font-semibold text-slate-700">Curva {curva}</td>
+                            <td className="px-3 py-1.5 text-center">
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="99"
+                                value={Number(alvoPct.toFixed(2))}
+                                onChange={e => atualizar('alvo', parseFloat(e.target.value) || 0)}
+                                className="w-20 px-2 py-1 text-center border border-slate-300 rounded font-bold text-emerald-700 focus:ring-1 focus:ring-emerald-500"
+                                title={`Margem-alvo da curva ${curva} (motor assimétrico)`}
+                              />
+                            </td>
+                            <td className="px-3 py-1.5 text-center">
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="99"
+                                value={Number(minimaPct.toFixed(2))}
+                                onChange={e => atualizar('minima', parseFloat(e.target.value) || 0)}
+                                className="w-20 px-2 py-1 text-center border border-slate-300 rounded font-bold text-slate-700 focus:ring-1 focus:ring-emerald-500"
+                                title={`Margem mínima da curva ${curva} (motor assimétrico)`}
                               />
                             </td>
                           </tr>

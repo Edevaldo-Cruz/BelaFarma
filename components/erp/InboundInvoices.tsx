@@ -46,7 +46,13 @@ interface NfeItemPreview {
   cost_variation_pct: number;
   cost_difference_val?: number;
   cost_difference_pct?: number;
-  cost_action?: 'INCREASE' | 'DECREASE_15PCT' | 'STABLE' | 'NEW_PRODUCT';
+  cost_action?: 'INCREASE' | 'DECREASE_15PCT' | 'DECREASE_8PCT' | 'STABLE' | 'NEW_PRODUCT';
+  // Motor assimétrico (Fase 2), devolvidos pelo preview: sequência de quedas
+  // consecutivas, custo de referência novo, motivo do repasse e alertas de teto/PMC.
+  sequencia_quedas?: number;
+  novo_custo_ref?: number;
+  motivo_repasse?: string;
+  alertas_repasse?: string[];
   cfop_original?: string;
   cfop_entrada?: string;
   conversion_factor: number;
@@ -835,7 +841,7 @@ export const InboundInvoices: React.FC = () => {
                               </div>
                             </td>
 
-                            {/* Status do Repasse */}
+                            {/* Status do Repasse + motivo do motor assimétrico (Fase 3) */}
                             <td className="py-2 px-2 text-center whitespace-nowrap">
                               {item.apply_repricing ? (
                                 <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
@@ -846,6 +852,43 @@ export const InboundInvoices: React.FC = () => {
                                   Não
                                 </span>
                               )}
+                              {/* Badge de sequência de quedas do motor assimétrico */}
+                              {(item.sequencia_quedas ?? 0) >= 1 && (
+                                <div className="mt-1">
+                                  <span
+                                    className={`inline-block max-w-[170px] truncate px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                      (item.sequencia_quedas ?? 0) === 1
+                                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                    }`}
+                                    title={item.motivo_repasse || 'Queda de custo'}
+                                  >
+                                    {(item.sequencia_quedas ?? 0) === 1
+                                      ? '1ª queda — margem retida'
+                                      : `${item.sequencia_quedas}ª queda — repasse 50%'}
+                                  </span>
+                                </div>
+                              )}
+                              {/* Motivo do repasse (texto do motor, com tooltip completo) */}
+                              {item.motivo_repasse && (
+                                <div
+                                  className="mt-0.5 max-w-[170px] truncate text-[10px] text-slate-400 text-left mx-auto"
+                                  title={item.motivo_repasse}
+                                >
+                                  {item.motivo_repasse}
+                                </div>
+                              )}
+                              {/* Alertas de teto/PMC do motor */}
+                              {(item.alertas_repasse || []).map((alerta, i) => (
+                                <div
+                                  key={i}
+                                  className="mt-0.5 max-w-[170px] truncate text-[10px] text-amber-300 text-left mx-auto flex items-center gap-0.5"
+                                  title={alerta}
+                                >
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  <span className="truncate">{alerta}</span>
+                                </div>
+                              ))}
                             </td>
                           </tr>
                         );
