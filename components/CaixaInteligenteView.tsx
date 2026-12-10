@@ -19,7 +19,7 @@ import {
   ChevronRight,
   ExternalLink
 } from 'lucide-react';
-import { Boleto, FixedAccount, CashClosingRecord, User, BoletoStatus } from '../types';
+import { Boleto, FixedAccount, FixedAccountPayment, CashClosingRecord, User, BoletoStatus } from '../types';
 import { useToast } from './ToastContext';
 import { GiroDeCaixaSection } from './GiroDeCaixaSection';
 
@@ -118,6 +118,8 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
 
   // Provisões das Caixinhas: controle de separação e integração
   const [paidProvisionsDates, setPaidProvisionsDates] = useState<string[]>([]);
+  const [fixedAccountPayments, setFixedAccountPayments] = useState<FixedAccountPayment[]>([]);
+  const [loadedFixedPayments, setLoadedFixedPayments] = useState<boolean>(false);
   const [considerarProvisoes, setConsiderarProvisoes] = useState<boolean>(() => {
     const salvo = localStorage.getItem('belafarma_caixa_considerar_provisoes');
     return salvo !== null ? salvo === 'true' : true; // Padrão: SEMPRE considerar provisões
@@ -125,16 +127,31 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
   const [prolaborePct, setProlaborePct] = useState<number>(11.1);
   const [reservePct, setReservePct] = useState<number>(12.5);
 
-  // Busca dados de provisões pagas e médias de precificação
+  const formatLocalIso = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  // Busca dados de provisões pagas, médias de precificação e pagamentos reais das contas fixas (mês atual e próximo se a janela de 14 dias virar o mês)
   useEffect(() => {
     const fetchProvisionsData = async () => {
       try {
         const token = localStorage.getItem('belinha_auth_token');
         const headers: HeadersInit = token ? { 'Authorization': `Bearer ${token}` } : {};
 
-        const [resDates, resAvg] = await Promise.all([
+        const hoje = new Date();
+        const fimJanela = new Date(hoje);
+        fimJanela.setDate(fimJanela.getDate() + 13);
+        const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+        const mesFim = `${fimJanela.getFullYear()}-${String(fimJanela.getMonth() + 1).padStart(2, '0')}`;
+        const mesesJanela = mesAtual === mesFim ? [mesAtual] : [mesAtual, mesFim];
+
+        const [resDates, resAvg, ...resFixedPayments] = await Promise.all([
           fetch('/api/settings/paid_provisions_dates', { headers }),
-          fetch('/api/price-manager/customizations/averages', { headers })
+          fetch('/api/price-manager/customizations/averages', { headers }),
+          ...mesesJanela.map(m => fetch(`/api/fixed-account-payments?month=${m}`, { headers }))
         ]);
         if (resDates.ok) {
           const d = await resDates.json();
@@ -152,12 +169,25 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
             if (avg.simpleAverages.margemLiquidaPct > 0) setReservePct(avg.simpleAverages.margemLiquidaPct);
           }
         }
+        const allPayments: FixedAccountPayment[] = [];
+        let fetchedOk = false;
+        for (const resPay of resFixedPayments) {
+          if (resPay.ok) {
+            fetchedOk = true;
+            const list = await resPay.json();
+            if (Array.isArray(list)) allPayments.push(...list);
+          }
+        }
+        if (fetchedOk) {
+          setFixedAccountPayments(allPayments);
+          setLoadedFixedPayments(true);
+        }
       } catch (err) {
         console.error('Erro ao buscar dados de provisões no Caixa Inteligente:', err);
       }
     };
     fetchProvisionsData();
-  }, []);
+  }, [fixedAccounts]);
 
   // Sincroniza automaticamente o Saldo na Conta (Banco) usando APENAS a Conta Principal
   const syncSaldoContaPrincipal = async () => {
@@ -278,27 +308,61 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
       });
     });
 
-    // Contas Fixas
-    fixedAccounts.forEach(f => {
-      const isPago = (f as any).status === 'Pago';
-      // Ajustar dia de vencimento para o mês atual
-      const diaVenc = String((f as any).dueDay || '20').padStart(2, '0');
-      const hojeIso = new Date().toISOString().split('T')[0];
-      const anoMes = hojeIso.substring(0, 7);
-      const dataVenc = `${anoMes}-${diaVenc}`;
+    // Contas Fixas (usa pagamentos mensais reais para respeitar contas já pagas/adiantadas e virada de mês)
+    const isProlaboreName = (nome: string) => /pr[oó][\s-]*labore/i.test(nome || '');
+    const activeFixedIds = new Set((fixedAccounts || []).filter(f => f && f.isActive).map(f => String(f.id)));
 
-      lista.push({
-        id: String(f.id),
-        nome: f.name || 'Conta Fixa',
-        vencimento: dataVenc,
-        valor: (f as any).amount || f.value || 0,
-        tipo: 'fixa',
-        pago: isPago
+    if (loadedFixedPayments) {
+      fixedAccountPayments.forEach(p => {
+        if (!p) return;
+        // Se o template existir em fixedAccounts e estiver inativo, ignora
+        if (fixedAccounts.length > 0 && p.fixedAccountId && !activeFixedIds.has(String(p.fixedAccountId))) {
+          return;
+        }
+        // Evita duplicidade: se a provisão diária de Pró-labore está ativa, não cobra também a conta fixa de Pró-labore
+        if (considerarProvisoes && isProlaboreName(p.fixedAccountName)) {
+          return;
+        }
+        const isPago = String(p.status || '').toLowerCase() === 'pago';
+        lista.push({
+          id: String(p.id),
+          nome: p.fixedAccountName || 'Conta Fixa',
+          vencimento: p.dueDate ? String(p.dueDate).split('T')[0] : '',
+          valor: Number(p.value) || 0,
+          tipo: 'fixa',
+          pago: isPago
+        });
       });
-    });
+    } else {
+      // Fallback enquanto carrega: apenas contas fixas ativas
+      const hoje = new Date();
+      const fimJanela = new Date(hoje);
+      fimJanela.setDate(fimJanela.getDate() + 13);
+      const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+      const mesFim = `${fimJanela.getFullYear()}-${String(fimJanela.getMonth() + 1).padStart(2, '0')}`;
+      const meses = mesAtual === mesFim ? [mesAtual] : [mesAtual, mesFim];
+
+      fixedAccounts
+        .filter(f => f && f.isActive)
+        .forEach(f => {
+          if (considerarProvisoes && isProlaboreName(f.name)) return;
+          const isPago = String((f as any).status || '').toLowerCase() === 'pago';
+          const diaVenc = String((f as any).dueDay || '20').padStart(2, '0');
+          meses.forEach(anoMes => {
+            lista.push({
+              id: `${f.id}-${anoMes}`,
+              nome: f.name || 'Conta Fixa',
+              vencimento: `${anoMes}-${diaVenc}`,
+              valor: Number((f as any).amount || f.value) || 0,
+              tipo: 'fixa',
+              pago: isPago
+            });
+          });
+        });
+    }
 
     return lista;
-  }, [boletos, fixedAccounts]);
+  }, [boletos, fixedAccounts, fixedAccountPayments, loadedFixedPayments, considerarProvisoes]);
 
   // ─── Projeção Dia a Dia dos Próximos 14 Dias ──────────────────────
   const projecaoDias = useMemo<DiaFluxo[]>(() => {
@@ -309,7 +373,7 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
     for (let i = 0; i < 14; i++) {
       const d = new Date(hoje);
       d.setDate(d.getDate() + i);
-      const dataIso = d.toISOString().split('T')[0];
+      const dataIso = formatLocalIso(d);
       const diaSemanaNum = d.getDay();
       const isFimDeSemana = diaSemanaNum === 0 || diaSemanaNum === 6;
 
