@@ -52,7 +52,9 @@ const {
   listarNotasEntrada,
   obterNotaDetalhada,
   sincronizarComprasDigifarma,
-  reenviarXmlNfeEntradaAoDigifarma
+  reenviarXmlNfeEntradaAoDigifarma,
+  obterResumoXmlMirrorEntradaMes,
+  sincronizarXmlsNfeEntradaMes
 } = require('./erp-nfe-inbound.service');
 
 const {
@@ -973,6 +975,38 @@ router.get('/invoices', (req, res) => {
     });
     res.json({ success: true, count: notas.length, data: notas });
   } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Resumo mensal do espelhamento de XMLs de NF-e de entrada no Digifarma
+// (somente leitura). Deve ficar ANTES de GET /invoices/:id para não ser
+// capturada como :id = 'xml-mirror-resumo'.
+router.get('/invoices/xml-mirror-resumo', (req, res) => {
+  try {
+    const resumo = obterResumoXmlMirrorEntradaMes(req.query.competencia || null);
+    res.json({ success: true, data: resumo, ...resumo });
+  } catch (err) {
+    if (err.message && err.message.startsWith('Competência inválida')) {
+      return res.status(400).json({ success: false, error: err.message });
+    }
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Sincroniza em lote os XMLs de NF-e de entrada de uma competência com a
+// pasta de NF-e de entrada do Digifarma. Nunca grava em CAB_NOTAS /
+// ITEM_NOTAS no Firebird — só copia os arquivos XML que ainda faltam.
+router.post('/invoices/sincronizar-xml-digifarma', (req, res) => {
+  try {
+    const { competencia } = req.body || {};
+    const resultado = sincronizarXmlsNfeEntradaMes(competencia || null);
+    res.json({ success: resultado.success, data: resultado, ...resultado });
+  } catch (err) {
+    console.error('[Inbound API] Erro ao sincronizar XMLs com o Digifarma:', err);
+    if (err.message && err.message.startsWith('Competência inválida')) {
+      return res.status(400).json({ success: false, error: err.message });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });

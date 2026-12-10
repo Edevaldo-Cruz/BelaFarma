@@ -101,6 +101,19 @@ interface HistoricalInvoice {
   digifarma_xml_mirror_error?: string | null;
 }
 
+// Resumo mensal do espelhamento de XMLs de NF-e de entrada (Fase 1b) —
+// GET /api/erp/invoices/xml-mirror-resumo.
+interface XmlMirrorResumo {
+  competencia: string;
+  total: number;
+  espelhadas: number;
+  pendentes: number;
+  com_falha: number;
+  sem_xml: number;
+  mirror_disponivel: boolean;
+  mirror_motivo_indisponivel?: string | null;
+}
+
 export const InboundInvoices: React.FC = () => {
   const { addToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -126,12 +139,68 @@ export const InboundInvoices: React.FC = () => {
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [reenvioXmlId, setReenvioXmlId] = useState<string | null>(null);
 
+  // Resumo mensal do espelhamento de XMLs no Digifarma (Fase 1b)
+  const [xmlMirrorResumo, setXmlMirrorResumo] = useState<XmlMirrorResumo | null>(null);
+  const [isLoadingXmlMirrorResumo, setIsLoadingXmlMirrorResumo] = useState(false);
+  const [isSyncingXmlMes, setIsSyncingXmlMes] = useState(false);
+  const competenciaAtual = (() => {
+    const agora = new Date();
+    return `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+  })();
+
   // Carrega histórico quando muda de aba
   useEffect(() => {
     if (activeTab === 'history') {
       carregarHistorico();
+      carregarResumoXmlMirror();
     }
   }, [activeTab]);
+
+  const carregarResumoXmlMirror = async () => {
+    setIsLoadingXmlMirrorResumo(true);
+    try {
+      const res = await fetch(`/api/erp/invoices/xml-mirror-resumo?competencia=${competenciaAtual}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        setXmlMirrorResumo(data.data);
+      } else {
+        setXmlMirrorResumo(null);
+      }
+    } catch (err: any) {
+      console.error('Erro ao buscar resumo do espelhamento XML:', err);
+      setXmlMirrorResumo(null);
+    } finally {
+      setIsLoadingXmlMirrorResumo(false);
+    }
+  };
+
+  const sincronizarXmlsMes = async () => {
+    if (isSyncingXmlMes) return;
+    setIsSyncingXmlMes(true);
+    try {
+      const res = await fetch('/api/erp/invoices/sincronizar-xml-digifarma', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ competencia: competenciaAtual })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || data.reason || 'Falha ao sincronizar os XMLs com o Digifarma.');
+      }
+      const r = data.data || data;
+      addToast(
+        `XMLs de ${competenciaAtual} sincronizados: ${r.copied || 0} copiado(s), ${r.alreadyExists || 0} já existia(m), ${r.duplicateBlocked || 0} bloqueado(s) por duplicidade, ${r.errors || 0} erro(s).`,
+        r.errors > 0 ? 'error' : 'success'
+      );
+      await carregarResumoXmlMirror();
+      carregarHistorico();
+    } catch (err: any) {
+      console.error('Erro ao sincronizar XMLs com o Digifarma:', err);
+      addToast(err.message || 'Falha ao sincronizar os XMLs com o Digifarma.', 'error');
+    } finally {
+      setIsSyncingXmlMes(false);
+    }
+  };
 
   const carregarHistorico = async (query = '') => {
     setIsLoadingHistory(true);
@@ -390,6 +459,7 @@ export const InboundInvoices: React.FC = () => {
         throw new Error(data.error || 'Falha ao reenviar o XML ao Digifarma.');
       }
       addToast(`XML da NF #${invoice.invoice_number} enviado ao Digifarma.`, 'success');
+      carregarResumoXmlMirror();
       carregarHistorico();
     } catch (err: any) {
       console.error('Erro ao reenviar XML ao Digifarma:', err);
@@ -928,6 +998,71 @@ export const InboundInvoices: React.FC = () => {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHistory ? 'animate-spin' : ''}`} />
               Atualizar
+            </button>
+          </div>
+
+          {/* Barra de resumo do espelhamento XML do mês no Digifarma (Fase 1b) */}
+          <div className="flex flex-col md:flex-row items-center justify-between gap-3 bg-slate-800/60 p-3 rounded-xl border border-slate-700">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-300 whitespace-nowrap">
+                XMLs Digifarma · {xmlMirrorResumo ? xmlMirrorResumo.competencia : competenciaAtual}
+              </span>
+              {isLoadingXmlMirrorResumo ? (
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  Carregando resumo...
+                </span>
+              ) : xmlMirrorResumo ? (
+                <>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 whitespace-nowrap"
+                    title="Notas com XML já espelhado no Digifarma"
+                  >
+                    Espelhadas: {xmlMirrorResumo.espelhadas}
+                  </span>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 whitespace-nowrap"
+                    title="Notas com XML válido ainda não espelhadas"
+                  >
+                    Pendentes: {xmlMirrorResumo.pendentes}
+                  </span>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30 whitespace-nowrap"
+                    title="Notas com falha registrada no espelhamento"
+                  >
+                    Falha: {xmlMirrorResumo.com_falha}
+                  </span>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-500/15 text-slate-400 border border-slate-500/30 whitespace-nowrap"
+                    title="Notas sem XML original ou sem chave de acesso"
+                  >
+                    Sem XML: {xmlMirrorResumo.sem_xml}
+                  </span>
+                  {!xmlMirrorResumo.mirror_disponivel && (
+                    <span
+                      className="text-amber-400 flex items-center gap-1 whitespace-nowrap"
+                      title={xmlMirrorResumo.mirror_motivo_indisponivel || 'Pasta de XMLs do Digifarma indisponível'}
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Digifarma indisponível
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-slate-400">Resumo indisponível.</span>
+              )}
+            </div>
+
+            <button
+              onClick={sincronizarXmlsMes}
+              disabled={isSyncingXmlMes || (xmlMirrorResumo !== null && !xmlMirrorResumo.mirror_disponivel)}
+              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+              title={xmlMirrorResumo && !xmlMirrorResumo.mirror_disponivel
+                ? 'Pasta de XMLs do Digifarma indisponível'
+                : 'Copia para o Digifarma os XMLs do mês que ainda faltam'}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingXmlMes ? 'animate-spin' : ''}`} />
+              {isSyncingXmlMes ? 'Sincronizando...' : 'Sincronizar XMLs do Mês'}
             </button>
           </div>
 
