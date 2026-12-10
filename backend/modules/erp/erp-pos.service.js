@@ -407,7 +407,8 @@ function registrarVenda(payload) {
     digifarma_cliente_id: resolvedCrediarioCard?.digifarma_cliente_id || null,
     due_date: crediarioDueDate || null,
     items: processedItems,
-    payments
+    payments,
+    controlled_recipes: Array.isArray(payload.controlled_recipes) ? payload.controlled_recipes : []
   };
 }
 

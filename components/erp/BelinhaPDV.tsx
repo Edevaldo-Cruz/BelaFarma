@@ -95,6 +95,7 @@ interface CartItem {
   recipe_type?: 'AMARELA' | 'AZUL' | 'BRANCA' | 'CREME' | null;
   recipe_label?: string | null;
   is_controlado?: boolean;
+  registro_ms?: string;
   category?: string;
   generic?: boolean;
   is_unregistered?: boolean;
@@ -128,6 +129,7 @@ interface ProductSearchResult {
   recipe_type?: 'AMARELA' | 'AZUL' | 'BRANCA' | 'CREME' | null;
   recipe_label?: string | null;
   is_controlado?: boolean;
+  registro_ms?: string;
   tiered_rules?: any[];
 }
 
@@ -726,7 +728,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         quantity: it.quantity,
         unit_price: it.unit_price,
         recipe_type: (it.recipe_type || 'BRANCA') as 'AMARELA' | 'AZUL' | 'BRANCA' | 'CREME',
-        recipe_label: it.recipe_label || 'Receita de Controle Especial'
+        recipe_label: it.recipe_label || 'Receita de Controle Especial',
+        registro_ms: it.registro_ms || ''
       }));
   }, [cart]);
 
@@ -2134,6 +2137,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             recipe_type: prod.recipe_type || null,
             recipe_label: prod.recipe_label || null,
             is_controlado: prod.is_controlado || Boolean(prod.recipe_type),
+            registro_ms: prod.registro_ms || '',
             category: prod.category || 'Geral',
             generic: prod.generic
           }

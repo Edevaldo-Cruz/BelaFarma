@@ -75,7 +75,10 @@ async function syncProdutos(db) {
         ALIQUOTA_ST,
         IMPOSTO_ALIQ,
         NCM,
-        CEST
+        CEST,
+        REGISTRO_MS,
+        PSICOTROPICO,
+        ANTIMICROBIANO
       FROM PRODUTOS
       WHERE PROD_ATIVO = 'S'
     `, [], 60000);
@@ -136,8 +139,9 @@ async function syncProdutos(db) {
         preco_venda, preco_custo, preco_promocao, preco_normal,
         preco_crediario, promocao_vista, promocao_convenio, curva, 
         tributacao_monofasica, cst_pis, cst_cofins, aliquota_st, imposto_aliq, ncm, cest,
+        registro_ms,
         atualizado_em
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
     `);
 
     const insertMany = db.transaction((prods) => {
@@ -174,7 +178,8 @@ async function syncProdutos(db) {
           p.ALIQUOTA_ST ? parseFloat(p.ALIQUOTA_ST) : null,
           p.IMPOSTO_ALIQ ? parseFloat(p.IMPOSTO_ALIQ) : null,
           p.NCM ? String(p.NCM).trim() : null,
-          p.CEST ? String(p.CEST).trim() : null
+          p.CEST ? String(p.CEST).trim() : null,
+          p.REGISTRO_MS ? String(p.REGISTRO_MS).trim() : ''
         );
       }
     });
@@ -200,6 +205,10 @@ async function syncProdutos(db) {
             SELECT TRIM(COALESCE(d.codigo_barras_hospitalar, ''))
             FROM digifarma_products_cache d WHERE d.produto_id = products.code
           ), products.barcode_hospitalar),
+          registro_ms = COALESCE(NULLIF((
+            SELECT TRIM(COALESCE(d.registro_ms, ''))
+            FROM digifarma_products_cache d WHERE d.produto_id = products.code
+          ), ''), products.registro_ms),
           sale_price = (SELECT d.preco_normal FROM digifarma_products_cache d WHERE d.produto_id = products.code),
           promo_price = (SELECT d.preco_promocao FROM digifarma_products_cache d WHERE d.produto_id = products.code),
           crediario_price = COALESCE((SELECT d.preco_crediario FROM digifarma_products_cache d WHERE d.produto_id = products.code), 0),
@@ -221,6 +230,7 @@ async function syncProdutos(db) {
           sale_price, promo_price, crediario_price, promo_vista, promo_convenio,
           cost_price, stock_qty, curve,
           tributacao_monofasica, cst_pis, cst_cofins, aliquota_st, imposto_aliq, ncm, cest,
+          registro_ms,
           is_active, updated_at
         )
         SELECT 
@@ -228,6 +238,7 @@ async function syncProdutos(db) {
           d.preco_normal, d.preco_promocao, COALESCE(d.preco_crediario, 0), COALESCE(d.promocao_vista, 'N'), COALESCE(d.promocao_convenio, 'N'),
           d.preco_custo, d.estoque_atual, d.curva,
           d.tributacao_monofasica, d.cst_pis, d.cst_cofins, d.aliquota_st, d.imposto_aliq, d.ncm, d.cest,
+          COALESCE(d.registro_ms, ''),
           1, datetime('now', 'localtime')
         FROM digifarma_products_cache d
         WHERE d.produto_id NOT LIKE '%.0'

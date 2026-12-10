@@ -47,6 +47,7 @@ function initErpDatabase() {
     if (!pCols.includes('promo_vista')) db.prepare(`ALTER TABLE products ADD COLUMN promo_vista TEXT DEFAULT 'N'`).run();
     if (!pCols.includes('promo_convenio')) db.prepare(`ALTER TABLE products ADD COLUMN promo_convenio TEXT DEFAULT 'N'`).run();
     if (!pCols.includes('barcode_hospitalar')) db.prepare(`ALTER TABLE products ADD COLUMN barcode_hospitalar TEXT DEFAULT ''`).run();
+    if (!pCols.includes('registro_ms')) db.prepare(`ALTER TABLE products ADD COLUMN registro_ms TEXT DEFAULT ''`).run();
   } catch (err) {
     console.warn('[Belinha ERP DB] Aviso ao verificar colunas products:', err.message);
   }
@@ -57,6 +58,7 @@ function initErpDatabase() {
       if (!cacheCols.includes('promocao_vista')) db.prepare(`ALTER TABLE digifarma_products_cache ADD COLUMN promocao_vista TEXT DEFAULT 'N'`).run();
       if (!cacheCols.includes('promocao_convenio')) db.prepare(`ALTER TABLE digifarma_products_cache ADD COLUMN promocao_convenio TEXT DEFAULT 'N'`).run();
       if (!cacheCols.includes('codigo_barras_hospitalar')) db.prepare(`ALTER TABLE digifarma_products_cache ADD COLUMN codigo_barras_hospitalar TEXT DEFAULT ''`).run();
+      if (!cacheCols.includes('registro_ms')) db.prepare(`ALTER TABLE digifarma_products_cache ADD COLUMN registro_ms TEXT DEFAULT ''`).run();
     }
   } catch (err) {
     console.warn('[Belinha ERP DB] Aviso ao verificar colunas digifarma_products_cache:', err.message);

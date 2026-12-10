@@ -280,7 +280,7 @@ async function syncSingleProductFromDigifarma(cleanQ) {
         PROD_SALDO, PROD_PRVENDA, PROD_PRCOMPRA, VALOR_ULT_COMPRA, PROD_CMV,
         PROD_PRPROMOCAO, PROD_PRCREDIARIO, PROMOCAO_VISTA, PROMOCAO_CONVENIO,
         TRIBUTACAO_MONOFASICA, CST_PIS, CST_COFINS,
-        ALIQUOTA_ST, IMPOSTO_ALIQ, NCM, CEST, PSICOTROPICO, ANTIMICROBIANO
+        ALIQUOTA_ST, IMPOSTO_ALIQ, NCM, CEST, PSICOTROPICO, ANTIMICROBIANO, REGISTRO_MS
       FROM PRODUTOS
       WHERE ${whereCond} AND PROD_ATIVO = 'S'
       ORDER BY (CASE WHEN PROD_SALDO > 0 THEN 1 ELSE 0 END) DESC, PROD_SALDO DESC
@@ -317,6 +317,7 @@ async function syncSingleProductFromDigifarma(cleanQ) {
         cest: p.CEST ? String(p.CEST).trim() : null,
         psicotropico: p.PSICOTROPICO === 'S' ? 'S' : 'N',
         antimicrobiano: p.ANTIMICROBIANO === 'S' ? 'S' : 'N',
+        registro_ms: p.REGISTRO_MS ? String(p.REGISTRO_MS).trim() : '',
         is_active: 1
       };
 
@@ -325,12 +326,12 @@ async function syncSingleProductFromDigifarma(cleanQ) {
           code, barcode, barcode_hospitalar, name, presentation, category_id,
           sale_price, promo_price, crediario_price, promo_vista, promo_convenio, cost_price, stock_qty, curve,
           tributacao_monofasica, cst_pis, cst_cofins, aliquota_st, imposto_aliq, ncm, cest,
-          psicotropico, antimicrobiano, is_active, updated_at
+          psicotropico, antimicrobiano, registro_ms, is_active, updated_at
         ) VALUES (
           @code, @barcode, @barcode_hospitalar, @name, @presentation, @category_id,
           @sale_price, @promo_price, @crediario_price, @promo_vista, @promo_convenio, @cost_price, @stock_qty, @curve,
           @tributacao_monofasica, @cst_pis, @cst_cofins, @aliquota_st, @imposto_aliq, @ncm, @cest,
-          @psicotropico, @antimicrobiano, 1, datetime('now', 'localtime')
+          @psicotropico, @antimicrobiano, @registro_ms, 1, datetime('now', 'localtime')
         )
       `).run(newProd);
 
@@ -545,7 +546,8 @@ async function cadastrarProduto(dados) {
     cest = null,
     psicotropico = 'N',
     antimicrobiano = 'N',
-    recipe_type = null
+    recipe_type = null,
+    registro_ms = ''
   } = dados;
 
   if (!name || !String(name).trim()) {
@@ -560,6 +562,9 @@ async function cadastrarProduto(dados) {
   const qtdEstoque = parseFloat(stock_qty) || 0;
   const ncmFinal = String(ncm || '33049990').replace(/\D/g, '').slice(0, 8);
   const cestFinal = cest ? String(cest).replace(/\D/g, '').slice(0, 7) : null;
+  const regMsFinal = registro_ms ? String(registro_ms).replace(/\D/g, '').slice(0, 13) : '';
+  const isPsicoFlag = psicotropico === 'S' || psicotropico === true || psicotropico === '1' ? 'S' : 'N';
+  const isAntiFlag = antimicrobiano === 'S' || antimicrobiano === true || antimicrobiano === '1' ? 'S' : 'N';
 
   let finalCode = code ? String(code).trim().replace(/\.0+$/, '') : null;
   let digiProductId = null;
@@ -577,7 +582,8 @@ async function cadastrarProduto(dados) {
           PRODUTO_ID, PRODUTO, COD_BARRAS, NCM, CEST,
           PROD_PRVENDA, PROD_PRCOMPRA, VALOR_ULT_COMPRA, PROD_CMV, PROD_SALDO,
           PROD_ATIVO, TRIBUTACAO_MONOFASICA, FORNECEDOR_ID, CATEGORIA_ID,
-          TRIBUTACAO_ID, PADRAO_COMISSAO_ID, CST_PIS, CST_COFINS
+          TRIBUTACAO_ID, PADRAO_COMISSAO_ID, CST_PIS, CST_COFINS,
+          PSICOTROPICO, ANTIMICROBIANO, REGISTRO_MS
         ) VALUES (
           ${nextId},
           '${cleanName.replace(/'/g, "''").slice(0, 60)}',
@@ -596,7 +602,10 @@ async function cadastrarProduto(dados) {
           1,
           2,
           '01',
-          '01'
+          '01',
+          '${isPsicoFlag}',
+          '${isAntiFlag}',
+          ${regMsFinal ? `'${regMsFinal}'` : 'NULL'}
         )
       `;
       await queryDigifarma(insertSql, [], 5000);
@@ -620,12 +629,12 @@ async function cadastrarProduto(dados) {
     INSERT OR REPLACE INTO products (
       code, barcode, name, presentation, category_id,
       sale_price, promo_price, cost_price, stock_qty,
-      ncm, cest, psicotropico, antimicrobiano, recipe_type,
+      ncm, cest, psicotropico, antimicrobiano, recipe_type, registro_ms,
       is_active, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?,
-      ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
       1, datetime('now', 'localtime'), datetime('now', 'localtime')
     )
   `).run(
@@ -640,9 +649,10 @@ async function cadastrarProduto(dados) {
     qtdEstoque,
     ncmFinal,
     cestFinal,
-    psicotropico === 'S' || psicotropico === true || psicotropico === '1' ? 'S' : 'N',
-    antimicrobiano === 'S' || antimicrobiano === true || antimicrobiano === '1' ? 'S' : 'N',
-    recipe_type || null
+    isPsicoFlag,
+    isAntiFlag,
+    recipe_type || null,
+    regMsFinal
   );
 
   // Mantém também o cache do Digifarma sincronizado
@@ -678,7 +688,7 @@ async function cadastrarProduto(dados) {
 /**
  * Ajusta preço de venda, saldo de estoque, código de barras ou classificação sanitária de um produto
  */
-async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, stock_qty, cost_price, name, psicotropico, antimicrobiano, recipe_type }) {
+async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, stock_qty, cost_price, name, psicotropico, antimicrobiano, recipe_type, registro_ms }) {
   const updates = [];
   const params = [];
 
@@ -718,6 +728,12 @@ async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, 
     updates.push('recipe_type = ?');
     params.push(recipe_type || null);
   }
+  let cleanRegMs = null;
+  if (registro_ms !== undefined) {
+    cleanRegMs = String(registro_ms || '').replace(/\D/g, '').slice(0, 13);
+    updates.push('registro_ms = ?');
+    params.push(cleanRegMs);
+  }
 
   if (updates.length === 0) {
     return await obterProdutoPorCodigo(code);
@@ -729,6 +745,35 @@ async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, 
   db.prepare(`
     UPDATE products SET ${updates.join(', ')} WHERE code = ?
   `).run(...params);
+
+  // Espelha Registro MS e flags sanitárias no Digifarma se o código for numérico
+  const cleanCodeNum = String(code || '').trim().replace(/\.0+$/, '');
+  if (/^\d+$/.test(cleanCodeNum) && (cleanRegMs !== null || psicotropico !== undefined || antimicrobiano !== undefined)) {
+    try {
+      const { queryDigifarma } = require('../../services/digifarma.service');
+      const fbSets = [];
+      const fbParams = [];
+      if (cleanRegMs !== null) {
+        fbSets.push('REGISTRO_MS = ?');
+        fbParams.push(cleanRegMs || null);
+      }
+      if (psicotropico !== undefined) {
+        fbSets.push('PSICOTROPICO = ?');
+        fbParams.push(psicotropico === 'S' || psicotropico === true || psicotropico === '1' ? 'S' : 'N');
+      }
+      if (antimicrobiano !== undefined) {
+        fbSets.push('ANTIMICROBIANO = ?');
+        fbParams.push(antimicrobiano === 'S' || antimicrobiano === true || antimicrobiano === '1' ? 'S' : 'N');
+      }
+      if (fbSets.length > 0) {
+        fbSets.push('LASTUPDATE = CURRENT_TIMESTAMP');
+        fbParams.push(Number(cleanCodeNum));
+        await queryDigifarma(`UPDATE PRODUTOS SET ${fbSets.join(', ')} WHERE PRODUTO_ID = ?`, fbParams, 5000);
+      }
+    } catch (fbErr) {
+      console.warn('[Belinha ERP] Aviso ao sincronizar REGISTRO_MS/flags no Digifarma:', fbErr.message);
+    }
+  }
 
   return await obterProdutoPorCodigo(code);
 }
@@ -838,7 +883,7 @@ function buscarProdutosPaginados({
     SELECT 
       p.code, p.barcode, p.name, p.presentation, p.category_id,
       p.sale_price, p.promo_price, p.crediario_price, p.promo_vista, p.promo_convenio, p.cost_price, p.stock_qty, p.curve,
-      p.tributacao_monofasica, p.ncm, p.cest, p.psicotropico, p.antimicrobiano, p.recipe_type,
+      p.tributacao_monofasica, p.ncm, p.cest, p.psicotropico, p.antimicrobiano, p.recipe_type, p.registro_ms,
       p.is_active, p.updated_at,
       COALESCE(c.vendas_30d, p.vendas_30d, 0) as vendas_30d,
       COALESCE(c.vendas_10m, p.vendas_10m, 0) as vendas_10m
