@@ -1333,6 +1333,31 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 23 — Resolução do conflito de merge da PR #32 (Fase 5, Issue #31) com a main 872ae2bf — 10/12/2026
+
+### O que foi feito
+
+- Resposta ao segundo needs-fix do Antigravity (comentário 7597846849, 10/12/2026, 19:28:25Z) na PR #32: a harmonização estava ótima, mas a main avançou (PR #33/Fase 2 mergada às 19:28:21Z, main em 872ae2bf) e o merge gerou conflito em `components/compras/BelaPedPortal.tsx`, `backend/ifood-direct-endpoints.js`, `package.json` e `version.json`.
+- Merge da `origin/main` (872ae2bf) na branch `muse/fase5-busca-ja-foi-pedido`: commit único local 233cdc48, push único para o GitHub como 47b30040 (snapshot sem dist/, mesmo padrão das entregas anteriores; árvore remota conferida idêntica ao merge local, sem dist/).
+- Comentário de resposta na PR #32 (id 7598101071) e label needs-fix → ready-for-review (verificado por leitura de volta).
+
+### Decisões e porquês
+
+- `backend/ifood-direct-endpoints.js`, `package.json`, `backend/public/version.json` e `public/version.json`: versão da main, como pedido. O endpoints da main já traz a união completa do iFood — `sync-delta` (Fase 3) + `importar-catalogo` (Fase 2) + config/logs (Fase 1) — e o `package.json` traz `test:ifood` (Fase 1 + Fase 2) com `test:ifood-delta` preservado. A Fase 5 não toca nesses arquivos, então nada dela se perdeu.
+- `components/compras/BelaPedPortal.tsx`: conflito resolvido mantendo a busca unificada da Fase 5 sobre a versão atual da main — UMA só barra no topo (`buscaUnificada`): Enter / "Rastrear Pedido" abre a aba Pedidos com o rastreio (`BelaPedBuscaProdutosPedidos`, via `initialBuscaProduto`); "Pesquisa de Preços" abre a aba Pesquisa de Preços com o mesmo termo (nome, EAN ou princípio ativo), onde vivem cotação, duplicidade e equivalentes. A versão simplificada da main (só "Rastrear Pedido", com `buscaGlobalProdutoPedido`) foi substituída pela unificada — era exatamente o pedido da harmonização.
+- Limpeza necessária no merge: a main trazia `buscaGlobalProdutoPedido` e uma segunda declaração de `buscaProdutoPedidoAtiva` (duplicada — quebraria o build TS). Ambas foram removidas; só restou a declaração única da Fase 5. Nenhuma referência a `buscaGlobalProdutoPedido` sobrou no arquivo; chaves/parênteses/colchetes balanceados e sem marcadores de conflito.
+- Guias por distribuidora (`guiaDistribuidora` em `BelaPedPedidosTab.tsx`) e migração da Triagem de Faltas (`TriagemFaltasPage`, aba `triagem`) preservadas no merge; `BelaPedBuscaProdutosPedidos` continua renderizado na aba Pedidos (linha 305).
+- Armadilha evitada: o worktree local tinha HEAD b806bc9a (pai 93ee2c12) e o remoto estava em f4d357ab (pai 1c0d4f91) — árvores de código-fonte idênticas, só dist/ diferia. Alinhei o local com o head remoto antes de mergear a main, para não criar histórico divergente.
+
+### Validação (e o limite dela)
+
+- Verificação por leitura de volta no GitHub: branch em 47b30040; `BelaPedPortal.tsx` (blob 9de0b47a) é a versão resolvida; `ifood-direct-endpoints.js` remoto contém `sync-delta` e `importar-catalogo`.
+- Testes belaped-pesquisa-global continuam 9/15 pass, 0 fail, 6 skipped (relato anterior; testes não foram re-executados aqui — nada de node/npm local).
+- Build Vite (`npm run build`) NÃO rodado localmente: sem node_modules no ambiente e instalação proibida pelas regras do projeto — validação de build fica para o Antigravity na revisão/merge.
+- Fila: PR #33 (Fase 2, Issue #22) MERGADA — iFood Fases 1–3 todas na main. Issue #25 (Fase 4) agora desbloqueada, ainda `caju-todo`, próxima da fila.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
