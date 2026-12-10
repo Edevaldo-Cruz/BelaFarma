@@ -111,6 +111,10 @@ const { createCaderninhoRouter } = require('./caderninho.service');
 const { createRejectedProductsRouter } = require('./rejected-products.service');
 const { createPosologyRouter } = require('./posology.service');
 
+// Ruptura crítica de estoque (Issue #14): lê o cache SQLite
+// compras_estoque_cache (backend/database.js) — nunca o Firebird.
+const { listarRupturaCritica } = require('../../services/ruptura-critica.service');
+
 // ==========================================
 
 // 1. ROTAS DE PRODUTOS & ESTOQUE
@@ -169,6 +173,26 @@ router.post('/products/sync-digifarma', async (req, res) => {
     } catch (eClean) {}
     res.json({ success: true, ...resultado });
   } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Ruptura crítica de estoque (Issue #14) — Curva A/B
+// GET /api/erp/estoque/ruptura-critica?curva=A&severidade=TODAS&limit=100
+// Lê o cache SQLite compras_estoque_cache (VMD ponderada + curva ABC +
+// preço de venda vigente); não consulta o Firebird.
+router.get('/estoque/ruptura-critica', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const db = require('../../database');
+    const resultado = listarRupturaCritica(db, {
+      curva: req.query.curva,
+      severidade: req.query.severidade,
+      limit: req.query.limit
+    });
+    res.json({ success: true, ...resultado });
+  } catch (err) {
+    console.error('[Ruptura Crítica API] Erro ao listar ruptura crítica:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
