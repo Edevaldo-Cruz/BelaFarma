@@ -294,8 +294,9 @@ function validarResumoPedido(itensEsperados, resumo) {
   }
 
   if (resumo.total != null) {
-    if (itensEsperados.length === 0) {
-      // Sem itens para comparar: exige ao menos total > 0 visível.
+    const todosComPreco = itensEsperados.length > 0 && itensEsperados.every((it) => it.preco != null);
+    if (!todosComPreco) {
+      // Sem itens ou com algum item sem preço unitário: totalRecalculado ficaria incompleto; exige ao menos total > 0 visível.
       if (!(resumo.total > 0)) {
         return { ok: false, motivo: 'total-invalido: total visivel nao maior que zero', totalRecalculado };
       }

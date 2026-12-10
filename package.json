@@ -11,7 +11,8 @@
     "test:pricing": "node --experimental-strip-types --test tests/asymmetric-pricing.test.js",
     "belaped:reset": "node scripts/belaped-reset.cjs",
     "belaped:cotar": "node scripts/belaped-cotar.cjs",
-    "belaped:limpar": "node scripts/belaped-limpar-cotacoes.cjs"
+    "belaped:limpar": "node scripts/belaped-limpar-cotacoes.cjs",
+    "test:regressao": "node --experimental-strip-types --test tests/belaped-compra-segura.test.js tests/belaped-checkout.test.js tests/digifarma-xml-mirror-entrada.test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
