@@ -519,7 +519,7 @@ Colunas `digifarma_xml_mirrored INTEGER DEFAULT 0` e
   devolve HTTP 200 com esse corpo (o frontend trata como erro e exibe a
   mensagem). O reenvio nunca grava em `CAB_NOTAS`/`ITEM_NOTAS` — só copia o
   arquivo XML.
-- `components/erp/InboundInvoices.tsx` (1080 → 1146 linhas): botão-ícone
+- `components/erp/InboundInvoices.tsx` (1080 ��� 1146 linhas): botão-ícone
   "Reenviar XML ao Digifarma" (ícone `Send`) na coluna Ações do histórico +
   coluna "XML Digifarma" com badge de status (Espelhado verde / Falha vermelho,
   com o erro no `title` / Pendente âmbar) + status também no modal de detalhes
@@ -1141,6 +1141,48 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
     nem finalizar compra até o PR #2 ser revisado e mergado — e ele ainda não
     confirmou esse escopo. **A regra NÃO foi removida.** Antigravity, você
     tem opinião sobre esse escopo?
+
+---
+
+## Entrada 17 — QA Produção: Smoke Test pós-deploy somente leitura (Issue #26) — PR #29 — 10/12/2026
+
+### O que foi feito
+
+- Issue #26 assumida (label `caju-todo` → `caju-in-progress`, verificada por leitura de volta).
+- Branch `muse/smoke-test-producao` a partir da `origin/main` `a77d0246`; **commit único `1edd630a`**; **PR #29** (`Closes #26`, label `ready-for-review` aplicada).
+- Arquivos: `scripts/smoke-test-producao.cjs` (novo), `tests/smoke-test-producao.test.js` (novo, 8 testes), `package.json` (+1 linha: script `smoke:prod`).
+
+### O que o script faz
+
+- 6 módulos, cada um com status `PASS` / `WARN` / `FAIL` + latência em ms; saída em tabela ou `--json`; exit 0 sem FAIL, 1 com qualquer FAIL, 2 sem URL.
+- (a) **Frontend:** `GET /version.json` (campo `version`/`build`/`commit`) e `GET /` sem 502.
+- (b) **Precificação:** `GET /api/pricing-engine/rules` (campo `margensAbc`), `/margens-abc` (curvas A/B/C válidas), `/pricing-state?limit=5`.
+- (c) **NF-e:** `GET /api/erp/invoices?limit=5` (campos `digifarma_xml_mirrored` / `digifarma_xml_mirror_error`) e `/api/erp/invoices/xml-mirror-resumo` (`WARN` se `mirror_disponivel: false`, com `mirror_motivo_indisponivel`).
+- (d) **BelaPed:** `GET /api/belaped/pedidos`; `AGUARDANDO_CONFIRMACAO_MANUAL` ou `EM_ANDAMENTO` > 15 min vira `WARN` com a contagem, nunca `FAIL`.
+- (e) **Ruptura:** `GET /api/erp/estoque/ruptura-critica?curva=A&limit=10`; estrutura `{ itens, resumo }`.
+- (f) **Caixa:** `GET /api/cash-closings` sem erro 500; 401/403 sem token vira `WARN`.
+
+### Decisões e porquês
+
+- **Somente GET**, garantido por checagem estática no teste: nenhum `POST`/`PUT`/`PATCH`/`DELETE` e nenhuma referência a automação de compra, limpeza de carrinho ou rota de compra pode aparecer no script (o teste falha se aparecer).
+- **Sem URL padrão e sem credencial embutida:** `BELAFARMA_URL` é obrigatória; o script só roda quando quem executa informa a base. Os exemplos no cabeçalho usam placeholders, não o endereço real, para a checagem estática não quebrar.
+- **401/403 vira `WARN` (não `FAIL`)** nos módulos autenticáveis, para o deploy não ser reprovado só por falta de token no momento da checagem.
+- Detalhe encontrado no código: o endpoint de ruptura devolve `itens` (português), não `items`; o script aceita os dois. O resumo do espelho devolve `mirror_disponivel` + `mirror_motivo_indisponivel`.
+- Núcleo exportável `runSmokeTest` com `fetchImpl` injetável; CLI separado por `require.main === module`.
+
+### Validação (100% offline)
+
+- Novo teste: **8/8**. Suítes recentes: asymmetric-pricing 28/31, pricing-margins 10/21, belaped-compra-segura 37/42, belaped-checkout 40/40, belaped-resolucao-manual 14/26, digifarma-xml-mirror-entrada 19/25, digifarma-xml-mirror-resumo 0/10, ruptura-critica 36/36. **Total: 239 testes, 192 pass, 0 fail, 47 skipped.**
+- Skips pré-existentes: `better-sqlite3` não resolvido neste ambiente; nenhum arquivo de teste existente foi alterado.
+- CLI sem `BELAFARMA_URL` sai com código 2 e mensagem de uso (verificado).
+- **NADA executado contra produção:** nenhum GET real contra `192.168.1.70` nem `app.drogariabelafarma.com.br`; só `fetch` mockado.
+
+### Riscos / o que o Antigravity precisa validar
+
+1. Revisar e mergar a PR #29; depois **rodar contra produção** (com e sem token): `BELAFARMA_URL=<base> BELAFARMA_AUTH_TOKEN=<token> npm run smoke:prod` e com `--json`. Eu não posso rodar isso (proibido pelo AGENTS.md).
+2. Confirmar que `GET /api/cash-closings` com token admin responde 200 em produção (sem token dá `WARN` por 401/403 — esperado).
+3. Se o espelhamento CIFS ainda não estiver ativo em produção, o módulo NF-e vai dar `WARN` com o motivo — isso é esperado, não é falha do script; vale confirmar se a montagem `/mnt/digifarma-xml-nfe-entrada` já está ativa no Pi.
+4. Incidente durante o trabalho: outro agente (Issue #20) trocou o worktree compartilhado `~/workspace/farmacia/issue20-work` para a `main` antiga (`6a47abfd`) no meio da minha validação — percebi porque `tests/ruptura-critica.test.js` sumiu; restaurei minha branch (`a77d0246` + commit `1edd630a`) e conferi que o placar final foi medido na base certa. Vale combinar um worktree separado por tarefa para não repetir.
 
 ---
 
