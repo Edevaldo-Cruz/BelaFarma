@@ -1,108 +1,108 @@
 {
   "version": "1.2.6",
-  "commitHash": "f76bf7d",
-  "commitMessage": "feat(belaped): tela retroativa de Economia Real nas Compras via NFs do Digifarma",
-  "buildTime": "07/12/2026, 17:24:41",
+  "commitHash": "c26976f",
+  "commitMessage": "Merge pull request #21 from Edevaldo-Cruz/muse/ruptura-critica-curva-a",
+  "buildTime": "10/12/2026, 09:08:12",
   "recentCommits": [
     {
-      "hash": "f76bf7d",
-      "date": "07/12/2026",
-      "message": "feat(belaped): tela retroativa de Economia Real nas Compras via NFs do Digifarma"
+      "hash": "c26976f",
+      "date": "10/12/2026",
+      "message": "Merge pull request #21 from Edevaldo-Cruz/muse/ruptura-critica-curva-a"
     },
     {
-      "hash": "5d02af8",
-      "date": "07/12/2026",
-      "message": "feat(belaped): vigia automatico de promocoes e banners multi-portal com alertas Belinha e PDV"
+      "hash": "94c4784",
+      "date": "10/12/2026",
+      "message": "fix(caixa-inteligente): calcular operacional protegido e sobra livre pelo pior vale dos proximos dias"
     },
     {
-      "hash": "43f1be4",
-      "date": "04/12/2026",
-      "message": "feat(crediario): adicionar baixa retroativa sem lancar no caixa"
+      "hash": "442202f",
+      "date": "10/12/2026",
+      "message": "Estoque (Issue #14): serviço, API e painel compacto de Ruptura Crítica (Curva A/B) com testes"
     },
     {
-      "hash": "c11750d",
-      "date": "04/12/2026",
-      "message": "feat(cofre): filtro entradas/saidas, selecao de lancamentos e soma no extrato"
+      "hash": "316e3d8",
+      "date": "10/12/2026",
+      "message": "fix(caixa-inteligente): considerar pagamentos reais das contas fixas e evitar duplicidade de pro-labore"
     },
     {
-      "hash": "0043116",
-      "date": "04/12/2026",
-      "message": "fix(cofre): melhorar quebra de pagina na impressao do extrato"
+      "hash": "6a47abf",
+      "date": "10/12/2026",
+      "message": "Merge pull request #19 from Edevaldo-Cruz/muse/fase1b-xml-mirror-sync-lote"
     },
     {
-      "hash": "f5e1735",
-      "date": "04/12/2026",
-      "message": "feat(cofre): adicionar busca por nome e impressao de extrato mensal"
+      "hash": "7291ee6",
+      "date": "10/12/2026",
+      "message": "Merge pull request #18 from Edevaldo-Cruz/muse/belaped-regra-cotacao"
     },
     {
-      "hash": "6b56ee7",
-      "date": "02/12/2026",
-      "message": "feat(fiscal): espelhamento automatico anti-duplicidade de XMLs NFC-e para o Digifarma"
+      "hash": "da985c4",
+      "date": "10/12/2026",
+      "message": "feat(erp): resumo mensal e sincronização em lote de XMLs de NF-e de entrada no Digifarma"
     },
     {
-      "hash": "30a40cd",
-      "date": "02/12/2026",
-      "message": "feat(crediario): incluir pendencias cadastrais na API e botao Imprimir Lista A4 na Central do Crediario"
+      "hash": "5f3a216",
+      "date": "10/12/2026",
+      "message": "Regra BelaPed: liberar cotação + carrinho com ordem do usuário"
     },
     {
-      "hash": "a37b892",
-      "date": "01/12/2026",
-      "message": "fix(caderninho): desabilitar bloqueio silencioso HTML5 no formulario de pagamento e exibir erro explicito"
+      "hash": "d417111",
+      "date": "10/12/2026",
+      "message": "fix(ui): corrige fechamento de template literal em InboundInvoices.tsx (PR #16)"
     },
     {
-      "hash": "f1c4302",
-      "date": "01/12/2026",
-      "message": "fix(caderninho): focar imediatamente tela de recebimento e rolar modal para o topo ao clicar em Receber/Pagar"
+      "hash": "570acc3",
+      "date": "10/12/2026",
+      "message": "Merge pull request #17 from Edevaldo-Cruz/muse/belaped-resolucao-confirmacao-manual"
     },
     {
-      "hash": "d90e089",
-      "date": "01/12/2026",
-      "message": "feat(fiscal): tela de contingencia NFC-e, notificacao discreta, rotina Belinha e fix EAN expresso"
+      "hash": "da89623",
+      "date": "10/12/2026",
+      "message": "Merge pull request #16 from Edevaldo-Cruz/muse/fase3-ui-precificacao-assimetrica"
     },
     {
-      "hash": "1ec4eb2",
-      "date": "01/12/2026",
-      "message": "fix(belaped): retornar automaticamente para #/comprar na Divimed apos verificar carrinho e expor erros no status"
+      "hash": "9568193",
+      "date": "10/12/2026",
+      "message": "P1 BelaPed: resolução manual de pedidos AGUARDANDO_CONFIRMACAO_MANUAL (Closes #12)"
     },
     {
-      "hash": "b4cde95",
-      "date": "01/12/2026",
-      "message": "fix(belaped): atualizar seletor de busca da Oriente Farma, tratar HTTP 204 no carrinho e expor erros no status"
+      "hash": "9ce406b",
+      "date": "10/12/2026",
+      "message": "Fase 3 (Issue #11): UI e API de Gestão da Precificação Assimétrica, Margens ABC e alertas no preview de NF-e"
     },
     {
-      "hash": "2001f43",
-      "date": "01/12/2026",
-      "message": "fix(fechamento): corrigir sobras artificiais no fechamento da Belinha (troco PDV, recebimentos de crediario, troco inicial, F4, pix direto, vendas PDV nao sincronizadas, estorno parcial, fuso BRT) + bateria de 45 testes e simulacao historica"
+      "hash": "6e86b92",
+      "date": "09/12/2026",
+      "message": "Merge pull request #15 from Edevaldo-Cruz/muse/testes-regressao-belaped-nfe (com fix validarResumoPedido sem preco)"
     },
     {
-      "hash": "7a3ffd2",
-      "date": "01/12/2026",
-      "message": "fix(triagem): corrigir ReferenceError maxPorTerm em iniciarCotacaoLista e proteger IIFE com try/catch"
+      "hash": "49cf7aa",
+      "date": "09/12/2026",
+      "message": "Issue #8: reconcilia package.json com a main (restaura test:pricing da PR #9 e mantém test:regressao)"
     },
     {
-      "hash": "795163c",
-      "date": "30/11/2026",
-      "message": "docs(agents): autoriza deploy automatico no servidor 192.168.1.70 apos cada implementacao"
+      "hash": "8aded07",
+      "date": "09/12/2026",
+      "message": "Issue #8: suíte de testes de regressão do P0 checkout BelaPed e do espelhamento XML NF-e de entrada"
     },
     {
-      "hash": "7c4c8f0",
-      "date": "30/11/2026",
-      "message": "fix(caderninho): baixa robusta (reconcilia itens x valor cobrado) e erro visivel dentro da modal"
+      "hash": "cd406fb",
+      "date": "09/12/2026",
+      "message": "Merge pull request #10 from Edevaldo-Cruz/muse/fix-mg-https-leftover"
     },
     {
-      "hash": "014aabb",
-      "date": "30/11/2026",
-      "message": "feat(triagem): adicionar espaco para colar lista de produtos e cotar de uma vez na aba Cotacao Externa"
+      "hash": "e6452d7",
+      "date": "09/12/2026",
+      "message": "Merge pull request #9 from Edevaldo-Cruz/muse/fase2-precificacao-assimetrica"
     },
     {
-      "hash": "b3dd6bc",
-      "date": "30/11/2026",
-      "message": "feat(triagem): adicionar botao Atualizar Cotacao (Portais) e atualizar lista com Aparelho Venus e Talco Herbissimo"
+      "hash": "47ab9b3",
+      "date": "09/12/2026",
+      "message": "T4 (Issue #7): HTTPS no gerarUrlDistribuidoraProduto da MG, host da MG derivado de BELAPED_MGMEDICAMENTOS_BASE_URL e process.exit(1) em belaped-cotar.cjs"
     },
     {
-      "hash": "fe5aa5b",
-      "date": "29/11/2026",
-      "message": "feat(triagem): substituir listas antigas pela cotacao limpa dos 20 grupos da conversa"
+      "hash": "a90e8f7",
+      "date": "09/12/2026",
+      "message": "Fase 2 (Issue #6): motor de precificação dinâmica assimétrica com margens ABC e suíte de testes"
     }
   ]
 }

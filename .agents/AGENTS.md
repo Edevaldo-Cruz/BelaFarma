@@ -7,6 +7,7 @@
 - **Deploy automático AUTORIZADO pelo usuário**: após TODA nova implementação (commit + push concluídos e testes/build OK), atualizar o servidor `192.168.1.70` sem pedir confirmação:
   `ssh ed@192.168.1.70 "cd /home/ed/projects/BelaFarma && git fetch origin main && git reset --hard origin/main && sudo docker-compose build backend frontend && sudo docker-compose up -d"`
   - Se a mudança for só no backend, pode recompilar apenas `backend`. Informar ao usuário que deve dar Ctrl+Shift+R no navegador.
+  - **Frontend (`Dockerfile.frontend`):** o Nginx copia `dist/` **direto do repositório git** (não roda `npm run build` no Raspberry Pi). Sempre que houver alteração no frontend, rodar `npm run build` localmente e commitar `dist/`, `public/version.json` e `backend/public/version.json` na `main` antes do push/deploy!
   - Se o SSH falhar (sem chave/senha), avisar o usuário e passar o comando para ele rodar — nunca tentar contornar a autenticação.
 - Não executar deploys em servidores antigos/VPS anteriores; somente no `192.168.1.70`.
 
