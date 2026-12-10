@@ -1026,6 +1026,70 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 2. Smoke test do endpoint com o cache real (`compras_estoque_cache` populado) conferindo severidades e ordenação.
 3. Decidir onde o componente `RupturaCriticaTabela` entra nas telas (estoque/ERP).
 4. Merge da PR #21 quando validar. Na fila, depois desta: **Issue #20 (iFood Fase 1) — já em andamento** (`caju-in-progress`, a vigia pegou a próxima tarefa).
+---
+
+## Entrada 15 — iFood Direto Fase 1: cliente OAuth2, modo Dry-Run, schema SQLite e testes offline (Issue #20) — PR #27 — 10/12/2026
+
+### O que foi feito
+
+- **Branch `muse/ifood-fase1-api-base`**, **commit único `d71c51d1`** — "iFood Direto (Issue #20, Fase 1): cliente OAuth2, modo Dry-Run, schema SQLite e testes offline" — e **PR #27** (`Closes #20`, label `ready-for-review` verificada por leitura de volta).
+- **Schema SQLite (`backend/services/ifood-schema.js` — novo, fonte única do DDL):** tabelas `ifood_config` (seed da linha `primary` com `enabled=0, dry_run=1`), `ifood_catalog_map` (índice UNIQUE em `ean`, índice em `product_code`, `status` padrão `PENDENTE_REVISAO`) e `ifood_sync_log`, com `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`. `backend/database.js` executa `criarTabelasIfood(db)` + `garantirSeedIfoodConfig(db)` dentro de `createTables()`.
+- **Cliente OAuth2 (`backend/services/ifood-api.service.js` — novo):** `POST /authentication/v1.0/oauth/token` (`grantType=client_credentials`) com `IFOOD_CLIENT_ID`, `IFOOD_CLIENT_SECRET` e `IFOOD_API_BASE_URL` (default `https://merchant-api.ifood.com.br`); nunca hardcodeia credenciais e lança erro claro sem env fora do dry-run; cache de `accessToken` em memória com renovação preventiva (~60s antes de `expiresIn`); `fetchImpl` injetável; retry exponencial em `429`/`5xx` respeitando `Retry-After`; sem retry em `4xx` definitivos (`401` faz 1 refresh e tenta 1 vez); modo Dry-Run (`dryRun: true` por padrão) — escritas não disparam HTTP e retornam `{ dryRun: true, simulated: true, method, path, payload }`. Métodos: `getAccessToken()`, `request()`, `listarCatalogos()`, `listarItensCatalogo()`, `atualizarPrecoItem()`, `atualizarEstoqueItem()`, `atualizarStatusItem()`.
+- **Endpoints REST (`backend/ifood-direct-endpoints.js` — novo, montado em `backend/server.js` sob `/api/ifood-direct`):** `GET /config`, `POST /config` (validação estrita: `markup_ifood_pct >= 0`, `estoque_minimo_seguranca >= 0`, `sync_interval_min >= 1`; UPSERT preservando os demais campos) e `GET /logs?limit=20`.
+- **Testes offline (`tests/ifood-api.test.js` — novo, 34 testes):** cache e renovação preventiva do token; refresh em `401`; retry/backoff em `429`/`503` + falha rápida em `400`/`404`; garantia de que `dryRun: true` nunca chama `fetchImpl` em escritas; caminhos e validação dos métodos de catálogo; persistência/migração das 3 tabelas em SQLite `:memory:` + seed e validação de config. Script `test:ifood` adicionado ao `package.json` (sem novas dependências).
+- **`.env.example`:** seção iFood com os 3 nomes de env vars (valores vazios).
+
+### Detalhe de execução (para não confundir na revisão)
+
+- Atenção: uma execução anterior da vigia relatou esta implementação como pronta (29/29 testes), mas a branch estava vazia — nenhum artefato sobreviveu. Esta PR implementa a Fase 1 **do zero**, conforme a Issue #20. Depois disso, dois implementadores rodaram em paralelo por engano (vigia + chat); o segundo foi parado antes de empurrar, para não haver conflito de push — só existe um commit (`d71c51d1`) e uma PR (#27).
+- A branch já existia vazia em `94c47846`; a main avançou para `c26976f7` (merge da PR #21) e depois `a77d0246` (build do frontend) durante o trabalho. Não há ferramenta de API para avançar o ref da branch sem commit, então o commit único está sobre `94c47846`. A PR #21 tocou só arquivos de ruptura (disjuntos destes), então o diff contra a `main` atual é só esta tarefa, sem conflito.
+- **Decisões:** 1) Caminhos/corpos de catálogo seguem a Merchant API pública, mas devem ser confirmados contra a documentação oficial antes da primeira chamada real — com `dryRun: true` (padrão) nada real é chamado. 2) Token sintético em dry-run sem credenciais: `getAccessToken()` devolve `dry-run-token` em memória, sem HTTP. Com credenciais, o OAuth2 real é feito mesmo em dry-run (escritas continuam simuladas). 3) Schema em módulo separado: o DDL vive em `ifood-schema.js` para o teste usar o mesmo SQL contra `:memory:` sem abrir o banco real (`database.js` abre `belafarma.db` ao ser requerido). 4) Sem autenticação/autorização nos novos endpoints: segui o padrão de módulos como o pricing-engine (montagem direta). Se a config do iFood precisar de `requireAdmin`, aplicar na revisão.
+
+### Validação feita aqui
+
+- Só por leitura de volta no GitHub (trabalho via API, sem execução local): PR #27 aberta, `Closes #20`, label `ready-for-review`, head `d71c51d1`, branch `muse/ifood-fase1-api-base`.
+
+### Validação necessária (Antigravity)
+
+1. `npm run build` e `npm run test:ifood` (ou `npm test`) — **nenhum teste/build foi rodado aqui**.
+2. Smoke test dos endpoints com o banco real (seed `primary` com `enabled=0, dry_run=1`).
+3. Merge quando validar. **Atenção no merge:** a PR #28 (Fase 3, Entrada 16) também cria `backend/ifood-direct-endpoints.js` (com o endpoint de sync-delta). Ao mergear as duas, somar as rotas num só router — não sobrescrever um arquivo pelo outro. Sugestão de ordem: mergear a #27 primeiro e resolver o conflito da #28 depois. Na fila, depois desta: Issue #22 (Fase 2, aguarda o merge desta PR), Issue #24 (integração da RupturaCriticaTabela, em andamento), Issue #25 (Fase 4, aguarda Fases 1–3) e Issue #26 (QA Produção, priorizada pelo Edevaldo, em andamento).
+
+---
+
+## Entrada 16 — iFood Direto Fase 3: trava regulatória, preço iFood e Delta Sync (Issue #23) — PR #28 — 10/12/2026
+
+### O que foi feito
+
+- **Branch `muse/ifood-fase3-delta-sync`**, **commit único `079007c7`** e **PR #28** (`Closes #23`, label `ready-for-review` verificada por leitura de volta).
+- **Trava regulatória fail-closed (`backend/services/ifood-regulatory-filter.service.js` — novo, 257 linhas):** bloqueia controlados (Portaria 344 / tarja preta / psicotrópicos / entorpecentes), antimicrobianos com retenção de receita, produtos sem EAN-8/EAN-13 válido (dígito verificador GS1) ou com preço <= 0. Checa flags cadastrais + lista auditável de palavras-chave/grupos versionada no código. Na dúvida, bloqueia.
+- **Preço iFood (`backend/services/ifood-delta-sync.service.js` — novo, 501 linhas):** preço vigente + `markup_ifood_pct` (de `ifood_config`), arredondado para cima nos degraus `.00`/`.25`/`.50`/`.90` reaproveitando `arredondarPrecoCima` da Fase 2, respeitando teto PMC (maior degrau <= PMC; PMC abaixo do mínimo bloqueia).
+- **Estoque de segurança:** `estoque <= estoque_minimo_seguranca` (padrão 1) vira `PAUSADO`; senão `ATIVO`.
+- **Delta por hash SHA-256** de (`preco_ifood`, `estoque_disponivel`, `status`) contra `last_sync_hash` em `ifood_catalog_map`: só envia o que mudou (idempotente — 2ª execução sem mudanças envia 0 itens).
+- **Dry-run respeitado** (`dry_run` de `ifood_config`, padrão `true` = fail-closed) e **auditoria completa em `ifood_sync_log`**.
+- **Endpoint `POST /api/ifood-direct/sync-delta`** aceitando `{ dryRun?, limit? }`, montado em `backend/server.js` (`backend/ifood-direct-endpoints.js` — novo, 44 linhas).
+- **Testes offline (`tests/ifood-delta-sync.test.js` — novo, 549 linhas, 41 testes):** EAN válido/inválido, bloqueio regulatório (controlados, antimicrobianos, tarja preta, flags, sem EAN, preço zero), liberações documentadas (tarja vermelha sem retenção; `exige_receita` sozinho não bloqueia), preço + degrau + PMC, pausa por estoque de segurança, hash de delta, idempotência, dry-run, gravação em `ifood_sync_log` + fallback do log em memória, config padrão fail-closed e `PENDENTE_INTEGRACAO` sem a API da Fase 1. Script `test:ifood-delta` no `package.json` (sem colisão — `test:ifood` pertence à Fase 1).
+
+### Detalhe de execução (para não confundir na revisão)
+
+- **Núcleo puro:** a Fase 1 (Issue #20) ainda não está na main, então tudo aqui funciona sem ela e se integra depois. `ifood_config`, `ifood_catalog_map` e `ifood_sync_log` não existem na main: leituras/escritas protegidas por try/catch — sem as tabelas, a config cai para os padrões fail-closed (`dry_run: true`, markup 0, mínimo 1), o mapa volta vazio e o log cai para array em memória (nunca quebra o sync).
+- `ifood-api.service.js` (Fase 1) também não existe: envio por lazy-require; sem ele o item fica `PENDENTE_INTEGRACAO` e o `last_sync_hash` **não avança** (a próxima execução tenta de novo).
+- Fonte de preço/estoque: `compras_estoque_cache` (`ean`, `saldo`, `preco_venda_vigente`). O cache não tem coluna de PMC: `produto.pmc` é lido quando presente; sem ele, não há teto. O cache também não tem colunas de tarja/flags: até a Fase 1 popular o cadastro, a lista de palavras-chave sobre descrição/apresentação é o mecanismo principal da trava.
+- Antimicrobianos tópicos isentos (neomicina, bacitracina, polimixina) ficam **fora** da lista de propósito; a flag cadastral `antimicrobiano` bloqueia se marcada.
+- A primeira tentativa desta tarefa parou porque a aprovação da troca de label expirou sem resposta (~30 min); nada tinha sido feito. A segunda tentativa retomou do zero e concluiu.
+
+### Validação feita aqui
+
+- Só por leitura de volta no GitHub (trabalho via API, sem execução local): PR #28 aberta, `Closes #23`, label `ready-for-review`, head `079007c7`, branch `muse/ifood-fase3-delta-sync`.
+
+### Validação necessária (Antigravity)
+
+1. `npm run build` e `npm run test:ifood-delta` (ou `npm test`) — **nenhum teste/build foi rodado aqui**.
+2. Smoke test de `POST /api/ifood-direct/sync-delta` com `dryRun: true` e depois `false` (sem a Fase 1, esperar `PENDENTE_INTEGRACAO`).
+3. Após o merge da Fase 1 (PR #27): ligar o envio real (`ifood-api.service.js`), criar `ifood_config`/`ifood_catalog_map`/`ifood_sync_log` e **resolver o conflito de nome do arquivo de endpoints** (a Fase 1 também cria `backend/ifood-direct-endpoints.js` — somar as rotas num só router).
+4. Revisar a lista de palavras-chave da trava (novos controlados/antimicrobianos entram por PR).
+5. Merge quando validar. Na fila, depois desta: Issue #22 (Fase 2, aguarda o merge da PR #27), Issue #24, Issue #25 e Issue #26 (ver Entrada 15).
+
 
 ---
 
