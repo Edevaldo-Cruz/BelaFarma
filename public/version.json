@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "ac4eb30",
-  "commitMessage": "build(frontend): atualiza dist com PR #30 (Ruptura Critica na navegacao ERP)",
-  "buildTime": "10/12/2026, 13:26:55",
+  "commitHash": "2c1a6be",
+  "commitMessage": "feat(belaped): busca unificada de produtos pedidos (nome, EAN, principio ativo, corte e 1o vs 2o lugar)",
+  "buildTime": "10/12/2026, 14:20:58",
   "recentCommits": [
+    {
+      "hash": "2c1a6be",
+      "date": "10/12/2026",
+      "message": "feat(belaped): busca unificada de produtos pedidos (nome, EAN, principio ativo, corte e 1o vs 2o lugar)"
+    },
     {
       "hash": "ac4eb30",
       "date": "10/12/2026",
@@ -98,11 +103,6 @@
       "hash": "d417111",
       "date": "10/12/2026",
       "message": "fix(ui): corrige fechamento de template literal em InboundInvoices.tsx (PR #16)"
-    },
-    {
-      "hash": "570acc3",
-      "date": "10/12/2026",
-      "message": "Merge pull request #17 from Edevaldo-Cruz/muse/belaped-resolucao-confirmacao-manual"
     }
   ]
 }

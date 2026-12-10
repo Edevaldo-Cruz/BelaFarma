@@ -57,7 +57,8 @@ import {
   Store,
   MapPin,
   ThumbsDown,
-  Pill
+  Pill,
+  Stethoscope
 } from 'lucide-react';
 import { useToast } from '../ToastContext';
 import { BelaFarmaLogo } from '../BelaFarmaLogo';
@@ -68,6 +69,7 @@ import { CaderninhoModal } from './CaderninhoModal';
 import { RegisterRejectionModal, RejectedProductsListModal } from './RejectedProductsModal';
 import { ProductPosologyModal, PosologyProductRef } from './ProductPosologyModal';
 import { OrderAssistantTab, AssistantDraftItem } from './OrderAssistantTab';
+import { SymptomTriageTab } from './SymptomTriageTab';
 import { DeliveryAnalyticsModal } from './DeliveryAnalyticsModal';
 import { imprimirCupomVenda, imprimirDanfeNfce, imprimirComprovanteMovimentacaoCaixa, imprimirComprovanteOrcamento } from '../../utils/thermalPrinter';
 import { ControlledRecipeModal, ControlledProductItem, ControlledRecipeData } from './ControlledRecipeModal';
@@ -662,8 +664,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   const [isRejectedListOpen, setIsRejectedListOpen] = useState<boolean>(false);
   const [rejectedPendingCount, setRejectedPendingCount] = useState<number>(0);
 
-  // Guia principal do terminal: PDV (Caixa) vs Assistente de Pedido & Orçamento
-  const [activePdvTab, setActivePdvTab] = useState<'PDV' | 'ASSISTENTE'>('PDV');
+  // Guia principal do terminal: PDV (Caixa) vs Assistente de Pedido vs Indicação por Sintomas
+  const [activePdvTab, setActivePdvTab] = useState<'PDV' | 'ASSISTENTE' | 'TRIAGEM'>('PDV');
 
   // Guia Farmacêutico & Posologia (IA gradual + cache SQLite)
   const [isPosologyModalOpen, setIsPosologyModalOpen] = useState<boolean>(false);
@@ -2437,6 +2439,18 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     setTimeout(() => focusBarcodeInput(), 80);
   };
 
+  const handleAddTriageProductToCart = (rawProduct: any, quantity = 1, switchToPdv = false) => {
+    if (!rawProduct) return;
+    addItemToCart(rawProduct, quantity);
+    if (switchToPdv) {
+      setActivePdvTab('PDV');
+      addToast(`✅ ${rawProduct.name || 'Produto'} adicionado ao PDV / Caixa!`, 'success');
+      setTimeout(() => focusBarcodeInput(), 80);
+    } else {
+      addToast(`🛒 ${rawProduct.name || 'Produto'} adicionado ao carrinho do PDV!`, 'success', 2500);
+    }
+  };
+
   const handleSaveAsPreSale = async () => {
     if (cart.length === 0) {
       addToast('Adicione produtos para salvar como orçamento/pré-venda.', 'warning');
@@ -3413,6 +3427,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setActivePdvTab('TRIAGEM')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+                activePdvTab === 'TRIAGEM'
+                  ? 'bg-teal-400 text-slate-950 shadow-sm'
+                  : 'text-slate-200 hover:bg-white/10'
+              }`}
+              title="Indicação por Sintomas: perguntas guiadas até encontrar medicamentos em estoque na farmácia"
+            >
+              <Stethoscope size={13} />
+              <span>Indicação / Sintomas</span>
+            </button>
           </div>
 
           {/* [F2] Buscar Produto */}
@@ -3781,7 +3808,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         </div>
       )}
 
-      {/* 3. WORKSPACE CENTRAL EM TELA CHEIA: GUIA PRINCIPAL (PDV) OU GUIA ASSISTENTE DE PEDIDO */}
+      {/* 3. WORKSPACE CENTRAL EM TELA CHEIA: GUIA PRINCIPAL (PDV), ASSISTENTE DE PEDIDO OU INDICAÇÃO POR SINTOMAS */}
       {activePdvTab === 'ASSISTENTE' ? (
         <OrderAssistantTab
           preSalesList={preSalesList}
@@ -3792,6 +3819,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           onConvertDraftToSale={handleConvertAssistantDraftToSale}
           onConvertPreSaleToSale={handleImportPreSale}
           onCancelPreSale={handleCancelPreSale}
+          onOpenPosology={openPosologyModal}
+        />
+      ) : activePdvTab === 'TRIAGEM' ? (
+        <SymptomTriageTab
+          operatorName={currentSeller?.name || currentUser?.name || 'PDV'}
+          onAddProductToCart={handleAddTriageProductToCart}
           onOpenPosology={openPosologyModal}
         />
       ) : (
