@@ -16,6 +16,9 @@ const crypto = require('crypto');
 const medicamentosBuscaService = require('./services/medicamentos-busca.service');
 const comprasEstoqueService = require('./services/compras-estoque.service');
 const comprasEquivalentesService = require('./services/compras-equivalentes.service');
+// Issue #31 (Fase 5): busca global — princípio ativo, equivalentes e gancho
+// da duplicidade (Fase 4). Ver backend/belaped-pesquisa-global.js.
+const pesquisaGlobal = require('./belaped-pesquisa-global');
 const fs = require('fs');
 const path = require('path');
 const { ProfarmaRobot } = require('./belaped-robot-profarma');
@@ -773,6 +776,27 @@ function belapedEndpoints(db) {
         `).all(`%${termoRaw}%`, `%${termoRaw}%`, `%${termoRaw}%`);
       }
 
+      // Issue #31 (Fase 5): busca por princípio ativo. O cache não tem coluna
+      // de princípio ativo — ele vive em belaped_equivalencias.principio_ativo.
+      // Resolve os EANs vinculados ao princípio e busca os produtos no cache
+      // por esses EANs. Nada é inventado: sem vínculo gravado, não há match.
+      let porPrincipioAtivo = false;
+      if (produtosEncontrados.length === 0) {
+        const eansPrincipio = pesquisaGlobal.coletarEansPorPrincipioAtivo(db, termoRaw);
+        if (eansPrincipio.length > 0) {
+          const placeholders = eansPrincipio.map(() => '?').join(',');
+          produtosEncontrados = db.prepare(`
+            SELECT * FROM compras_estoque_cache
+            WHERE ean IN (${placeholders})
+            ORDER BY
+              CASE curva_abc WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END ASC,
+              vendas_30d DESC
+            LIMIT 15
+          `).all(...eansPrincipio);
+          porPrincipioAtivo = produtosEncontrados.length > 0;
+        }
+      }
+
       if (produtosEncontrados.length === 0) {
         return res.json({
           success: true,
@@ -959,14 +983,36 @@ function belapedEndpoints(db) {
         }
       }
 
+      // Issue #31 (Fase 5): princípio ativo, equivalentes e gancho de duplicidade.
+      // Princípio ativo: registrado em belaped_equivalencias, ou derivado da
+      // descrição pelo serviço de equivalentes. Equivalentes: grupo + cobertura
+      // de estoque do grupo. Duplicidade: gancho documentado — o serviço da
+      // Fase 4 ainda não existe (ver backend/belaped-pesquisa-global.js).
+      const principioAtivo =
+        pesquisaGlobal.buscarPrincipioAtivoPorEan(db, eanPrincipal) ||
+        pesquisaGlobal.extrairPrincipioAtivo(prodPrincipal.descricao);
+      const equivalentes = pesquisaGlobal.buscarEquivalentesDoProduto(db, {
+        produto_id: prodPrincipal.produto_id,
+        ean: eanPrincipal,
+        descricao: prodPrincipal.descricao,
+        saldo
+      });
+
       res.json({
         success: true,
         encontrado: true,
+        busca: {
+          termo: termoRaw,
+          por_principio_ativo: porPrincipioAtivo
+        },
+        duplicidade: pesquisaGlobal.montarGanchoDuplicidade(),
+        equivalentes,
         produto: {
           produto_id: prodPrincipal.produto_id,
           descricao: prodPrincipal.descricao,
           apresentacao: prodPrincipal.apresentacao,
           ean: eanPrincipal,
+          principio_ativo: principioAtivo,
           curva_abc: curva,
           categoria_id: prodPrincipal.categoria_id,
           preco_venda: Number(prodPrincipal.preco_venda_vigente || 0)

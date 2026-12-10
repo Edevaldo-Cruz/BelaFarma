@@ -63,7 +63,8 @@ import {
   Copy,
   Menu,
   PackageCheck,
-  Flame
+  Flame,
+  ClipboardCheck
 } from 'lucide-react';
 import { User } from '../../types';
 import { useToast } from '../ToastContext';
@@ -79,6 +80,7 @@ import { BelaPedConcorrentesModal } from './BelaPedConcorrentesModal';
 import BelaPedDecisaoTab from './BelaPedDecisaoTab';
 import BelaPedCotacoesMatrizTab from './BelaPedCotacoesMatrizTab';
 import { BelaPedPesquisaPrecosTab } from './BelaPedPesquisaPrecosTab';
+import { TriagemFaltasPage } from './TriagemFaltasPage';
 import BelaPedPromocoesWhatsappTab from './BelaPedPromocoesWhatsappTab';
 import { BelaPedPromoVigiaTab } from './BelaPedPromoVigiaTab';
 import { BelaPedEconomiaRetroativaTab } from './BelaPedEconomiaRetroativaTab';
@@ -88,7 +90,7 @@ interface BelaPedPortalProps {
   user: User;
   theme: 'light' | 'dark';
   onNavigate?: (view: any) => void;
-  initialTab?: 'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'economia_retroativa' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador';
+  initialTab?: 'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'economia_retroativa' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador' | 'triagem';
 }
 
 interface FaltaItem7d {
@@ -222,14 +224,30 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
   const { addToast } = useToast();
   
   // Abas de Navegação do BelaPed (Decisão de Compras como aba inicial prioritária)
-  const [activeTab, setActiveTab] = useState<'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'economia_retroativa' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador'>(() => {
+  const [activeTab, setActiveTab] = useState<'pesquisa_precos' | 'decisao' | 'oportunidades' | 'promocoes_whatsapp' | 'vigia_promocoes' | 'economia_retroativa' | 'cotacoes_matriz' | 'faltas' | 'cotacao' | 'orcamento' | 'relatorios' | 'pedidos' | 'simulador' | 'triagem'>(() => {
     const saved = localStorage.getItem('belaped_open_tab');
-    if (saved === 'vigia_promocoes' || saved === 'economia_retroativa') {
+    if (saved === 'vigia_promocoes' || saved === 'economia_retroativa' || saved === 'triagem') {
       localStorage.removeItem('belaped_open_tab');
       return saved;
     }
     return initialTab || 'decisao';
   });
+
+  // Issue #31 (Fase 5): busca global no topo do portal. O termo digitado aqui
+  // abre a aba Pesquisa de Preços já executando a busca (nome, EAN ou
+  // princípio ativo). O nonce força a reexecução mesmo repetindo o termo.
+  const [buscaGlobal, setBuscaGlobal] = useState('');
+  const [buscaGlobalTermo, setBuscaGlobalTermo] = useState('');
+  const [buscaGlobalNonce, setBuscaGlobalNonce] = useState(0);
+
+  const executarBuscaGlobal = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const termo = buscaGlobal.trim();
+    if (!termo) return;
+    setBuscaGlobalTermo(termo);
+    setBuscaGlobalNonce((n) => n + 1);
+    setActiveTab('pesquisa_precos');
+  };
   const [produtoSimuladorId, setProdutoSimuladorId] = useState<number | null>(null);
   const [versionModalOpen, setVersionModalOpen] = useState(false);
 
@@ -4059,7 +4077,9 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
 
   // Lista enxuta de Módulos Principais (fluxo simplificado) + Ferramentas Avançadas recolhidas
   const modulosNav = useMemo(() => [
+    { id: 'pesquisa_precos' as const, label: '🔍 Pesquisa de Preços', shortLabel: 'Pesquisar', icon: <Search className="w-4 h-4 text-cyan-400" />, badge: 0 },
     { id: 'decisao' as const, label: '🛒 Lista de Compras', shortLabel: 'Compras', icon: <ShoppingCart className="w-4 h-4 text-cyan-400" />, badge: itensPendentesDecisaoCount },
+    { id: 'triagem' as const, label: '📋 Triagem de Faltas', shortLabel: 'Triagem', icon: <ClipboardCheck className="w-4 h-4 text-amber-400" />, badge: 0 },
     { id: 'vigia_promocoes' as const, label: '🔥 Vigia Promoções', shortLabel: 'Promoções', icon: <Flame className="w-4 h-4 text-orange-400" />, badge: 0 },
     { id: 'economia_retroativa' as const, label: '💰 Economia Real', shortLabel: 'Economia', icon: <PiggyBank className="w-4 h-4 text-emerald-400" />, badge: 0 },
     { id: 'cotacao' as const, label: '🌐 Portais & Carrinhos', shortLabel: 'Carrinhos', icon: <Globe className="w-4 h-4 text-emerald-400" />, badge: carrinhosOtimizados.length },
@@ -4125,6 +4145,31 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Centro (Fase 5): Busca global "Já foi pedido?" — nome, EAN ou
+            princípio ativo. Enter abre a aba Pesquisa de Preços com o termo. */}
+        <form
+          onSubmit={executarBuscaGlobal}
+          className="hidden md:flex flex-1 max-w-md mx-4 items-center relative"
+          role="search"
+        >
+          <Search className="w-4 h-4 absolute left-3 text-cyan-400 pointer-events-none" />
+          <input
+            type="text"
+            value={buscaGlobal}
+            onChange={(e) => setBuscaGlobal(e.target.value)}
+            placeholder="Buscar produto: nome, EAN ou princípio ativo…"
+            title="Busca global — digite o nome, o EAN ou o princípio ativo e pressione Enter"
+            className="w-full pl-9 pr-16 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700/80 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+          />
+          <button
+            type="submit"
+            className="absolute right-1 px-2 py-0.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-black cursor-pointer"
+            title="Buscar produto"
+          >
+            Buscar
+          </button>
+        </form>
 
         {/* Direita: Status dos Portais, Usuário e Botões Rápidos */}
         <div className="flex items-center gap-1.5 sm:gap-3">
@@ -4565,7 +4610,16 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
             user={user}
             onNavegarTab={setActiveTab}
             onAlternarJaPedido={handleAlternarJaPedido}
+            termoInicial={buscaGlobalTermo}
+            termoInicialNonce={buscaGlobalNonce}
           />
+        )}
+
+        {/* ─── ABA: TRIAGEM DE FALTAS (Fase 5 — migrada da página standalone) ─── */}
+        {activeTab === 'triagem' && (
+          <div className="flex-1 flex flex-col overflow-y-auto custom-scrollbar p-3 sm:p-4 max-w-7xl mx-auto w-full">
+            <TriagemFaltasPage user={user} />
+          </div>
         )}
 
         {/* ─── ABA 0: ORÇAMENTO SEMANAL & DECISÃO DE COMPRAS (GRADE, CARROSSEL E OPORTUNIDADES) ─── */}

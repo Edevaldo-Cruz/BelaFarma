@@ -69,7 +69,6 @@ import { MuralModal } from "./components/MuralModal";
 import { CentralCompras } from "./components/CentralCompras";
 import { BelaPedPortal } from "./components/compras/BelaPedPortal";
 import { PromoVigiaAlertBanner } from "./components/compras/PromoVigiaAlertBanner";
-import { TriagemFaltasPage } from "./components/compras/TriagemFaltasPage";
 import { EstoqueIdealModal } from "./components/compras/EstoqueIdealModal";
 import { VersionNotifier } from "./components/VersionNotifier";
 import { VersionModal } from "./components/VersionModal";
@@ -171,9 +170,12 @@ const App: React.FC = () => {
         setCurrentView('belinha-pdv');
       } else {
         // Se a URL não for de PDV, garante que não fique preso no PDV
+        // Issue #31 (Fase 5): links antigos para triagem-faltas abrem o
+        // BelaPed na aba de triagem (a página standalone foi migrada).
         if (search.includes('view=triagem-faltas') || hash.includes('triagem-faltas')) {
-          setCurrentView('triagem-faltas');
-          localStorage.setItem('belinha_current_view', 'triagem-faltas');
+          setCurrentView('belaped');
+          localStorage.setItem('belinha_current_view', 'belaped');
+          localStorage.setItem('belaped_open_tab', 'triagem');
         } else {
           setCurrentView(prev => (prev === 'belinha-pdv' ? 'dashboard' : prev));
           const saved = localStorage.getItem('belinha_current_view');
@@ -221,8 +223,17 @@ const App: React.FC = () => {
         return 'belafarma-ia';
       }
 
+      // Issue #31 (Fase 5): links antigos para triagem-faltas abrem o
+      // BelaPed na aba de triagem (a página standalone foi migrada).
       if (search.includes('view=triagem-faltas') || hash.includes('triagem-faltas')) {
-        return 'triagem-faltas';
+        localStorage.setItem('belaped_open_tab', 'triagem');
+        return 'belaped';
+      }
+
+      if (savedView === 'triagem-faltas') {
+        localStorage.setItem('belinha_current_view', 'belaped');
+        localStorage.setItem('belaped_open_tab', 'triagem');
+        return 'belaped';
       }
 
       if (savedView && savedView !== 'belinha-pdv') {
@@ -506,6 +517,15 @@ const App: React.FC = () => {
   }, [user, isPublicRoute, isBioRoute]);
 
   const handleNavigate = (view: View) => {
+    // Issue #31 (Fase 5): a triagem de faltas agora é uma aba do BelaPed.
+    // Qualquer navegação antiga para 'triagem-faltas' abre o portal na aba.
+    if (view === 'triagem-faltas') {
+      localStorage.setItem('belaped_open_tab', 'triagem');
+      setCurrentView('belaped');
+      localStorage.setItem('belinha_current_view', 'belaped');
+      trackViewUsage('belaped', user?.name);
+      return;
+    }
     setCurrentView(view);
     localStorage.setItem('belinha_current_view', view);
     trackViewUsage(view, user?.name);
@@ -1686,9 +1706,6 @@ const App: React.FC = () => {
                   onUpdate={updateShortage}
                   onRefresh={fetchData}
                 />
-              )}
-              {currentView === "triagem-faltas" && (
-                <TriagemFaltasPage user={user} />
               )}
               {currentView === "quotations" && <Quotations />}
               {currentView === "medication-search" && <MedicationSearch />}

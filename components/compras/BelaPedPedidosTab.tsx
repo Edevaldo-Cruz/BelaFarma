@@ -69,6 +69,12 @@ const PedidosTab: React.FC = () => {
   const [totais, setTotais] = useState<Record<string, number>>({});
   const [alertas, setAlertas] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  // Issue #31 (Fase 5): guias por distribuidora — "Todas" + cada portal
+  // cadastrado, com badge de pedidos em aberto e últimas NFs do Digifarma.
+  const [portais, setPortais] = useState<{ nome: string; is_ativo?: number }[]>([]);
+  const [guiaDistribuidora, setGuiaDistribuidora] = useState('TODAS');
+  const [nfsDistribuidora, setNfsDistribuidora] = useState<any[]>([]);
+  const [carregandoNfs, setCarregandoNfs] = useState(false);
   const [economiaModalOpen, setEconomiaModalOpen] = useState(false);
   const [salvandoConferencia, setSalvandoConferencia] = useState(false);
   const [mudandoStatus, setMudandoStatus] = useState(false);
@@ -78,13 +84,17 @@ const PedidosTab: React.FC = () => {
   const carregar = useCallback(async () => {
     setLoading(true);
     try {
-      const [rp, ra] = await Promise.all([fetch('/api/belaped/pedidos'), fetch('/api/belaped/alertas')]);
+      const [rp, ra, rpo] = await Promise.all([fetch('/api/belaped/pedidos'), fetch('/api/belaped/alertas'), fetch('/api/belaped/portais')]);
       if (rp.ok) {
         const d = await rp.json();
         setPedidos(d.pedidos || []);
         setTotais(d.totais_por_distribuidora || {});
       }
       if (ra.ok) setAlertas((await ra.json()).alertas || []);
+      if (rpo.ok) {
+        const d = await rpo.json();
+        setPortais((d.portais || []).filter((p: any) => p && p.nome));
+      }
     } catch (e: any) {
       addToast('Erro ao carregar pedidos: ' + e.message, 'error');
     } finally {
@@ -93,6 +103,19 @@ const PedidosTab: React.FC = () => {
   }, [addToast]);
 
   useEffect(() => { carregar(); }, [carregar]);
+
+  // Últimas NFs do Digifarma da distribuidora selecionada no guia.
+  useEffect(() => {
+    if (guiaDistribuidora === 'TODAS') { setNfsDistribuidora([]); return; }
+    let cancelado = false;
+    setCarregandoNfs(true);
+    fetch(`/api/erp/invoices?limit=5&search=${encodeURIComponent(guiaDistribuidora)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelado) setNfsDistribuidora(d?.data || []); })
+      .catch(() => { if (!cancelado) setNfsDistribuidora([]); })
+      .finally(() => { if (!cancelado) setCarregandoNfs(false); });
+    return () => { cancelado = true; };
+  }, [guiaDistribuidora]);
 
   // Conferência de recebimento (quantidade faturada / preço cobrado vs. pedido)
   const [confId, setConfId] = useState<string | null>(null);
@@ -257,6 +280,21 @@ const PedidosTab: React.FC = () => {
 
   const pendentesResolucao = pedidos.filter(precisaResolucaoManual).length;
 
+  // Issue #31 (Fase 5): guia por distribuidora. "Em aberto" = status que
+  // ainda não chegou a um estado final (FATURADO, RECEBIDO ou CANCELADO).
+  const STATUS_FINAIS_GUIA = ['FATURADO', 'RECEBIDO', 'CANCELADO'];
+  const pedidoEmAbertoGuia = (status: string) => !STATUS_FINAIS_GUIA.includes(String(status || '').toUpperCase());
+  const abertosPorDistribuidora: Record<string, number> = {};
+  for (const p of pedidos) {
+    if (pedidoEmAbertoGuia(p.status)) abertosPorDistribuidora[p.distribuidora] = (abertosPorDistribuidora[p.distribuidora] || 0) + 1;
+  }
+  const distribuidorasGuia = portais.length > 0
+    ? portais.map(p => p.nome)
+    : [...new Set(pedidos.map(p => p.distribuidora))].sort();
+  const pedidosFiltrados = guiaDistribuidora === 'TODAS'
+    ? pedidos
+    : pedidos.filter(p => p.distribuidora === guiaDistribuidora);
+
   return (
     <div className="space-y-4">
       <div className="bg-amber-950/30 border border-amber-800/60 rounded-xl p-3 text-xs text-amber-200">
@@ -305,6 +343,71 @@ const PedidosTab: React.FC = () => {
         </div>
       </div>
 
+      {/* Issue #31 (Fase 5): guias por distribuidora — Todas + cada portal, com
+          badge de pedidos em aberto. A tabela abaixo é filtrada pelo guia. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          onClick={() => setGuiaDistribuidora('TODAS')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer border transition-all ${guiaDistribuidora === 'TODAS' ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-[#0e1626] text-slate-300 border-slate-800 hover:border-slate-600'}`}
+          title="Mostrar pedidos de todas as distribuidoras"
+        >
+          Todas
+          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-black/30 text-[10px]">{Object.values(abertosPorDistribuidora).reduce((a, b) => a + b, 0)} em aberto</span>
+        </button>
+        {distribuidorasGuia.map((dist) => {
+          const abertos = abertosPorDistribuidora[dist] || 0;
+          const ativo = guiaDistribuidora === dist;
+          return (
+            <button
+              key={dist}
+              onClick={() => setGuiaDistribuidora(ativo ? 'TODAS' : dist)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer border transition-all ${ativo ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-[#0e1626] text-slate-300 border-slate-800 hover:border-slate-600'}`}
+              title={`Guia ${dist}: pedidos recentes e últimas NFs do Digifarma`}
+            >
+              {dist}
+              {abertos > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/90 text-[10px] text-amber-950">{abertos} em aberto</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Últimas NFs do Digifarma da distribuidora selecionada no guia */}
+      {guiaDistribuidora !== 'TODAS' && (
+        <div className="bg-[#0e1626] rounded-2xl border border-slate-800 p-3">
+          <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">
+            Últimas NFs do Digifarma — {guiaDistribuidora}
+          </div>
+          {carregandoNfs ? (
+            <p className="text-xs text-slate-500">Carregando notas…</p>
+          ) : nfsDistribuidora.length === 0 ? (
+            <p className="text-xs text-slate-500">Nenhuma NF de entrada encontrada para esta distribuidora.</p>
+          ) : (
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-[11px] uppercase text-slate-400 border-b border-slate-800">
+                  <th className="px-2 py-1 text-left whitespace-nowrap">NF</th>
+                  <th className="px-2 py-1 text-left whitespace-nowrap">Fornecedor</th>
+                  <th className="px-2 py-1 text-left whitespace-nowrap">Emissão</th>
+                  <th className="px-2 py-1 text-right whitespace-nowrap">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {nfsDistribuidora.map((nf: any) => (
+                  <tr key={nf.id || nf.invoice_number} className="border-b border-slate-800/60">
+                    <td className="px-2 py-1 whitespace-nowrap font-bold text-white">{nf.invoice_number || '—'}</td>
+                    <td className="px-2 py-1 text-slate-300">{nf.supplier_name || '—'}</td>
+                    <td className="px-2 py-1 whitespace-nowrap text-slate-400">{nf.issue_date ? new Date(nf.issue_date + 'T00:00:00').toLocaleDateString('pt-BR') : '—'}</td>
+                    <td className="px-2 py-1 text-right font-bold text-white whitespace-nowrap">{brl(Number(nf.total_value || 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
       <div className="bg-[#0e1626] rounded-2xl border border-slate-800 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -321,12 +424,12 @@ const PedidosTab: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {pedidos.length === 0 && (
+            {pedidosFiltrados.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">
-                <ClipboardList className="w-6 h-6 mx-auto mb-2" />Nenhum pedido registrado ainda.
+                <ClipboardList className="w-6 h-6 mx-auto mb-2" />{guiaDistribuidora === 'TODAS' ? 'Nenhum pedido registrado ainda.' : `Nenhum pedido de ${guiaDistribuidora} ainda.`}
               </td></tr>
             )}
-            {pedidos.map(p => (
+            {pedidosFiltrados.map(p => (
               <React.Fragment key={p.id}>
               <tr className={`border-b border-slate-800/60 hover:bg-slate-900/40 ${precisaResolucaoManual(p) ? 'bg-amber-950/25' : ''}`}>
                 <td className="px-3 py-2 whitespace-nowrap text-slate-300">{new Date(p.created_at + 'Z').toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</td>
