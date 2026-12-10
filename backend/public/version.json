@@ -1,9 +1,54 @@
 {
   "version": "1.2.6",
-  "commitHash": "c26976f",
-  "commitMessage": "Merge pull request #21 from Edevaldo-Cruz/muse/ruptura-critica-curva-a",
-  "buildTime": "10/12/2026, 09:08:12",
+  "commitHash": "48ea9f1",
+  "commitMessage": "Merge pull request #27 from Edevaldo-Cruz/muse/ifood-fase1-api-base",
+  "buildTime": "10/12/2026, 12:00:43",
   "recentCommits": [
+    {
+      "hash": "48ea9f1",
+      "date": "10/12/2026",
+      "message": "Merge pull request #27 from Edevaldo-Cruz/muse/ifood-fase1-api-base"
+    },
+    {
+      "hash": "acad8fc",
+      "date": "10/12/2026",
+      "message": "Merge pull request #30 from Edevaldo-Cruz/muse/ui-integracao-ruptura-critica"
+    },
+    {
+      "hash": "1fb480c",
+      "date": "10/12/2026",
+      "message": "Merge pull request #29 from Edevaldo-Cruz/muse/smoke-test-producao"
+    },
+    {
+      "hash": "ce47b6a",
+      "date": "10/12/2026",
+      "message": "feat(erp): integra RupturaCriticaTabela na navegação com badge de alertas"
+    },
+    {
+      "hash": "13d63f7",
+      "date": "10/12/2026",
+      "message": "feat(erp): integra RupturaCriticaTabela na navegação com badge de alertas"
+    },
+    {
+      "hash": "1edd630",
+      "date": "10/12/2026",
+      "message": "test(qa): smoke test pos-deploy somente leitura (Closes #26)"
+    },
+    {
+      "hash": "898d8d1",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Issue #20, Fase 1): metodos de catalogo async para validacao rejeitar via Promise (corrige 4 testes)"
+    },
+    {
+      "hash": "d71c51d",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Issue #20, Fase 1): cliente OAuth2, modo Dry-Run, schema SQLite e testes offline"
+    },
+    {
+      "hash": "a77d024",
+      "date": "10/12/2026",
+      "message": "build(frontend): atualiza dist com PRs #2, #3, #16, #17, #19 e #21"
+    },
     {
       "hash": "c26976f",
       "date": "10/12/2026",
@@ -58,51 +103,6 @@
       "hash": "da89623",
       "date": "10/12/2026",
       "message": "Merge pull request #16 from Edevaldo-Cruz/muse/fase3-ui-precificacao-assimetrica"
-    },
-    {
-      "hash": "9568193",
-      "date": "10/12/2026",
-      "message": "P1 BelaPed: resolução manual de pedidos AGUARDANDO_CONFIRMACAO_MANUAL (Closes #12)"
-    },
-    {
-      "hash": "9ce406b",
-      "date": "10/12/2026",
-      "message": "Fase 3 (Issue #11): UI e API de Gestão da Precificação Assimétrica, Margens ABC e alertas no preview de NF-e"
-    },
-    {
-      "hash": "6e86b92",
-      "date": "09/12/2026",
-      "message": "Merge pull request #15 from Edevaldo-Cruz/muse/testes-regressao-belaped-nfe (com fix validarResumoPedido sem preco)"
-    },
-    {
-      "hash": "49cf7aa",
-      "date": "09/12/2026",
-      "message": "Issue #8: reconcilia package.json com a main (restaura test:pricing da PR #9 e mantém test:regressao)"
-    },
-    {
-      "hash": "8aded07",
-      "date": "09/12/2026",
-      "message": "Issue #8: suíte de testes de regressão do P0 checkout BelaPed e do espelhamento XML NF-e de entrada"
-    },
-    {
-      "hash": "cd406fb",
-      "date": "09/12/2026",
-      "message": "Merge pull request #10 from Edevaldo-Cruz/muse/fix-mg-https-leftover"
-    },
-    {
-      "hash": "e6452d7",
-      "date": "09/12/2026",
-      "message": "Merge pull request #9 from Edevaldo-Cruz/muse/fase2-precificacao-assimetrica"
-    },
-    {
-      "hash": "47ab9b3",
-      "date": "09/12/2026",
-      "message": "T4 (Issue #7): HTTPS no gerarUrlDistribuidoraProduto da MG, host da MG derivado de BELAPED_MGMEDICAMENTOS_BASE_URL e process.exit(1) em belaped-cotar.cjs"
-    },
-    {
-      "hash": "a90e8f7",
-      "date": "09/12/2026",
-      "message": "Fase 2 (Issue #6): motor de precificação dinâmica assimétrica com margens ABC e suíte de testes"
     }
   ]
 }
