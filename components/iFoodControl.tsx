@@ -5,6 +5,7 @@ import {
   RefreshCw, Trash2, Check, X, Bell, Percent, Search
 } from 'lucide-react';
 import { useToast } from './ToastContext';
+import { IfoodDirectPanel } from './ifood/IfoodDirectPanel';
 import { User, iFoodSale, iFoodDashboard, iFoodNotification } from '../types';
 
 interface IFoodControlProps {
@@ -22,6 +23,8 @@ export const IFoodControl: React.FC<IFoodControlProps> = ({ user, onLog }) => {
   
   // View Mode & Pagination
   const [viewMode, setViewMode] = useState<'active' | 'archive'>('active');
+  // Aba principal: vendas (Napp/manual) ou Integração Direta (iFood Direto — Fase 5, Issue #35)
+  const [activeTab, setActiveTab] = useState<'vendas' | 'direta'>('vendas');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const LIMIT = 50;
@@ -95,8 +98,8 @@ export const IFoodControl: React.FC<IFoodControlProps> = ({ user, onLog }) => {
   ], []);
 
   useEffect(() => {
-    fetchData();
-  }, [filterMonth, filterYear, viewMode, page]); // Add viewMode and page dependency
+    if (activeTab === 'vendas') fetchData();
+  }, [filterMonth, filterYear, viewMode, page, activeTab]); // Add viewMode and page dependency
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -332,6 +335,7 @@ export const IFoodControl: React.FC<IFoodControlProps> = ({ user, onLog }) => {
           </p>
         </div>
 
+        {activeTab === 'vendas' && (
         <div className="flex items-center gap-3">
           <button
             onClick={() => handleSyncNapp(true)}
@@ -357,8 +361,37 @@ export const IFoodControl: React.FC<IFoodControlProps> = ({ user, onLog }) => {
             <RefreshCw className={`w-5 h-5 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
+        )}
       </header>
 
+      {/* Abas principais: Vendas iFood | Integração Direta & Catálogo (Fase 5, Issue #35) */}
+      <div className="flex bg-slate-100 dark:bg-slate-800 rounded-2xl p-1 border border-slate-200 dark:border-slate-700 w-fit">
+        <button
+          onClick={() => setActiveTab('vendas')}
+          className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase transition-all cursor-pointer ${
+            activeTab === 'vendas'
+              ? 'bg-white dark:bg-slate-700 text-red-600 shadow-sm'
+              : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+          }`}
+        >
+          Vendas iFood
+        </button>
+        <button
+          onClick={() => setActiveTab('direta')}
+          className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase transition-all cursor-pointer ${
+            activeTab === 'direta'
+              ? 'bg-white dark:bg-slate-700 text-red-600 shadow-sm'
+              : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+          }`}
+        >
+          Integração Direta &amp; Catálogo
+        </button>
+      </div>
+
+      {activeTab === 'direta' ? (
+        <IfoodDirectPanel onLog={onLog} />
+      ) : (
+      <>
       {/* Notifications Banner */}
       {notifications.length > 0 && (
         <div className="space-y-2">
@@ -873,6 +906,8 @@ export const IFoodControl: React.FC<IFoodControlProps> = ({ user, onLog }) => {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 };
