@@ -1,13 +1,28 @@
 {
   "version": "1.2.6",
-  "commitHash": "2c1a6be",
-  "commitMessage": "feat(belaped): busca unificada de produtos pedidos (nome, EAN, principio ativo, corte e 1o vs 2o lugar)",
-  "buildTime": "10/12/2026, 14:20:58",
+  "commitHash": "2af94b7",
+  "commitMessage": "Merge pull request #28 from Edevaldo-Cruz/muse/ifood-fase3-delta-sync",
+  "buildTime": "10/12/2026, 14:41:01",
   "recentCommits": [
+    {
+      "hash": "2af94b7",
+      "date": "10/12/2026",
+      "message": "Merge pull request #28 from Edevaldo-Cruz/muse/ifood-fase3-delta-sync"
+    },
+    {
+      "hash": "64ceeba",
+      "date": "10/12/2026",
+      "message": "feat(pdv): nova guia Indicacao por Sintomas com triagem hibrida e destaque de giro"
+    },
     {
       "hash": "2c1a6be",
       "date": "10/12/2026",
       "message": "feat(belaped): busca unificada de produtos pedidos (nome, EAN, principio ativo, corte e 1o vs 2o lugar)"
+    },
+    {
+      "hash": "e7ff96d",
+      "date": "10/12/2026",
+      "message": "fix(ifood): integra sync-delta ao endpoints da Fase 1 e resolve conflitos com a main"
     },
     {
       "hash": "ac4eb30",
@@ -50,6 +65,11 @@
       "message": "iFood Direto (Issue #20, Fase 1): metodos de catalogo async para validacao rejeitar via Promise (corrige 4 testes)"
     },
     {
+      "hash": "079007c",
+      "date": "10/12/2026",
+      "message": "iFood Direto (Fase 3 — Issue #23): trava regulatoria de farmacia, regra de preco iFood e Delta Sync"
+    },
+    {
       "hash": "d71c51d",
       "date": "10/12/2026",
       "message": "iFood Direto (Issue #20, Fase 1): cliente OAuth2, modo Dry-Run, schema SQLite e testes offline"
@@ -83,26 +103,6 @@
       "hash": "6a47abf",
       "date": "10/12/2026",
       "message": "Merge pull request #19 from Edevaldo-Cruz/muse/fase1b-xml-mirror-sync-lote"
-    },
-    {
-      "hash": "7291ee6",
-      "date": "10/12/2026",
-      "message": "Merge pull request #18 from Edevaldo-Cruz/muse/belaped-regra-cotacao"
-    },
-    {
-      "hash": "da985c4",
-      "date": "10/12/2026",
-      "message": "feat(erp): resumo mensal e sincronização em lote de XMLs de NF-e de entrada no Digifarma"
-    },
-    {
-      "hash": "5f3a216",
-      "date": "10/12/2026",
-      "message": "Regra BelaPed: liberar cotação + carrinho com ordem do usuário"
-    },
-    {
-      "hash": "d417111",
-      "date": "10/12/2026",
-      "message": "fix(ui): corrige fechamento de template literal em InboundInvoices.tsx (PR #16)"
     }
   ]
 }

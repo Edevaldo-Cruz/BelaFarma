@@ -180,9 +180,15 @@ export const SymptomTriageTab: React.FC<SymptomTriageTabProps> = ({
           refinement: refinementText
         })
       });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: any = null;
+      try {
+        json = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        throw new Error(`Servidor retornou resposta inválida (HTTP ${res.status}).`);
+      }
       if (!res.ok || !json?.success) {
-        throw new Error(json?.error || 'Não foi possível consultar a triagem agora.');
+        throw new Error(json?.error || `Erro HTTP ${res.status} ao consultar triagem.`);
       }
       setCurrentResult(json.data);
       setCustomAnswer('');
@@ -745,15 +751,22 @@ export const SymptomTriageTab: React.FC<SymptomTriageTabProps> = ({
             </div>
           )}
 
-          {/* Erro */}
-          {!isLoading && errorMsg && !currentResult && (
-            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-              <AlertTriangle size={34} className="text-rose-500 mb-2" />
-              <div className="text-sm font-bold text-slate-800">{errorMsg}</div>
+          {/* Banner de erro (visível mesmo se houver etapa anterior na tela) */}
+          {!isLoading && errorMsg && (
+            <div className="mx-4 mt-4 p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-950 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle size={20} className="text-rose-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs font-black uppercase text-rose-700">
+                    Erro ao processar esta etapa da triagem
+                  </div>
+                  <div className="text-xs text-rose-900 mt-0.5 break-words">{errorMsg}</div>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => callTriageApi(activeSymptom, history)}
-                className="mt-3 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer shrink-0"
               >
                 Tentar novamente
               </button>

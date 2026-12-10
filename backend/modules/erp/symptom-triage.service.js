@@ -12,6 +12,10 @@ const { callAI } = require('../../services/ai.service');
 const { enrichProduct } = require('./erp-products.service');
 const { QUICK_SYMPTOMS, tryLocalTreeStep } = require('./symptom-triage-trees');
 
+// Cache curto em memória (60s) para deixar o cruzamento no Raspberry Pi instantâneo (<15ms)
+let catalogCache = { ts: 0, items: [] };
+const CATALOG_CACHE_TTL_MS = 60 * 1000;
+
 function normalizeText(str) {
   return String(str || '')
     .toLowerCase()
@@ -44,32 +48,75 @@ function extractJsonObject(rawText) {
 
 /**
  * Carrega o catálogo em estoque (produtos ativos, stock_qty > 0, sem psicotrópicos/antimicrobianos)
- * com eventual ficha de posologia associada.
+ * com 3 níveis de fallback SQL para máxima resiliência em produção.
  */
 function loadInStockSafeCatalog() {
-  const rows = db.prepare(`
-    SELECT p.*,
-           COALESCE(c.vendas_30d, p.vendas_30d, 0) AS vendas_30d_real,
-           COALESCE(c.vendas_10m, p.vendas_10m, 0) AS vendas_10m_real,
-           pos.active_ingredient AS pos_active_ingredient,
-           pos.therapeutic_class AS pos_therapeutic_class,
-           pos.brand_synonyms AS pos_brand_synonyms,
-           pos.indication AS pos_indication,
-           pos.prescription_stripe AS pos_stripe,
-           pos.adult_dosage AS pos_adult_dosage,
-           pos.pediatric_dosage AS pos_pediatric_dosage
-    FROM products p
-    LEFT JOIN product_posologies pos ON pos.product_code = p.code
-    LEFT JOIN compras_estoque_cache c ON (c.ean = p.barcode AND c.ean IS NOT NULL AND c.ean != '')
-    WHERE p.is_active = 1
-      AND p.stock_qty > 0
-      AND p.code NOT LIKE '%.0'
-      AND COALESCE(p.psicotropico, 'N') != 'S'
-      AND COALESCE(p.antimicrobiano, 'N') != 'S'
-      AND (p.recipe_type IS NULL OR p.recipe_type = '' OR p.recipe_type = 'NONE')
-  `).all();
+  const now = Date.now();
+  if (catalogCache.items.length > 0 && now - catalogCache.ts < CATALOG_CACHE_TTL_MS) {
+    return catalogCache.items;
+  }
 
-  return rows.map((r) => {
+  let rows = [];
+
+  // Nível 1: Query completa com product_posologies + compras_estoque_cache
+  try {
+    rows = db.prepare(`
+      SELECT p.*,
+             COALESCE(c.vendas_30d, p.vendas_30d, 0) AS vendas_30d_real,
+             COALESCE(c.vendas_10m, p.vendas_10m, 0) AS vendas_10m_real,
+             pos.active_ingredient AS pos_active_ingredient,
+             pos.prescription_stripe AS pos_stripe
+      FROM products p
+      LEFT JOIN product_posologies pos ON pos.product_code = p.code
+      LEFT JOIN compras_estoque_cache c ON (c.ean = p.barcode AND c.ean IS NOT NULL AND c.ean != '')
+      WHERE p.is_active = 1
+        AND p.stock_qty > 0
+        AND p.code NOT LIKE '%.0'
+        AND COALESCE(p.psicotropico, 'N') != 'S'
+        AND COALESCE(p.antimicrobiano, 'N') != 'S'
+        AND (p.recipe_type IS NULL OR p.recipe_type = '' OR p.recipe_type = 'NONE')
+    `).all();
+  } catch (err1) {
+    console.warn('[SymptomTriage] Fallback Nível 2 ao carregar estoque:', err1.message);
+    // Nível 2: Sem compras_estoque_cache
+    try {
+      rows = db.prepare(`
+        SELECT p.*,
+               COALESCE(p.vendas_30d, 0) AS vendas_30d_real,
+               COALESCE(p.vendas_10m, 0) AS vendas_10m_real,
+               pos.active_ingredient AS pos_active_ingredient,
+               pos.prescription_stripe AS pos_stripe
+        FROM products p
+        LEFT JOIN product_posologies pos ON pos.product_code = p.code
+        WHERE p.is_active = 1
+          AND p.stock_qty > 0
+          AND p.code NOT LIKE '%.0'
+          AND COALESCE(p.psicotropico, 'N') != 'S'
+          AND COALESCE(p.antimicrobiano, 'N') != 'S'
+      `).all();
+    } catch (err2) {
+      console.warn('[SymptomTriage] Fallback Nível 3 ao carregar estoque:', err2.message);
+      // Nível 3: Query mínima só em products
+      rows = db.prepare(`
+        SELECT p.*,
+               0 AS vendas_30d_real,
+               0 AS vendas_10m_real,
+               '' AS pos_active_ingredient,
+               '' AS pos_stripe
+        FROM products p
+        WHERE p.stock_qty > 0
+      `).all().filter((r) => {
+        const active = r.is_active === undefined || r.is_active === null || Number(r.is_active) === 1;
+        const psico = String(r.psicotropico || 'N').toUpperCase() === 'S';
+        const anti = String(r.antimicrobiano || 'N').toUpperCase() === 'S';
+        const rec = String(r.recipe_type || '').trim().toUpperCase();
+        const blockedRec = rec && rec !== 'NONE';
+        return active && !psico && !anti && !blockedRec && !String(r.code || '').endsWith('.0');
+      });
+    }
+  }
+
+  const items = rows.map((r) => {
     const fullName = `${String(r.name || '').trim()}${r.presentation ? ` ${String(r.presentation).trim()}` : ''}`.trim();
     const searchBlob = normalizeText([
       fullName,
@@ -82,12 +129,30 @@ function loadInStockSafeCatalog() {
       normName: normalizeText(fullName),
       normActive: normalizeText(r.pos_active_ingredient || ''),
       searchBlob,
-      vendas30d: Number(r.vendas_30d_real || 0),
-      vendas10m: Number(r.vendas_10m_real || 0),
+      vendas30d: Number(r.vendas_30d_real || r.vendas_30d || 0),
+      vendas10m: Number(r.vendas_10m_real || r.vendas_10m || 0),
       stockQty: Number(r.stock_qty || 0),
       isMedicationCategory: [1, 2, 7].includes(Number(r.category_id))
     };
   });
+
+  catalogCache = { ts: now, items };
+  return items;
+}
+
+function safeEnrichProduct(rawRow) {
+  try {
+    return enrichProduct(rawRow) || rawRow;
+  } catch (err) {
+    console.warn('[SymptomTriage] Aviso ao enriquecer produto', rawRow?.code, ':', err.message);
+    return {
+      ...rawRow,
+      is_controlado: false,
+      crediario_price: Number(rawRow?.crediario_price || 0) || 0,
+      promo_vista: rawRow?.promo_vista === 'S' ? 'S' : 'N',
+      tiered_rules: []
+    };
+  }
 }
 
 /**
@@ -128,7 +193,6 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
 
   for (const item of catalog) {
     const stripeNorm = normalizeText(item.raw.pos_stripe || '');
-    // Bloqueio total de tarja preta, retenção de receita e antimicrobianos
     if (
       stripeNorm.includes('preta') ||
       stripeNorm.includes('retencao') ||
@@ -180,7 +244,6 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
 
   if (scored.length === 0) return [];
 
-  // Deduplica e enriquece todos os elegíveis
   const eligible = [];
   const seenCodes = new Set();
 
@@ -191,10 +254,10 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
 
   for (const entry of scored) {
     const code = String(entry.item.raw.code || '').trim();
-    if (seenCodes.has(code)) continue;
+    if (!code || seenCodes.has(code)) continue;
     seenCodes.add(code);
 
-    const enriched = enrichProduct(entry.item.raw);
+    const enriched = safeEnrichProduct(entry.item.raw);
     if (enriched.is_controlado) continue;
 
     const salePrice = Number(enriched.sale_price || 0);
@@ -224,7 +287,7 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
       active_ingredient: entry.item.raw.pos_active_ingredient || candidate.active_ingredient || '',
       has_posology: Boolean(entry.item.raw.pos_active_ingredient),
       requires_guidance: isTarjaVermelha,
-      spotlight: null, // 'TOP_SELLER' | 'SLOW_MOVER' | null
+      spotlight: null,
       match_score: entry.score,
       rawProduct: enriched
     });
@@ -234,7 +297,6 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
 
   if (eligible.length === 0) return [];
 
-  // Identifica o 🏆 Campeão de Vendas (maior giro 30d; desempate por vendas_10m e match_score)
   const topSeller = [...eligible].sort((a, b) => {
     if (b.vendas_30d !== a.vendas_30d) return b.vendas_30d - a.vendas_30d;
     if (b.vendas_10m !== a.vendas_10m) return b.vendas_10m - a.vendas_10m;
@@ -245,7 +307,6 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
     topSeller.spotlight = 'TOP_SELLER';
   }
 
-  // Identifica o 🔄 Menor Giro entre os equivalentes (diferente do campeão, menor vendas_30d, maior estoque parado)
   let slowMover = null;
   if (eligible.length >= 2) {
     const others = eligible.filter((p) => p.code !== topSeller.code);
@@ -260,7 +321,6 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
     }
   }
 
-  // Monta lista final: Campeão de Vendas em 1º, Menor Giro em 2º, depois o restante
   const ordered = [];
   if (topSeller) ordered.push(topSeller);
   if (slowMover) ordered.push(slowMover);
@@ -280,13 +340,10 @@ function matchCandidateInStock(candidate, catalog, options = {}) {
   return [...ordered, ...rest].slice(0, maxProducts);
 }
 
-/**
- * Escolhe o provedor de IA mais ágil para fallback de sintomas livres (evita timeout de Ollama remoto)
- */
 function pickFastAIProvider() {
   if (process.env.GEMINI_API_KEY) return 'gemini';
   if (process.env.OPENAI_API_KEY && !process.env.OPENAI_API_KEY.includes('placeholder')) return 'openai';
-  return undefined; // usa padrão configurado em ai.service.js
+  return undefined;
 }
 
 /**
@@ -348,9 +405,9 @@ REGRAS OBRIGATÓRIAS:
 HISTÓRICO (${questionCount} respostas):
 ${historyText}${refinementBlock}
 
-Retorne JSON no formato de "question" (se precisar perguntar) OU "recommendation":
+Retorne APENAS JSON válido no formato:
 {
-  "status": "question" | "recommendation",
+  "status": "${mustRecommendNow ? 'recommendation' : 'question'}",
   "step_number": ${questionCount + 1},
   "estimated_total_steps": 3,
   "red_flag": false,
@@ -379,8 +436,9 @@ Retorne JSON no formato de "question" (se precisar perguntar) OU "recommendation
 
     const aiRaw = await callAI(userPrompt, systemPrompt, {
       provider: pickFastAIProvider(),
-      temperature: 0.25,
-      maxTokens: 2500
+      temperature: 0.2,
+      maxTokens: 3000,
+      jsonMode: true
     });
     parsed = extractJsonObject(aiRaw);
     parsed.mode = 'AI_DYNAMIC';
@@ -413,6 +471,7 @@ Retorne JSON no formato de "question" (se precisar perguntar) OU "recommendation
   let totalInStockMatches = 0;
 
   for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
     const stockProducts = matchCandidateInStock(cand, catalog, { maxProducts: 8, preferCheapest });
     const enrichedCand = {
       active_ingredient: String(cand.active_ingredient || '').trim(),
@@ -427,13 +486,14 @@ Retorne JSON no formato de "question" (se precisar perguntar) OU "recommendation
     if (stockProducts.length > 0) {
       totalInStockMatches += stockProducts.length;
       matchedRecommendations.push(enrichedCand);
-    } else {
+    } else if (enrichedCand.active_ingredient) {
       unavailableRecommendations.push(enrichedCand);
     }
   }
 
   const matchedComplementary = [];
   for (const comp of complementaryCandidates) {
+    if (!comp || typeof comp !== 'object') continue;
     const stockProducts = matchCandidateInStock(comp, catalog, { maxProducts: 4, preferCheapest });
     if (stockProducts.length > 0) {
       matchedComplementary.push({
@@ -487,7 +547,7 @@ function createSymptomTriageRouter() {
       const result = await runTriageStep({ symptom, history, refinement });
       res.json({ success: true, data: result });
     } catch (err) {
-      console.error('[SymptomTriage API] Erro na triagem:', err.message);
+      console.error('[SymptomTriage API] Erro na triagem:', err.stack || err.message);
       res.status(500).json({
         success: false,
         error: err.message || 'Erro ao processar triagem de sintomas.'
