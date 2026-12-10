@@ -47,6 +47,7 @@ const {
   ehViolacaoUnique,
   atualizarPedidoAguardandoConfirmacao
 } = require('./belaped-compra-segura');
+const { confirmarPedidoManual, cancelarPedidoManual } = require('./belaped-resolucao-manual');
 const radarIaService = require('./services/radar-ia.service');
 const { exec } = require('child_process');
 const { optionalEnv } = require('./belaped-config');
@@ -9474,6 +9475,67 @@ function belapedEndpoints(db) {
       if (!r.changes) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
       res.json({ success: true });
     } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/belaped/pedidos/:id/confirmar-manual (Issue #12, P1)
+   * Confirmação manual de pedido AGUARDANDO_CONFIRMACAO_MANUAL ou
+   * EM_ANDAMENTO travado (> 15 min): o operador informa o número REAL do
+   * pedido no portal (obrigatório, nunca inventado) e o pedido é lançado
+   * em orders + boletos com o MESMO pedidoId (lancarPedidoNaGuiaBelinha),
+   * de forma idempotente (replay de pedido já finalizado não duplica).
+   * Body: { numeroPedido }
+   */
+  router.post('/pedidos/:id/confirmar-manual', (req, res) => {
+    try {
+      const resultado = confirmarPedidoManual(db, {
+        pedidoId: req.params.id,
+        numeroPedido: (req.body || {}).numeroPedido,
+        lancar: (args) => lancarPedidoNaGuiaBelinha(args)
+      });
+      if (!resultado.ok) {
+        return res.status(resultado.statusHttp || 400).json({ success: false, error: resultado.erro, codigo: resultado.codigo });
+      }
+      res.json({
+        success: true,
+        pedidoId: req.params.id,
+        status: resultado.pedido.status,
+        numeroPedido: resultado.pedido.numero_pedido_portal,
+        lancamento: resultado.lancamento,
+        jaFinalizado: !!resultado.jaFinalizado
+      });
+    } catch (err) {
+      console.error('[BelaPed] Erro em confirmar-manual:', err.message);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/belaped/pedidos/:id/cancelar-manual (Issue #12, P1)
+   * Cancelamento manual de pedido pendente de resolução, com motivo
+   * obrigatório registrado em observacoes. Não lança financeiro.
+   * Idempotente: cancelar um pedido já CANCELADO devolve o pedido sem erro.
+   * Body: { motivo }
+   */
+  router.post('/pedidos/:id/cancelar-manual', (req, res) => {
+    try {
+      const resultado = cancelarPedidoManual(db, {
+        pedidoId: req.params.id,
+        motivo: (req.body || {}).motivo
+      });
+      if (!resultado.ok) {
+        return res.status(resultado.statusHttp || 400).json({ success: false, error: resultado.erro, codigo: resultado.codigo });
+      }
+      res.json({
+        success: true,
+        pedidoId: req.params.id,
+        status: resultado.pedido.status,
+        jaCancelado: !!resultado.jaCancelado
+      });
+    } catch (err) {
+      console.error('[BelaPed] Erro em cancelar-manual:', err.message);
       res.status(500).json({ success: false, error: err.message });
     }
   });
