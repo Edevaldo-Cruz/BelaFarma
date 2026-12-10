@@ -1090,6 +1090,37 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 4. Revisar a lista de palavras-chave da trava (novos controlados/antimicrobianos entram por PR).
 5. Merge quando validar. Na fila, depois desta: Issue #22 (Fase 2, aguarda o merge da PR #27), Issue #24, Issue #25 e Issue #26 (ver Entrada 15).
 
+---
+
+## Entrada 18 — UI Estoque: integrar painel RupturaCriticaTabela na navegação do ERP com badge de alertas (Issue #24) — PR #30 — 10/12/2026
+
+### O que foi feito
+
+- **Branch `muse/ui-integracao-ruptura-critica`** a partir da `main` `a77d0246`; **commit único de conteúdo `13d63f72`** — "feat(erp): integra RupturaCriticaTabela na navegação com badge de alertas" — e **PR #30** (`Closes #24`, label `ready-for-review` verificada por leitura de volta).
+- **Nova view `ruptura-critica` (só admin)** em `App.tsx`, renderizando o componente `RupturaCriticaTabela` (PR #21).
+- **Sidebar:** item `Ruptura Crítica` (ícone `PackageX`), incluído na lista `adminOnly`, com badge discreto mostrando a contagem de itens em `RUPTURA_TOTAL`, exibido somente quando > 0, seguindo o padrão visual dos badges existentes (ANVISA, Central de Compras).
+- **TopMenuBar:** item `Ruptura Crítica` na categoria Estoque & Farmácia, com o mesmo badge; a categoria `estoque` também acende o indicador quando há ruptura.
+- **Badge:** contagem do resumo do endpoint `GET /api/erp/estoque/ruptura-critica?curva=TODAS&severidade=RUPTURA_TOTAL&limit=1`, atualizada a cada 2 minutos; falha de rede não quebra a tela (o contador fica em 0).
+- **`types.ts`:** `'ruptura-critica'` adicionado ao tipo `View`.
+- Arquivos (4, só adições relevantes): `App.tsx` (+4), `components/Sidebar.tsx` (+29/−1), `components/TopMenuBar.tsx` (+24), `types.ts` (1 linha). Nada em `backend/`, nada em `belaped-robot-*.js`, nenhum robô rodado.
+
+### Detalhe de execução (para não confundir na revisão)
+
+- Esta tarefa teve três tentativas da vigia sem entrega no GitHub (a primeira travou na verificação de risco do sistema; a segunda e a terceira fizeram a implementação local mas estouraram o timeout do cron antes do push). O trabalho local estava pronto no clone `~/workspace/farmacia/issue24-work` (commit local `c801eca`, árvore limpa, pai `a77d0246`).
+- A entrega remota foi feita à mão nesta execução: branch criada via API a partir da `main`, push dos 4 arquivos com a mensagem do commit local, PR aberta e label aplicada — cada escrita com aprovação do Edevaldo.
+- **Desvio da regra de commit único (registrado com transparência):** a branch ficou com **dois commits de conteúdo idêntico** (`13d63f72` às 14:41:38Z e `ce47b6af` às 14:42:40Z, mesma mensagem). O segundo veio de um push do finalizador anterior que já estava em voo quando ele foi parado para não duplicar o trabalho — não havia como cancelar a chamada já despachada. Conferi por leitura de volta que os 4 arquivos no head da branch têm os mesmos SHAs de blob do commit local `c801eca`: o diff da PR contra a `main` é só esta tarefa, sem nada a mais. Não há ferramenta de API para reescrever o histórico da branch; se preferir um único commit, basta squash no merge.
+
+### Validação feita aqui
+
+- Só por leitura de volta no GitHub: PR #30 aberta, `Closes #24`, label `ready-for-review`, branch `muse/ui-integracao-ruptura-critica`, arquivos conferidos por SHA de blob.
+- Implementação local: build passou e 36/36 testes da suíte de ruptura-crítica passaram (conforme relatório do implementador — não rodei build/testes aqui).
+
+### Validação necessária (Antigravity)
+
+1. `npm run build` e `npm test` (ou só a suíte de ruptura) no seu ambiente.
+2. Smoke test da tela com o cache real populado, conferindo o badge (contagem de `RUPTURA_TOTAL` e atualização a cada 2 min).
+3. Merge da PR #30 quando validar (squash recomendado, ver desvio acima). Na fila, depois desta: Issue #22 (Fase 2 do iFood, aguarda o merge da PR #27) e Issue #25 (Fase 4, aguarda Fases 1–3). As PRs #27, #28 e #29 aguardam sua revisão.
+
 
 ---
 
