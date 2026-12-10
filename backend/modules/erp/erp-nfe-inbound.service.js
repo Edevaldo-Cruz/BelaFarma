@@ -19,7 +19,12 @@ const {
   TAXAS_VARIAVEIS_PADRAO
 } = require('../../services/asymmetric-pricing.service');
 const { atualizarPrecoVendaDigifarma } = require('../../services/digifarma.service');
-const { espelharXmlNfeEntrada } = require('../../services/digifarma-xml-mirror-entrada.service');
+const {
+  espelharXmlNfeEntrada,
+  validarCompetencia,
+  obterResumoXmlMirrorEntradaMes: resumoXmlMirrorEntradaMes,
+  sincronizarXmlsNfeEntradaMesComDigifarma
+} = require('../../services/digifarma-xml-mirror-entrada.service');
 
 // Garante colunas adicionais para NF-e em invoices e invoice_items
 function ensureNfeColumns() {
@@ -921,6 +926,32 @@ async function reenviarXmlNfeEntradaAoDigifarma(invoiceId) {
 }
 
 /**
+ * Resumo mensal do espelhamento de XMLs de NF-e de entrada de uma
+ * competência (YYYY-MM) no Digifarma. Somente leitura: nunca copia
+ * arquivos nem grava no Firebird. Usado pelo GET
+ * /api/erp/invoices/xml-mirror-resumo da tela de Entrada de Notas Fiscais.
+ * @param {string} [competencia] - Ex: '2026-12' (padrão: mês atual)
+ */
+function obterResumoXmlMirrorEntradaMes(competencia) {
+  ensureNfeColumns();
+  return resumoXmlMirrorEntradaMes(db, competencia || null);
+}
+
+/**
+ * Sincroniza em lote os XMLs de NF-e de entrada de uma competência
+ * (YYYY-MM) com a pasta de NF-e de entrada do Digifarma. Usado pelo POST
+ * /api/erp/invoices/sincronizar-xml-digifarma da tela de Entrada de Notas
+ * Fiscais. Nunca grava em CAB_NOTAS / ITEM_NOTAS no Firebird — só copia
+ * os arquivos XML que ainda faltam.
+ * @param {string} [competencia] - Ex: '2026-12' (padrão: mês atual)
+ */
+function sincronizarXmlsNfeEntradaMes(competencia) {
+  ensureNfeColumns();
+  if (competencia) validarCompetencia(competencia);
+  return sincronizarXmlsNfeEntradaMesComDigifarma(db, competencia || null);
+}
+
+/**
  * Lista histórico de notas fiscais de entrada
  */
 function listarNotasEntrada({ limit = 50, offset = 0, search = '' } = {}) {
@@ -1191,6 +1222,8 @@ module.exports = {
   processarPreviewNfe,
   confirmarImportacaoNfe,
   reenviarXmlNfeEntradaAoDigifarma,
+  obterResumoXmlMirrorEntradaMes,
+  sincronizarXmlsNfeEntradaMes,
   listarNotasEntrada,
   obterNotaDetalhada,
   converterCfopEntrada,

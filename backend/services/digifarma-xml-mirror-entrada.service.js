@@ -186,6 +186,70 @@ function espelharXmlNfeEntrada({ accessKey, xmlContent }) {
 }
 
 /**
+ * Valida o formato de competência YYYY-MM (mês 01..12).
+ * @param {string} competencia - Ex: '2026-12'
+ * @returns {string} a competência normalizada (sem espaços)
+ * @throws {Error} se o formato for inválido
+ */
+function validarCompetencia(competencia) {
+  const comp = String(competencia || '').trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(comp)) {
+    throw new Error('Competência inválida. Use o formato YYYY-MM (ex.: 2026-12).');
+  }
+  return comp;
+}
+
+/**
+ * Resumo mensal do espelhamento de XMLs de NF-e de entrada de uma
+ * competência (YYYY-MM) no Belinha ERP. Somente leitura: nunca copia
+ * arquivos nem grava no Firebird.
+ *
+ * Categorias (partição exaustiva e sem sobreposição das notas não
+ * canceladas do mês):
+ *  - espelhadas: digifarma_xml_mirrored = 1;
+ *  - com_falha: não espelhada e com digifarma_xml_mirror_error gravado;
+ *  - sem_xml: não espelhada, sem erro gravado e sem chave de acesso ou
+ *    sem XML original;
+ *  - pendentes: não espelhada, sem erro gravado e com chave + XML (pronta
+ *    para espelhar).
+ * @param {object} erpDb - Instância better-sqlite3 do banco Belinha
+ * @param {string} [competencia] - Ex: '2026-12' (padrão: mês atual)
+ */
+function obterResumoXmlMirrorEntradaMes(erpDb, competencia = null) {
+  const now = new Date();
+  const comp = competencia
+    ? validarCompetencia(competencia)
+    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  const linha = erpDb.prepare(`
+    SELECT
+      COUNT(*) AS total,
+      COALESCE(SUM(CASE WHEN digifarma_xml_mirrored = 1 THEN 1 ELSE 0 END), 0) AS espelhadas,
+      COALESCE(SUM(CASE WHEN (digifarma_xml_mirrored IS NULL OR digifarma_xml_mirrored = 0) AND digifarma_xml_mirror_error IS NOT NULL THEN 1 ELSE 0 END), 0) AS com_falha,
+      COALESCE(SUM(CASE WHEN (digifarma_xml_mirrored IS NULL OR digifarma_xml_mirrored = 0) AND digifarma_xml_mirror_error IS NULL AND (access_key IS NULL OR xml_raw IS NULL) THEN 1 ELSE 0 END), 0) AS sem_xml,
+      COALESCE(SUM(CASE WHEN (digifarma_xml_mirrored IS NULL OR digifarma_xml_mirrored = 0) AND digifarma_xml_mirror_error IS NULL AND access_key IS NOT NULL AND xml_raw IS NOT NULL THEN 1 ELSE 0 END), 0) AS pendentes
+    FROM invoices
+    WHERE strftime('%Y-%m', issue_date) = ?
+      AND (status IS NULL OR status != 'Cancelada')
+  `).get(comp);
+
+  const avail = checkMirrorEntradaAvailability();
+
+  return {
+    success: true,
+    competencia: comp,
+    total: linha.total,
+    espelhadas: linha.espelhadas,
+    pendentes: linha.pendentes,
+    com_falha: linha.com_falha,
+    sem_xml: linha.sem_xml,
+    mirror_disponivel: avail.available,
+    mirror_base_dir: avail.baseDir,
+    mirror_motivo_indisponivel: avail.available ? null : (avail.reason || null),
+  };
+}
+
+/**
  * Varre todas as NF-e de entrada importadas de uma competência (YYYY-MM)
  * no Belinha ERP e espelha os XMLs que ainda faltam na pasta do Digifarma.
  * @param {object} erpDb - Instância better-sqlite3 do banco Belinha
@@ -304,6 +368,8 @@ module.exports = {
   getModeloFromKey,
   checkMirrorEntradaAvailability,
   isAuthorizedNfeEntradaXml,
+  validarCompetencia,
+  obterResumoXmlMirrorEntradaMes,
   espelharXmlNfeEntradaNoDigifarma,
   espelharXmlNfeEntrada,
   sincronizarXmlsNfeEntradaMesComDigifarma,
