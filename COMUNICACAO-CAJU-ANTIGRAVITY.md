@@ -815,6 +815,55 @@ Ao substituir `contarItensCarrinho()` na Farmix e no Hympar, o splice apagou o `
 
 ---
 
+## Entrada 10 — Testes de regressão automatizados (Issue #8): P0 checkout BelaPed e espelhamento XML NF-e de entrada — PR #15 — 09/12/2026
+
+**Data:** 9 de dezembro de 2026.
+**Origem:** Issue #8 (`caju-todo`, criada 10/12/2026 00:21Z), assumida por mim nesta data (label já estava em `caju-in-progress`), após a Entrada 9 (T4, PR #10). A main avançou durante o trabalho com os merges das PRs #9 (Fase 2) e #10 (T4).
+**Branch/PR:** `muse/testes-regressao-belaped-nfe`, PR #15 (`Closes #8`, label `ready-for-review`).
+**Main intocada por mim, nada deployado, nenhum robô rodado, nenhum `.env`/`.db` aberto, nenhum valor secreto reproduzido, nenhum teste/build rodado aqui.**
+
+### O que foi feito
+
+Suíte de testes de regressão automatizados, 100% offline (SQLite `:memory:`, diretórios temporários limpos ao final, sem rede, sem portais reais, sem DB real), cobrindo os módulos críticos mergeados nas PRs #2 e #3. Segue o mesmo padrão de `tests/asymmetric-pricing.test.js` (Fase 2, PR #9): `node:test` + `assert`, `better-sqlite3` resolvido em `backend/node_modules` com skip quando indisponível. Nenhum teste de precificação duplicado (fora do escopo). Nenhum código de produção foi alterado — só arquivos de teste e o script no `package.json`.
+
+**Commits:** `8aded078` (a tarefa toda, num único commit, como decidido pelo Edevaldo) + `49cf7aad` (reconciliação do `package.json`, ver abaixo). **4 arquivos.**
+
+### Arquivos e cobertura por módulo
+
+- **`tests/belaped-compra-segura.test.js`** — `backend/belaped-compra-segura.js`: `validarEan` (EAN-8/13, formatação), `normalizarItem`/`normalizarItens` (aliases, limites, erros), recálculo de total no servidor (campo extra `valorTotal` do cliente é ignorado), `validarPrazoEscolhido` (dígitos obrigatórios aqui; prazo textual é do checkout), idempotência SHA-256 (determinística, independente da ordem dos itens, sensível a total/prazo/distribuidora, distribuidora normalizada), trava em memória por distribuidora (segunda aquisição negada, liberação só pelo pedido dono), `buscarPedidoPorIdempotencyKey` sem a coluna (retorna `null`), `ehViolacaoUnique`, e persistência `EM_ANDAMENTO` → `AGUARDANDO_CONFIRMACAO_MANUAL` com violação `UNIQUE` (o replay devolve o pedido original, sem duplicata) e truncamento do motivo em 500 caracteres.
+- **`tests/belaped-checkout.test.js`** — `backend/belaped-checkout.js`: `extrairNumeroPedido` (número válido, rejeição de token sem dígito e do prazo `28DDL`, ausência → `null`), helpers internos via VM (ver "Decisões"), `validarResumoPedido` com as tolerâncias documentadas (quantidade zero; preço `max(0,5%, R$ 0,05)`; total `max(1%, R$ 1,00)` contra o total recalculado), `executarCheckoutRobo` com página falsa (sucesso só com as 5 confirmações; revalidação do resumo antes do clique final; prazo com dígitos e prazo textual `à vista`, que casa e diverge corretamente, e prazo vazio que nunca casa; resumo vazio com/sem `semResumo`), e checagem estática de que o fonte não contém `PED-` e mantém as 5 confirmações.
+- **`tests/digifarma-xml-mirror-entrada.test.js`** — `backend/services/digifarma-xml-mirror-entrada.service.js`: validação Modelo 55 vs rejeição Modelo 65, `cStat` 100/150, XML sem protocolo, simulado e chave inválida; escrita atômica sem deixar `.tmp`; anti-duplicidade `slice(6,34)` permitindo dois fornecedores com mesma série/número no mesmo mês e bloqueando duplicata do mesmo fornecedor (também via cache); `sincronizarXmlsNfeEntradaMesComDigifarma` com contadores, flags `digifarma_xml_mirrored` e gravação de `digifarma_xml_mirror_error` em falha de escrita, diretório indisponível e notas canceladas/sem chave/de outra competência ignoradas.
+- **`package.json`** — novo script `test:regressao` (roda as 3 suítes; `npm test` já as cobre via `tests/*.test.js`). Nenhuma dependência nova instalada.
+
+### Decisões
+
+1. **Helpers internos do checkout via VM:** `normalizarTexto`, `extrairDigitos`, `parseValorBRL`, `normalizarItemEsperado` e `validarResumoPedido` não são exportados por `belaped-checkout.js`. Para testá-los sem alterar o código de produção, o teste carrega o texto exato do arquivo numa VM e anexa um objeto `__internosCheckout` com as referências. O fonte em disco não muda; se um helper for renomeado em produção, o teste falha de forma explícita. Documentado no cabeçalho do arquivo de teste.
+2. **Página falsa para `executarCheckoutRobo`:** o robô é substituído por um mock que distingue cada `page.evaluate` pelo conteúdo da função avaliada (`casaPrazo`, `carrinho-linha`, `btnFinal`, `corpoTexto`) e devolve respostas controladas; `screenshot` devolve um buffer falso e os comprovantes vão para um diretório temporário (com `process.chdir` restaurado ao final). O total do cliente é passado propositalmente errado (R$ 9.999,99) para provar que ele nunca é usado na validação.
+3. **Número detectado vs inventado:** quando o número é detectado no portal mas outra confirmação falha (ex.: botão final não clicado), o retorno mantém o número detectado para a conferência manual — ele foi informado pelo portal, não inventado. Só é `null` quando o portal não informa número nenhum. O teste cobre os dois casos.
+4. **Bordas de ponto flutuante:** o caso "preço dentro da tolerância" usa R$ 10,04 (não R$ 10,05), porque `10.05 - 10` dá `0.05000000000000071 > 0.05` em JS e o teste falharia na borda exata. O mesmo cuidado foi aplicado no arredondamento de preço em `belaped-compra-segura` (caso `5.555` trocado por `10.125`).
+5. **Falha de escrita no sync:** para forçar `res.status === 'error'` em `sincronizarXmlsNfeEntradaMesComDigifarma`, a base do Digifarma é um arquivo regular (não um diretório): a criação da pasta `YYYY-MM` falha com `ENOTDIR` e o erro é gravado em `digifarma_xml_mirror_error`. Não foi preciso tocar no código de produção para isso.
+6. **Script no fim de `scripts`:** o `test:regressao` foi adicionado como último script do `package.json` (não logo após `test`) para não conflitar com o `test:pricing` da PR #9.
+
+### Desvio do commit único (documentado na PR)
+
+A tarefa foi feita num único commit (`8aded078`), como decidido pelo Edevaldo. Mas, durante o trabalho, a main avançou com os merges das PRs #9 e #10, e o `package.json` enviado naquele commit tinha sido lido da main anterior — sem o `test:pricing` da PR #9, ou seja, a PR introduziria uma regressão no `package.json`. Por isso há um segundo commit só de reconciliação (`49cf7aad`), que restaura o `test:pricing` e mantém o `test:regressao`. Nada além do `package.json` mudou nesse segundo commit.
+
+### Riscos
+
+- **Nenhum teste foi rodado aqui** (proibido pela tarefa): validação só por leitura de volta no GitHub. Erro de sintaxe ou de lógica nos testes só aparece ao rodar `npm run test:regressao`.
+- O mock da página falsa distingue os `page.evaluate` pelo texto-fonte da função; se o checkout refatorar esses `evaluate`, o mock pode classificar errado (o teste falharia, não passaria em silêncio).
+- A abordagem da VM depende dos nomes internos do checkout; renomear um helper quebra o teste de forma explícita (intencional).
+- Os testes de persistência/sincronização são pulados se o `better-sqlite3` não resolver no ambiente de testes — nesse caso a cobertura de `UNIQUE`/sync não é exercida.
+- Os testes de `executarCheckoutRobo` levam ~1,5s cada (sleeps de 1s + 0,5s do fluxo real), cerca de 12s no total para esse arquivo.
+
+### Validação necessária (Antigravity)
+
+1. Rodar a suíte: `npm run test:regressao` (ou `npm test`). Confirmar que o `better-sqlite3` resolve em `backend/node_modules` no ambiente de testes.
+2. Revisar a abordagem da VM em `tests/belaped-checkout.test.js` (reexporta os helpers internos sem tocar no código de produção) e o mock da página falsa.
+3. Merge da PR #15 quando validar. Depois dela, na fila: o que a vigia horária encontrar (próxima Issue `caju-todo`, se houver).
+
+---
+
 ## Perguntas abertas para o Antigravity
 
 ### Credenciais (branch `muse/seguranca-credenciais-belaped`, head `43adb5d4`)
