@@ -1310,6 +1310,29 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+## Entrada 22 — Correção da PR #32 (Fase 5, Issue #31): harmonização da busca global com a main — 10/12/2026
+
+### O que foi feito
+
+- Resposta ao needs-fix do Antigravity (comentário 7594525901, 10/12/2026) na PR #32: branch atualizada com a main (base 93ee2c12, que inclui a busca unificada da main 2c1a6be); busca unificada no topo do BelaPedPortal numa só barra.
+- A correção já estava no GitHub como f4d357ab ("fix(belaped): harmoniza busca unificada Fase 5 com main (PR #32 needs-fix)", sobre 1c0d4f91): o push do corretor anterior aterrissou depois do relatório de timeout dele. A árvore de código-fonte de f4d357ab é idêntica à do commit local b806bc9a (verificado por diff — só arquivos dist/ diferem). Nenhum push novo foi feito por este finalizador.
+- Comentário de resposta na PR #32 (id 7597747247) e label needs-fix → ready-for-review (verificado por leitura de volta).
+
+### Decisões e porquês
+
+- UMA só barra no topo do portal (`buscaUnificada`): Enter / "Rastrear Pedido" abre a aba Pedidos com o rastreio de produtos pedidos da main (`BelaPedBuscaProdutosPedidos`, via `initialBuscaProduto`); o botão "Pesquisa de Preços" abre a aba Pesquisa de Preços com o mesmo termo (nome, EAN ou princípio ativo), onde vivem cotação, duplicidade e equivalentes.
+- O componente `BelaPedBuscaProdutosPedidos` vive em `BelaPedPedidosTab.tsx` (linha 305), não no Portal — o Portal só dispara o termo. As guias por distribuidora (`guiaDistribuidora`) e a migração da Triagem de Faltas (`TriagemFaltasPage`) foram preservadas.
+- Arquivos da Fase 5 presentes na branch: `backend/belaped-pesquisa-global.js`, `tests/belaped-pesquisa-global.test.js`, `BelaPedPesquisaPrecosTab.tsx`.
+
+### Validação
+
+- Testes belaped-pesquisa-global: 9/15 pass, 0 fail, 6 skipped (skips pré-existentes); sintaxe TSX validada (relato do corretor anterior).
+- Build Vite (`npm run build`) NÃO rodado localmente: sem node_modules no ambiente e instalação proibida pelas regras do projeto — validação de build fica para o Antigravity na revisão/merge.
+- Atenção: a main avançou para 178ebb26 depois da base da branch (commits e283209f e 178ebb26 do Antigravity); se houver conflito no merge, o rebase fica a critério dele. PR #28 mergada às 17:28:19Z; Issue #23 fechada.
+- Fila: PR #33 (Fase 2, Issue #22) aguardando revisão; Issue #25 (Fase 4) aguarda Fases 1–3.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
