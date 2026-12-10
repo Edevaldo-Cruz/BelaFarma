@@ -21,18 +21,29 @@
  *   6. Respeita `dry_run` de `ifood_config` e grava auditoria completa em
  *      `ifood_sync_log`.
  *
- * INTEGRAÇÃO DEFENSIVA (a Fase 1 — Issue #20 — ainda NÃO está na main):
- *   - `ifood_config`, `ifood_catalog_map` e `ifood_sync_log` NÃO existem no
- *     banco hoje. Cada leitura/escrita é protegida por try/catch: sem a
- *     tabela, a config cai para os padrões fail-closed abaixo, o mapa volta
- *     vazio (tudo é "mudança" na primeira execução) e o log cai para um
- *     array em memória (nunca quebra o sync).
- *   - `ifood-api.service.js` (Fase 1) também não existe: o envio é feito por
- *     lazy-require e, sem ele, o item fica como PENDENTE_INTEGRACAO — nunca
- *     é marcado como enviado e o `last_sync_hash` NÃO avança, então a
- *     próxima execução tenta de novo.
+ * INTEGRAÇÃO COM A FASE 1 (Issue #20, já na main — PR #27):
+ *   - `ifood_config` da Fase 1 é em colunas (linha `primary`); este serviço
+ *     lê esse formato primeiro e cai para o formato chave/valor (usado nos
+ *     testes da Fase 3) quando ele não existe. Sem a tabela, valem os
+ *     padrões fail-closed abaixo.
+ *   - `ifood_catalog_map` da Fase 1 tem as colunas `ean`/`last_sync_hash`
+ *     (leitura igual) e `id` como PK — o hash é gravado com `id = ean`.
+ *   - `ifood_sync_log` da Fase 1 é um registro POR EXECUÇÃO (contadores +
+ *     `summary_json`, lido pelo GET /logs); o resumo da execução é gravado
+ *     por `gravarResumoLogExecucao`. A auditoria por item continua tentando
+ *     o formato da Fase 3 e caindo para o log em memória quando ele não
+ *     existe.
+ *   - `ifood-api.service.js` (Fase 1) existe, mas o cliente expõe só
+ *     `atualizarPrecoItem`/`atualizarEstoqueItem`/`atualizarStatusItem`
+ *     (exigem `merchantId`/`catalogId`/`itemId`); não há ainda um método de
+ *     envio por item no formato do Delta Sync, então o envio real devolve
+ *     `IFOOD_API_SEM_METODO` (FALHA_ENVIO) até a Fase 2 criar o adaptador.
+ *     Sem o arquivo, o item fica como PENDENTE_INTEGRACAO — nunca é
+ *     marcado como enviado e o `last_sync_hash` NÃO avança.
  *   - Padrões fail-closed: `dry_run: true` (nada é enviado sem config
  *     explícita), `markup_ifood_pct: 0`, `estoque_minimo_seguranca: 1`.
+ *   - Cada leitura/escrita é protegida por try/catch: sem a tabela, o sync
+ *     nunca quebra.
  *
  * Fonte de preço/estoque: `compras_estoque_cache` (ean, saldo,
  * preco_venda_vigente). O cache NÃO tem coluna de PMC: `produto.pmc` é lido
@@ -44,7 +55,7 @@ const crypto = require('crypto');
 const { arredondarPrecoCima, maiorDegrauAte } = require('./asymmetric-pricing.service');
 const { avaliarElegibilidadeIfood } = require('./ifood-regulatory-filter.service');
 
-// Padrões fail-closed quando `ifood_config` não existe (Fase 1 pendente).
+// Padrões fail-closed quando `ifood_config` não existe.
 const CONFIG_PADRAO = Object.freeze({
   markup_ifood_pct: 0,
   estoque_minimo_seguranca: 1,
@@ -55,36 +66,53 @@ const LIMITE_PADRAO = 100;
 const LIMITE_MAXIMO = 1000;
 const MAX_LOGS_EM_MEMORIA = 500;
 
-// Auditoria em memória quando `ifood_sync_log` não existe (Fase 1 pendente).
+// Auditoria em memória quando `ifood_sync_log` não existe no formato por item.
 // Nunca quebra o sync; pode ser lida por `obterLogsEmMemoria()`.
 const logsEmMemoria = [];
 
 /**
- * Carrega a config do iFood. Lê `ifood_config` (chave/valor) quando a tabela
- * existe; sem ela, usa os padrões fail-closed. `overrides` (ex.: corpo do
- * endpoint) vencem sobre tabela e padrões. Nunca lança exceção.
+ * Carrega a config do iFood. Lê `ifood_config` quando a tabela existe —
+ * primeiro no formato da Fase 1 (linha `primary` em colunas, já na main),
+ * depois no formato chave/valor (testes da Fase 3); sem ela, usa os padrões
+ * fail-closed. `overrides` (ex.: corpo do endpoint) vencem sobre tabela e
+ * padrões. Nunca lança exceção.
  */
 function carregarConfigIfood(db, overrides = {}) {
   const config = { ...CONFIG_PADRAO };
-  try {
-    if (db && typeof db.prepare === 'function') {
-      const linhas = db.prepare('SELECT chave, valor FROM ifood_config').all();
-      for (const linha of linhas || []) {
-        const chave = String(linha.chave || '').trim();
-        if (chave === 'markup_ifood_pct') {
-          const n = Number(linha.valor);
-          if (Number.isFinite(n) && n >= 0) config.markup_ifood_pct = n;
-        } else if (chave === 'estoque_minimo_seguranca') {
-          const n = Math.floor(Number(linha.valor));
-          if (Number.isFinite(n) && n >= 0) config.estoque_minimo_seguranca = n;
-        } else if (chave === 'dry_run') {
-          const v = String(linha.valor).toLowerCase().trim();
-          config.dry_run = v === 'true' || v === '1' || v === 'sim';
+  if (db && typeof db.prepare === 'function') {
+    try {
+      // Formato Fase 1 (Issue #20): linha `primary` em colunas.
+      const linha = db.prepare('SELECT * FROM ifood_config WHERE id = ?').get('primary');
+      if (linha) {
+        const markup = Number(linha.markup_ifood_pct);
+        if (Number.isFinite(markup) && markup >= 0) config.markup_ifood_pct = markup;
+        const estoqueMin = Math.floor(Number(linha.estoque_minimo_seguranca));
+        if (Number.isFinite(estoqueMin) && estoqueMin >= 0) config.estoque_minimo_seguranca = estoqueMin;
+        if (linha.dry_run !== undefined && linha.dry_run !== null) {
+          config.dry_run = linha.dry_run === 1 || linha.dry_run === true;
         }
       }
+    } catch (e) {
+      // Sem o formato Fase 1: tenta o formato chave/valor (testes Fase 3).
+      try {
+        const linhas = db.prepare('SELECT chave, valor FROM ifood_config').all();
+        for (const linha of linhas || []) {
+          const chave = String(linha.chave || '').trim();
+          if (chave === 'markup_ifood_pct') {
+            const n = Number(linha.valor);
+            if (Number.isFinite(n) && n >= 0) config.markup_ifood_pct = n;
+          } else if (chave === 'estoque_minimo_seguranca') {
+            const n = Math.floor(Number(linha.valor));
+            if (Number.isFinite(n) && n >= 0) config.estoque_minimo_seguranca = n;
+          } else if (chave === 'dry_run') {
+            const v = String(linha.valor).toLowerCase().trim();
+            config.dry_run = v === 'true' || v === '1' || v === 'sim';
+          }
+        }
+      } catch (_e2) {
+        // Tabela ainda não existe: mantém os padrões fail-closed.
+      }
     }
-  } catch (e) {
-    // Tabela ainda não existe (Fase 1): mantém os padrões fail-closed.
   }
   if (overrides.markup_ifood_pct !== undefined) {
     const n = Number(overrides.markup_ifood_pct);
@@ -222,7 +250,7 @@ function montarItemDelta(produto, config) {
 
 /**
  * Mapa ean -> last_sync_hash lido de `ifood_catalog_map`. Sem a tabela
- * (Fase 1), devolve um Map vazio. Nunca lança exceção.
+ * devolve um Map vazio. Nunca lança exceção.
  */
 function carregarMapaCatalogo(db) {
   const mapa = new Map();
@@ -234,7 +262,7 @@ function carregarMapaCatalogo(db) {
       }
     }
   } catch (e) {
-    // Tabela ainda não existe (Fase 1): mapa vazio, tudo é "mudança".
+    // Tabela inexistente: mapa vazio, tudo é "mudança".
   }
   return mapa;
 }
@@ -251,15 +279,34 @@ function atualizarMapaCatalogo(db, ean, hash, status) {
            (ean, last_sync_hash, status, atualizado_em)
          VALUES (?, ?, ?, ?)`
       ).run(ean, hash, status, new Date().toISOString());
+      return;
     }
   } catch (e) {
-    // Tabela ainda não existe (Fase 1): sem persistência do mapa.
+    // Sem o formato da Fase 3: tenta o formato da Fase 1 (id = ean).
+  }
+  try {
+    if (db && typeof db.prepare === 'function') {
+      db.prepare(
+        `INSERT INTO ifood_catalog_map
+           (id, ean, last_sync_hash, status, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           last_sync_hash = excluded.last_sync_hash,
+           status = excluded.status,
+           updated_at = excluded.updated_at`
+      ).run(ean, ean, hash, status, new Date().toISOString());
+    }
+  } catch (e) {
+    // Tabela ainda não existe: sem persistência do mapa.
   }
 }
 
 /**
- * Grava auditoria em `ifood_sync_log`. Sem a tabela (Fase 1), empilha no
- * log em memória (limitado a MAX_LOGS_EM_MEMORIA). Nunca lança exceção.
+ * Grava auditoria por item em `ifood_sync_log` (formato da Fase 3). Com
+ * o formato da Fase 1 (um registro por execução), a inserção por item
+ * falha e o registro cai para o log em memória (limitado a
+ * MAX_LOGS_EM_MEMORIA); o resumo da execução é gravado separadamente por
+ * `gravarResumoLogExecucao`. Nunca lança exceção.
  * Devolve { persistido: boolean, emMemoria: boolean }.
  */
 function gravarLogSync(db, registro) {
@@ -291,7 +338,7 @@ function gravarLogSync(db, registro) {
       return { persistido: true, emMemoria: false };
     }
   } catch (e) {
-    // Tabela ainda não existe (Fase 1): cai para o log em memória.
+    // Tabela com outro formato (Fase 1) ou inexistente: cai para o log em memória.
   }
   logsEmMemoria.push(linha);
   if (logsEmMemoria.length > MAX_LOGS_EM_MEMORIA) logsEmMemoria.shift();
@@ -308,10 +355,13 @@ function limparLogsEmMemoria() {
 
 /**
  * Envio real à API do iFood (Fase 1). Lazy-require: sem
- * `ifood-api.service.js` na main, devolve PENDENTE (nunca lança, nunca
- * marca como enviado). Com o serviço presente, chama
- * `atualizarItemCatalogo` (ou `enviarAtualizacao`/`syncItem`) e respeita
- * `{ sucesso: false }` como falha. Pode ser assíncrono — o sync aguarda.
+ * `ifood-api.service.js`, devolve PENDENTE (nunca lança, nunca marca como
+ * enviado). Com o serviço presente, chama `atualizarItemCatalogo` (ou
+ * `enviarAtualizacao`/`syncItem`) e respeita `{ sucesso: false }` como
+ * falha. O cliente da Fase 1 ainda não expõe esses métodos (só
+ * `atualizarPrecoItem`/`atualizarEstoqueItem`/`atualizarStatusItem`, que
+ * exigem merchantId/catalogId/itemId): até a Fase 2 criar o adaptador,
+ * devolve IFOOD_API_SEM_METODO. Pode ser assíncrono — o sync aguarda.
  */
 async function enviarAtualizacaoIfood(item) {
   let api;
@@ -321,7 +371,7 @@ async function enviarAtualizacaoIfood(item) {
     return {
       enviado: false,
       motivo: 'IFOOD_API_INDISPONIVEL',
-      detalhe: 'ifood-api.service.js (Fase 1) ainda não está na main.'
+      detalhe: 'ifood-api.service.js não pôde ser carregado.'
     };
   }
   const fn =
@@ -367,7 +417,40 @@ async function enviarAtualizacaoIfood(item) {
  * Idempotência: o `last_sync_hash` só avança quando o envio é confirmado;
  * uma 2ª execução sem mudanças envia 0 itens.
  */
+/**
+ * Grava o resumo da execução no `ifood_sync_log` da Fase 1 (um registro
+ * por execução, com contadores e `summary_json`) — é o que o GET /logs lê.
+ * Sem esse formato de tabela (ex.: testes da Fase 3, com log por item),
+ * não faz nada e nunca lança exceção.
+ */
+function gravarResumoLogExecucao(db, { dryRun, resumo, iniciadoEm }) {
+  try {
+    if (db && typeof db.prepare === 'function') {
+      db.prepare(
+        `INSERT INTO ifood_sync_log
+           (started_at, finished_at, dry_run, trigger_source, items_checked,
+            items_updated, items_paused, items_blocked, errors_count, summary_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        iniciadoEm,
+        new Date().toISOString(),
+        dryRun ? 1 : 0,
+        'sync-delta',
+        resumo.total_avaliados,
+        resumo.enviados,
+        resumo.pausados,
+        resumo.bloqueados,
+        resumo.falhas_envio,
+        JSON.stringify(resumo)
+      );
+    }
+  } catch (e) {
+    // Formato de log diferente (testes da Fase 3): sem resumo por execução.
+  }
+}
+
 async function executarSyncDelta(db, opcoes = {}) {
+  const iniciadoEm = new Date().toISOString();
   const config = carregarConfigIfood(db, opcoes.config);
   const dryRun = opcoes.dryRun !== undefined ? !!opcoes.dryRun : !!config.dry_run;
   const limiteBruto = Number(opcoes.limit);
@@ -407,6 +490,7 @@ async function executarSyncDelta(db, opcoes = {}) {
   } catch (e) {
     resumo.erro = 'CACHE_INDISPONIVEL';
     resumo.detalhe = e.message;
+    gravarResumoLogExecucao(db, { dryRun, resumo, iniciadoEm });
     return resumo;
   }
 
@@ -478,6 +562,7 @@ async function executarSyncDelta(db, opcoes = {}) {
     });
   }
 
+  gravarResumoLogExecucao(db, { dryRun, resumo, iniciadoEm });
   return resumo;
 }
 
@@ -494,6 +579,7 @@ module.exports = {
   carregarMapaCatalogo,
   atualizarMapaCatalogo,
   gravarLogSync,
+  gravarResumoLogExecucao,
   obterLogsEmMemoria,
   limparLogsEmMemoria,
   enviarAtualizacaoIfood,

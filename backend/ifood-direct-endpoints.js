@@ -1,29 +1,170 @@
 /**
- * backend/ifood-direct-endpoints.js
+ * ================================================================================
+ * Belinha — Endpoints REST do iFood Direto (Fase 1) — Issue #20
+ * ================================================================================
  *
- * Issue #23 — iFood Direto (Fase 3): endpoint do Delta Sync.
+ * Base HTTP da integração direta Belinha ↔ API oficial do iFood. Fase 1 cobre
+ * só configuração e logs — nenhuma chamada ao iFood acontece aqui (o cliente
+ * OAuth2 de `backend/services/ifood-api.service.js` só é usado a partir da
+ * Fase 2, sempre com `dryRun: true` por padrão).
  *
- * POST /api/ifood-direct/sync-delta
- *   Corpo: { dryRun?: boolean, limit?: number }
- *   - dryRun omitido: usa `dry_run` de `ifood_config` (padrão true,
- *     fail-closed, enquanto a Fase 1 não existe).
- *   - limit omitido: 100 (teto 1000).
- *   Devolve { success: true, data: <resumo do executarSyncDelta> }.
+ * Rotas (montadas em `backend/server.js` sob `/api/ifood-direct`):
+ *  - GET  /config — lê a linha `primary` de `ifood_config`.
+ *  - POST /config — atualiza a configuração (validação estrita; UPSERT
+ *    preservando os demais campos).
+ *  - GET  /logs?limit=20 — últimos registros de `ifood_sync_log`.
+ *  - POST /sync-delta — Delta Sync da Fase 3 (Issue #23): trava
+ *    regulatória + preço iFood + delta por hash. Corpo:
+ *    { dryRun?: boolean, limit?: number }. Sem `dryRun`, usa `dry_run`
+ *    de `ifood_config` (padrão true, fail-closed). `limit` padrão 100
+ *    (teto 1000). Devolve { success: true, data: <resumo> }.
  *
- * ATENÇÃO — conflito de nome previsto: a Fase 1 (Issue #20) também prevê
- * um arquivo com este mesmo nome para config/logs do iFood Direto. Quando
- * a Fase 1 for mergeada, o Antigravity precisa resolver o merge: manter
- * este endpoint e somar as rotas de config/logs da Fase 1 no mesmo router
- * (ou renomear). Registrado também no corpo da PR #23.
+ * Padrão seguido: mesmo formato dos demais módulos `*-endpoints.js`
+ * (`module.exports = function (db) { ... return router; }`).
  */
 const express = require('express');
+const {
+  obterIfoodConfig,
+  validarPatchIfoodConfig
+} = require('./services/ifood-schema.js');
 const { executarSyncDelta } = require('./services/ifood-delta-sync.service');
+
+function normalizarConfig(linha) {
+  return {
+    id: linha.id,
+    enabled: linha.enabled === 1,
+    dryRun: linha.dry_run === 1,
+    merchantId: linha.merchant_id || null,
+    markupIfoodPct: linha.markup_ifood_pct,
+    estoqueMinimoSeguranca: linha.estoque_minimo_seguranca,
+    syncIntervalMin: linha.sync_interval_min,
+    updatedAt: linha.updated_at || null
+  };
+}
 
 module.exports = function (db) {
   const router = express.Router();
 
   /**
-   * POST /api/ifood-direct/sync-delta
+   * GET /api/ifood-direct/config
+   * Retorna a configuração atual do iFood Direto.
+   */
+  router.get('/config', (req, res) => {
+    try {
+      const linha = obterIfoodConfig(db);
+      if (!linha) {
+        return res.status(404).json({ error: 'Configuração do iFood não encontrada.' });
+      }
+      res.json({ success: true, data: normalizarConfig(linha) });
+    } catch (err) {
+      console.error('[iFood Direto API] Erro ao obter config:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * POST /api/ifood-direct/config
+   * Atualiza a configuração (validação estrita em
+   * `validarPatchIfoodConfig`: `markup_ifood_pct >= 0`,
+   * `estoque_minimo_seguranca >= 0`, `sync_interval_min >= 1`).
+   * Campos não enviados são preservados.
+   */
+  router.post('/config', (req, res) => {
+    try {
+      const patch = validarPatchIfoodConfig(req.body || {});
+      const atual = obterIfoodConfig(db) || { id: 'primary' };
+      const novo = {
+        id: 'primary',
+        enabled: patch.enabled !== undefined ? patch.enabled : atual.enabled || 0,
+        dry_run: patch.dry_run !== undefined ? patch.dry_run : atual.dry_run ?? 1,
+        merchant_id: patch.merchant_id !== undefined ? patch.merchant_id : atual.merchant_id || null,
+        markup_ifood_pct:
+          patch.markup_ifood_pct !== undefined ? patch.markup_ifood_pct : atual.markup_ifood_pct ?? 0,
+        estoque_minimo_seguranca:
+          patch.estoque_minimo_seguranca !== undefined
+            ? patch.estoque_minimo_seguranca
+            : atual.estoque_minimo_seguranca ?? 1,
+        sync_interval_min:
+          patch.sync_interval_min !== undefined ? patch.sync_interval_min : atual.sync_interval_min ?? 5,
+        updated_at: new Date().toISOString()
+      };
+      db.prepare(
+        `INSERT INTO ifood_config
+           (id, enabled, dry_run, merchant_id, markup_ifood_pct,
+            estoque_minimo_seguranca, sync_interval_min, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           enabled = excluded.enabled,
+           dry_run = excluded.dry_run,
+           merchant_id = excluded.merchant_id,
+           markup_ifood_pct = excluded.markup_ifood_pct,
+           estoque_minimo_seguranca = excluded.estoque_minimo_seguranca,
+           sync_interval_min = excluded.sync_interval_min,
+           updated_at = excluded.updated_at`
+      ).run(
+        novo.id,
+        novo.enabled,
+        novo.dry_run,
+        novo.merchant_id,
+        novo.markup_ifood_pct,
+        novo.estoque_minimo_seguranca,
+        novo.sync_interval_min,
+        novo.updated_at
+      );
+      res.json({ success: true, data: normalizarConfig(obterIfoodConfig(db)) });
+    } catch (err) {
+      if (err && err.statusHttp) {
+        return res.status(err.statusHttp).json({ error: err.message });
+      }
+      console.error('[iFood Direto API] Erro ao salvar config:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  /**
+   * GET /api/ifood-direct/logs?limit=20
+   * Últimos registros de sincronização (mais recentes primeiro).
+   */
+  router.get('/logs', (req, res) => {
+    try {
+      const pedido = Number.parseInt(req.query.limit, 10);
+      const limit = Number.isFinite(pedido) ? Math.min(Math.max(pedido, 1), 100) : 20;
+      const linhas = db
+        .prepare('SELECT * FROM ifood_sync_log ORDER BY id DESC LIMIT ?')
+        .all(limit);
+      const data = linhas.map((linha) => {
+        let resumo = null;
+        if (linha.summary_json) {
+          try {
+            resumo = JSON.parse(linha.summary_json);
+          } catch (_e) {
+            resumo = linha.summary_json;
+          }
+        }
+        return {
+          id: linha.id,
+          startedAt: linha.started_at || null,
+          finishedAt: linha.finished_at || null,
+          dryRun: linha.dry_run === 1,
+          triggerSource: linha.trigger_source || null,
+          itemsChecked: linha.items_checked,
+          itemsUpdated: linha.items_updated,
+          itemsPaused: linha.items_paused,
+          itemsBlocked: linha.items_blocked,
+          errorsCount: linha.errors_count,
+          summary: resumo
+        };
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      console.error('[iFood Direto API] Erro ao listar logs:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+
+  /**
+   * POST /api/ifood-direct/sync-delta (Fase 3 — Issue #23)
    * Executa o Delta Sync (trava regulatória + preço iFood + delta por hash).
    */
   router.post('/sync-delta', async (req, res) => {
