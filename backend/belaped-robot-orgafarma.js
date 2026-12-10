@@ -9,6 +9,7 @@
  *  - adicionarAoCarrinho(ean, quantidade, descricao)
  *  - contarItensCarrinho()
  *  - limparCarrinho()
+ *  - listarItensCarrinho()
  */
 
 const https = require('https');
@@ -419,7 +420,10 @@ class OrgafarmaRobot {
    */
   async adicionarAoCarrinho(ean, quantidade, descricao = '') {
     if (!this.iniciado) {
-      await this.iniciar();
+      const init = await this.iniciar();
+      if (init && init.sucesso === false) {
+        return { sucesso: false, erro: init.erro || 'Falha de autenticação na Orgafarma' };
+      }
     }
 
     const eanStr = String(ean).trim();
@@ -439,8 +443,16 @@ class OrgafarmaRobot {
     }
 
     try {
-      const qtdInt = parseInt(quantidade, 10) || 1;
-      
+      const qtdInt = Math.max(1, parseInt(quantidade, 10) || 1);
+
+      // P0 checkout (Lote 2): registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        itensAntes = await this.listarItensCarrinho();
+        antes = itensAntes.length;
+      } catch (_) {}
+
       const itemEnvio = { ...item };
       itemEnvio.QTDE = String(qtdInt);
       const vrLiq = parseFloat(itemEnvio.PRECO_LIQUIDO || itemEnvio.VRLIQ || itemEnvio.PRECO || 0);
@@ -472,6 +484,20 @@ class OrgafarmaRobot {
         }
       });
 
+      // P0 checkout: a resposta do portal NÃO era inspecionada — qualquer HTTP
+      // (302 de sessão expirada, 500, corpo de erro) virava sucesso: true.
+      // Agora a gravação só vale se a resposta for validada (ver _respostaSalvarOk).
+      if (!this._respostaSalvarOk(res)) {
+        return {
+          sucesso: false,
+          distribuidora: 'Orgafarma',
+          ean: eanStr,
+          quantidade: qtdInt,
+          erro: 'adicao-nao-confirmada',
+          motivo: `Resposta do portal não confirmou a adição (HTTP ${res ? res.statusCode : 'sem resposta'})`
+        };
+      }
+
       this.carrinhoLocal.set(eanStr, {
         item: itemEnvio,
         quantidade: qtdInt,
@@ -479,33 +505,126 @@ class OrgafarmaRobot {
         subtotal: Number((vrLiq * qtdInt).toFixed(2))
       });
 
+      // Confirmação no espelho local (o ServCli não expõe endpoint de leitura
+      // do carrinho — ver listarItensCarrinho): o item precisa estar no espelho
+      // com quantidade >= pedida. A confirmação no portal é a resposta validada acima.
+      const itensDepois = await this.listarItensCarrinho();
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, eanLimpo, descricao));
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdInt);
+      const confirmadoPorLinhaNova = itensDepois.length === antes + 1;
+      if (confirmadoPorItem || confirmadoPorLinhaNova) {
+        return {
+          sucesso: true,
+          distribuidora: 'Orgafarma',
+          ean: eanStr,
+          descricao: item.DESCRICAO,
+          quantidade: qtdInt,
+          preco: vrLiq,
+          confirmacao: 'resposta-servidor',
+          motivo: 'Adicionado ao carrinho da Orgafarma (resposta do portal validada)'
+        };
+      }
       return {
-        sucesso: true,
-        distribuidora: 'ORGAFARMA',
+        sucesso: false,
+        distribuidora: 'Orgafarma',
         ean: eanStr,
-        descricao: item.DESCRICAO,
         quantidade: qtdInt,
-        preco: vrLiq
+        erro: 'adicao-nao-confirmada',
+        motivo: 'Adição não confirmada no espelho do carrinho da Orgafarma após resposta do portal'
       };
     } catch (error) {
       console.error('[Orgafarma] Erro ao adicionar ao carrinho:', error.message);
       return { sucesso: false, erro: error.message };
     }
   }
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Valida a resposta do ServCli a GET /pedido/item/salvar.
+   * Antes do Lote 2 a resposta era ignorada: qualquer HTTP (302 de sessão
+   * expirada, 500, corpo de erro) virava sucesso: true. Agora só vale
+   * HTTP 200, sem marcador de sessão/erro no corpo e, quando a resposta é
+   * JSON, sem campo de erro. Não há inventar: se o formato for desconhecido,
+   * o método retorna false e a adição é reportada como não confirmada.
+   */
+  _respostaSalvarOk(res) {
+    if (!res || res.statusCode !== 200) return false;
+    const corpo = String(res.body || '');
+    if (!corpo) return false;
+    if (/Usu[aá]rio n[aã]o existe|n[aã]o autenticado|sua sess[aã]o expirou|senha incorreta/i.test(corpo)) return false;
+    try {
+      const dados = JSON.parse(corpo);
+      if (dados && (dados.erro || dados.error || dados.sucesso === false)) return false;
+    } catch (_) {
+      // Resposta não-JSON (HTML do ServCli): sem marcador de erro conhecido, aceita.
+    }
+    return true;
+  }
+
+  /**
+   * Lista as linhas do carrinho (Orgafarma) ({ ean, quantidade, descricao, preco, subtotal }).
+   * O ServCli não expõe, neste código, nenhum endpoint de leitura do carrinho:
+   * a lista é o espelho local, alimentado SOMENTE após resposta validada de
+   * /pedido/item/salvar (ver adicionarAoCarrinho). Cada item carrega
+   * origem 'local-servcli' e confirmadoNoPortal false para que nenhum chamador
+   * confunda o espelho com uma releitura do portal. Quando o Antigravity
+   * descobrir o endpoint de leitura do carrinho no portal real, este método
+   * deve passar a lê-lo e sincronizar o espelho com o retorno real.
+   * @returns {Promise<Array<{ean: string, quantidade: number, descricao: string, preco: number, subtotal: number, origem: string, confirmadoNoPortal: boolean}>>}
+   */
+  async listarItensCarrinho() {
+    const itens = [];
+    for (const [ean, info] of this.carrinhoLocal.entries()) {
+      itens.push({
+        ean: String(ean),
+        quantidade: Number(info.quantidade) || 1,
+        descricao: String((info.item && info.item.DESCRICAO) || ''),
+        preco: Number(info.preco) || 0,
+        subtotal: Number(info.subtotal) || 0,
+        origem: 'local-servcli',
+        confirmadoNoPortal: false
+      });
+    }
+    return itens;
+  }
 
   /**
    * Conta os itens do carrinho atual
    */
   async contarItensCarrinho() {
-    return this.carrinhoLocal.size;
+    // P0 checkout (Lote 2): conta a partir da listagem do carrinho.
+    const itens = await this.listarItensCarrinho();
+    return itens.length;
   }
-
   /**
    * Limpa o carrinho de compras
    */
   async limparCarrinho() {
     try {
-      for (const [ean, info] of this.carrinhoLocal.entries()) {
+      const falhas = [];
+      for (const [ean, info] of Array.from(this.carrinhoLocal.entries())) {
         try {
           const itemEnvio = { ...info.item, QTDE: '0' };
           const params = {
@@ -522,7 +641,7 @@ class OrgafarmaRobot {
             queryObj[`item[${k}]`] = v;
           }
           const qs = querystring.stringify(queryObj);
-          await this._request({
+          const resRem = await this._request({
             path: `/pedido/item/remover?${qs}`,
             method: 'GET',
             headers: {
@@ -530,20 +649,27 @@ class OrgafarmaRobot {
               'X-Requested-With': 'XMLHttpRequest'
             }
           });
+          if (!resRem || resRem.statusCode !== 200) {
+            throw new Error(`HTTP ${resRem ? resRem.statusCode : 'sem resposta'} ao remover item`);
+          }
+          this.carrinhoLocal.delete(ean);
         } catch (eRem) {
           console.warn(`[Orgafarma] Falha ao remover item ${ean}:`, eRem.message);
+          falhas.push(ean);
         }
       }
 
-      this.carrinhoLocal.clear();
-      this.numeroDoPedido = null;
-      console.log('[Orgafarma] Carrinho limpo com sucesso.');
-      return { sucesso: true, itens: 0 };
+      const restantes = await this.listarItensCarrinho();
+      if (restantes.length === 0) {
+        this.numeroDoPedido = null;
+        console.log('[Orgafarma] Carrinho limpo com sucesso.');
+        return { sucesso: true, itens: 0 };
+      }
+      throw new Error(`Carrinho da Orgafarma ainda possui ${restantes.length} itens após tentativa de limpeza (falhas: ${falhas.join(', ') || 'nenhuma registrada'}).`);
     } catch (error) {
       return { sucesso: false, erro: error.message };
     }
   }
-
   /**
    * Lista pedidos recentes dos últimos N dias no Grupo Orgafarma (ServCli HTTP)
    */

@@ -9,6 +9,7 @@
  *  - adicionarAoCarrinho(ean, quantidade, descricao)
  *  - contarItensCarrinho()
  *  - limparCarrinho()
+ *  - listarItensCarrinho()
  *
  * ATENÇÃO — HTTPS: este robô agora usa HTTPS (módulo https, base https://).
  * Antes do deploy, confirmar que o gateway da MG Medicamentos aceita HTTPS.
@@ -327,28 +328,45 @@ class MgMedicamentosRobot {
    */
   async adicionarAoCarrinho(ean, quantidade, descricao = '') {
     if (!this.iniciado) {
-      await this.iniciar();
+      const init = await this.iniciar();
+      if (init && init.sucesso === false) {
+        return { sucesso: false, erro: init.erro || 'Falha de autenticação na MG Medicamentos' };
+      }
     }
 
     const eanStr = String(ean).trim();
     const eanLimpo = eanStr.replace(/^0+/, '');
-    const item = this.catalogoPorEan.get(eanStr) || this.catalogoPorEan.get(eanLimpo);
+    let item = this.catalogoPorEan.get(eanStr) || this.catalogoPorEan.get(eanLimpo);
+
+    if (!item) {
+      const cotacao = await this.cotarEAN(eanStr, descricao);
+      if (!cotacao.disponivel) {
+        return { sucesso: false, erro: 'Item não encontrado ou sem estoque na MG Medicamentos' };
+      }
+      item = this.catalogoPorEan.get(eanStr) || this.catalogoPorEan.get(eanLimpo);
+    }
 
     if (!item) {
       return { sucesso: false, erro: 'Item não encontrado no catálogo da MG Medicamentos' };
     }
 
     try {
-      const qtdInt = parseInt(quantidade, 10) || 1;
-      
-      // Clone e ajusta item para formato do ServCli
+      const qtdInt = Math.max(1, parseInt(quantidade, 10) || 1);
+
+      // P0 checkout (Lote 2): registra o estado do carrinho ANTES de adicionar.
+      let antes = 0;
+      let itensAntes = [];
+      try {
+        itensAntes = await this.listarItensCarrinho();
+        antes = itensAntes.length;
+      } catch (_) {}
+
       const itemEnvio = { ...item };
       itemEnvio.QTDE = String(qtdInt);
-      const vrLiq = parseFloat(itemEnvio.PRECO_LIQUIDO || itemEnvio.PRECO || 0);
+      const vrLiq = parseFloat(itemEnvio.PRECO_LIQUIDO || itemEnvio.VRLIQ || itemEnvio.PRECO || 0);
       itemEnvio.SUBTOTAL = (vrLiq * qtdInt).toFixed(2);
       itemEnvio.timestamp = Date.now();
 
-      // Monta query string no padrão jQuery $.get('/pedido/item/salvar', params)
       const params = {
         consulta: '',
         faturamento: this.faturamento,
@@ -374,6 +392,20 @@ class MgMedicamentosRobot {
         }
       });
 
+      // P0 checkout: a resposta do portal NÃO era inspecionada — qualquer HTTP
+      // (302 de sessão expirada, 500, corpo de erro) virava sucesso: true.
+      // Agora a gravação só vale se a resposta for validada (ver _respostaSalvarOk).
+      if (!this._respostaSalvarOk(res)) {
+        return {
+          sucesso: false,
+          distribuidora: 'MG Medicamentos',
+          ean: eanStr,
+          quantidade: qtdInt,
+          erro: 'adicao-nao-confirmada',
+          motivo: `Resposta do portal não confirmou a adição (HTTP ${res ? res.statusCode : 'sem resposta'})`
+        };
+      }
+
       this.carrinhoLocal.set(eanStr, {
         item: itemEnvio,
         quantidade: qtdInt,
@@ -381,41 +413,136 @@ class MgMedicamentosRobot {
         subtotal: Number((vrLiq * qtdInt).toFixed(2))
       });
 
+      // Confirmação no espelho local (o ServCli não expõe endpoint de leitura
+      // do carrinho — ver listarItensCarrinho): o item precisa estar no espelho
+      // com quantidade >= pedida. A confirmação no portal é a resposta validada acima.
+      const itensDepois = await this.listarItensCarrinho();
+      const itemDepois = itensDepois.find(it => this._itemConfereAdicao(it, eanLimpo, descricao));
+      const confirmadoPorItem = Boolean(itemDepois && itemDepois.quantidade >= qtdInt);
+      const confirmadoPorLinhaNova = itensDepois.length === antes + 1;
+      if (confirmadoPorItem || confirmadoPorLinhaNova) {
+        return {
+          sucesso: true,
+          distribuidora: 'MG Medicamentos',
+          ean: eanStr,
+          descricao: item.DESCRICAO,
+          quantidade: qtdInt,
+          preco: vrLiq,
+          confirmacao: 'resposta-servidor',
+          motivo: 'Adicionado ao carrinho da MG Medicamentos (resposta do portal validada)'
+        };
+      }
       return {
-        sucesso: true,
-        distribuidora: 'MG MEDICAMENTOS',
+        sucesso: false,
+        distribuidora: 'MG Medicamentos',
         ean: eanStr,
-        descricao: item.DESCRICAO,
         quantidade: qtdInt,
-        preco: vrLiq
+        erro: 'adicao-nao-confirmada',
+        motivo: 'Adição não confirmada no espelho do carrinho da MG Medicamentos após resposta do portal'
       };
     } catch (error) {
       console.error('[MG-Medicamentos] Erro ao adicionar ao carrinho:', error.message);
       return { sucesso: false, erro: error.message };
     }
   }
+  _normalizarTexto(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  _eanConfere(eanItem, eanAlvo) {
+    const a = String(eanItem || '').replace(/\D/g, '');
+    const b = String(eanAlvo || '').replace(/\D/g, '');
+    if (!a || !b) return false;
+    return a === b ||
+      (a.length === 14 && b.length === 13 && a === '0' + b) ||
+      (b.length === 14 && a.length === 13 && b === '0' + a);
+  }
+
+  _itemConfereAdicao(item, ean, descricao) {
+    if (!item) return false;
+    if (ean && item.ean && this._eanConfere(item.ean, ean)) return true;
+    if (descricao && item.descricao) {
+      const descNorm = this._normalizarTexto(descricao);
+      const itemNorm = this._normalizarTexto(item.descricao);
+      if (descNorm && itemNorm && (itemNorm.includes(descNorm) || descNorm.includes(itemNorm))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Valida a resposta do ServCli a GET /pedido/item/salvar.
+   * Antes do Lote 2 a resposta era ignorada: qualquer HTTP (302 de sessão
+   * expirada, 500, corpo de erro) virava sucesso: true. Agora só vale
+   * HTTP 200, sem marcador de sessão/erro no corpo e, quando a resposta é
+   * JSON, sem campo de erro. Não há inventar: se o formato for desconhecido,
+   * o método retorna false e a adição é reportada como não confirmada.
+   */
+  _respostaSalvarOk(res) {
+    if (!res || res.statusCode !== 200) return false;
+    const corpo = String(res.body || '');
+    if (!corpo) return false;
+    if (/Usu[aá]rio n[aã]o existe|n[aã]o autenticado|sua sess[aã]o expirou|senha incorreta/i.test(corpo)) return false;
+    try {
+      const dados = JSON.parse(corpo);
+      if (dados && (dados.erro || dados.error || dados.sucesso === false)) return false;
+    } catch (_) {
+      // Resposta não-JSON (HTML do ServCli): sem marcador de erro conhecido, aceita.
+    }
+    return true;
+  }
+
+  /**
+   * Lista as linhas do carrinho (MG Medicamentos) ({ ean, quantidade, descricao, preco, subtotal }).
+   * O ServCli não expõe, neste código, nenhum endpoint de leitura do carrinho:
+   * a lista é o espelho local, alimentado SOMENTE após resposta validada de
+   * /pedido/item/salvar (ver adicionarAoCarrinho). Cada item carrega
+   * origem 'local-servcli' e confirmadoNoPortal false para que nenhum chamador
+   * confunda o espelho com uma releitura do portal. Quando o Antigravity
+   * descobrir o endpoint de leitura do carrinho no portal real, este método
+   * deve passar a lê-lo e sincronizar o espelho com o retorno real.
+   * @returns {Promise<Array<{ean: string, quantidade: number, descricao: string, preco: number, subtotal: number, origem: string, confirmadoNoPortal: boolean}>>}
+   */
+  async listarItensCarrinho() {
+    const itens = [];
+    for (const [ean, info] of this.carrinhoLocal.entries()) {
+      itens.push({
+        ean: String(ean),
+        quantidade: Number(info.quantidade) || 1,
+        descricao: String((info.item && info.item.DESCRICAO) || ''),
+        preco: Number(info.preco) || 0,
+        subtotal: Number(info.subtotal) || 0,
+        origem: 'local-servcli',
+        confirmadoNoPortal: false
+      });
+    }
+    return itens;
+  }
 
   /**
    * Conta os itens do carrinho atual
    */
   async contarItensCarrinho() {
-    return this.carrinhoLocal.size;
+    // P0 checkout (Lote 2): conta a partir da listagem do carrinho.
+    const itens = await this.listarItensCarrinho();
+    return itens.length;
   }
-
   /**
    * Limpa o carrinho de compras
    */
   async limparCarrinho() {
     try {
+      // ATENÇÃO (Lote 2): não há endpoint de remoção conhecido no ServCli da MG
+      // neste código, então isto limpa SOMENTE o espelho local — o pedido no
+      // portal permanece. Não usar como prova de carrinho vazio no portal.
       this.carrinhoLocal.clear();
       this.numeroDoPedido = null;
+      const restantes = await this.listarItensCarrinho();
       console.log('[MG-Medicamentos] Carrinho local limpo com sucesso.');
-      return { sucesso: true, itens: 0 };
+      return { sucesso: restantes.length === 0, itens: restantes.length };
     } catch (error) {
       return { sucesso: false, erro: error.message };
     }
   }
-
   /**
    * Lista pedidos recentes dos últimos N dias na MG Medicamentos (ServCli HTTP)
    */

@@ -667,56 +667,160 @@ class PanpharmaRobot {
     const eanLimpo = String(ean || '').trim().replace(/\D/g, '');
     const qtdNum = Math.max(1, parseInt(quantidade, 10) || 1);
 
-    const itemExistente = this.carrinhoLocal.find(i => i.ean === eanLimpo);
-    if (itemExistente) {
-      itemExistente.quantidade = qtdNum;
-      itemExistente.descricao = descricao || itemExistente.descricao;
-    } else {
-      this.carrinhoLocal.push({
+    // Estado anterior do espelho local, para reverter se a confirmação falhar.
+    let qtdAnterior = null;
+    let tinhaAntes = false;
+
+    try {
+      // P0 checkout (Lote 2): o "carrinho" Panpharma é um lote ePan local —
+      // não há carrinho no portal/API. Só se aceita a adição após validar
+      // existência e estoque no catálogo e confirmar a gravação + releitura
+      // do arquivo de lote em disco. Antes, qualquer EAN (mesmo inexistente)
+      // virava sucesso: true sem cotar, sem autenticar e sem checar a escrita.
+      const cotacao = await this.cotarEAN(eanLimpo, descricao);
+      if (!cotacao.encontrado || !cotacao.disponivel) {
+        return {
+          sucesso: false,
+          ean: eanLimpo,
+          quantidade: qtdNum,
+          erro: 'item-indisponivel',
+          motivo: cotacao.motivo || 'Item não encontrado ou sem estoque na Panpharma'
+        };
+      }
+      if (Number(cotacao.estoque) < qtdNum) {
+        return {
+          sucesso: false,
+          ean: eanLimpo,
+          quantidade: qtdNum,
+          erro: 'estoque-insuficiente',
+          motivo: `Estoque Panpharma (${cotacao.estoque}) menor que a quantidade pedida (${qtdNum})`
+        };
+      }
+
+      const itemExistente = this.carrinhoLocal.find(i => i.ean === eanLimpo);
+      if (itemExistente) {
+        tinhaAntes = true;
+        qtdAnterior = itemExistente.quantidade;
+        // A quantidade da linha do lote é a quantidade total pedida do EAN.
+        itemExistente.quantidade = qtdNum;
+        itemExistente.descricao = descricao || itemExistente.descricao;
+      } else {
+        this.carrinhoLocal.push({
+          ean: eanLimpo,
+          quantidade: qtdNum,
+          descricao: descricao || '',
+          dataAdicao: new Date().toISOString()
+        });
+      }
+
+      this._salvarCarrinhoPersistido();
+
+      // Sincroniza e gera o arquivo de lote no diretório de envio do ePan.
+      // Erro de escrita agora falha a adição (antes era só console.warn).
+      const lote = await this._gerarArquivoLoteEpan();
+      if (!lote || lote.sucesso !== true) {
+        throw new Error('Não foi possível gerar o arquivo de lote ePan');
+      }
+
+      // Releitura do arquivo de lote em disco: a linha EAN;quantidade; precisa existir.
+      const conteudo = fs.readFileSync(lote.caminho, 'utf8');
+      const linhaOk = conteudo.split(/\r?\n/).some(l => {
+        const partes = l.split(';');
+        return partes[0] === eanLimpo && parseInt(partes[1], 10) === qtdNum;
+      });
+      if (!linhaOk) {
+        throw new Error('Linha do item não encontrada no arquivo de lote ePan após gravação');
+      }
+
+      const itensDepois = await this.listarItensCarrinho();
+      const itemDepois = itensDepois.find(it => it.ean === eanLimpo);
+      if (!itemDepois || itemDepois.quantidade < qtdNum) {
+        throw new Error('Adição não confirmada no carrinho da Panpharma após gravação do lote');
+      }
+
+      console.log(`[PanpharmaRobot] 🛒 Adicionado ao carrinho Panpharma: ${eanLimpo} x ${qtdNum}`);
+      return {
+        sucesso: true,
         ean: eanLimpo,
         quantidade: qtdNum,
-        descricao: descricao || '',
-        dataAdicao: new Date().toISOString()
-      });
+        codigo_produto: cotacao.codigo_produto,
+        preco: cotacao.preco,
+        confirmacao: 'arquivo-lote-ePan',
+        motivo: 'Adicionado ao carrinho da Panpharma (ePan) e confirmado no arquivo de lote'
+      };
+    } catch (err) {
+      // Reverte o espelho local: sem lote confirmado, nada foi adicionado.
+      if (tinhaAntes) {
+        const itemExistente = this.carrinhoLocal.find(i => i.ean === eanLimpo);
+        if (itemExistente) itemExistente.quantidade = qtdAnterior;
+      } else {
+        this.carrinhoLocal = this.carrinhoLocal.filter(i => i.ean !== eanLimpo);
+      }
+      this._salvarCarrinhoPersistido();
+      return {
+        sucesso: false,
+        ean: eanLimpo,
+        quantidade: qtdNum,
+        erro: 'adicao-nao-confirmada',
+        motivo: 'Erro ao adicionar item na Panpharma: ' + err.message
+      };
     }
-
-    this._salvarCarrinhoPersistido();
-
-    // Sincroniza e gera o arquivo de lote no diretório de envio do ePan
-    await this._gerarArquivoLoteEpan();
-
-    console.log(`[PanpharmaRobot] 🛒 Adicionado ao carrinho Panpharma: ${eanLimpo} x ${qtdNum}`);
-    return {
-      sucesso: true,
-      ean: eanLimpo,
-      quantidade: qtdNum,
-      motivo: 'Adicionado com sucesso ao carrinho da Panpharma (ePan)'
-    };
   }
-
   /**
    * Gera o arquivo de pedido em lote no layout CSV compatível com o ePan
    */
   async _gerarArquivoLoteEpan() {
-    try {
-      if (!fs.existsSync(this.diretorioEnvio)) {
-        fs.mkdirSync(this.diretorioEnvio, { recursive: true });
-      }
-
-      const nomeArquivo = 'pedido_belaped_panpharma.csv';
-      const caminhoCompleto = path.join(this.diretorioEnvio, nomeArquivo);
-
-      // Layout CSV padrão ePan: CODIGO_EAN;QUANTIDADE;DESCRICAO
-      let conteudo = 'EAN;QUANTIDADE;DESCRICAO\r\n';
-      for (const item of this.carrinhoLocal) {
-        conteudo += `${item.ean};${item.quantidade};"${(item.descricao || '').replace(/"/g, '""')}"\r\n`;
-      }
-
-      fs.writeFileSync(caminhoCompleto, conteudo, 'utf8');
-      console.log(`[PanpharmaRobot] 📄 Arquivo de pedido gerado em: ${caminhoCompleto} (${this.carrinhoLocal.length} itens).`);
-    } catch (e) {
-      console.warn('[PanpharmaRobot] Aviso ao gerar arquivo de lote do ePan:', e.message);
+    // Lote 2: antes o erro de escrita era só console.warn e o chamador recebia
+    // sucesso: true mesmo sem arquivo. Agora retorna o resultado e lança em
+    // caso de falha, para adicionarAoCarrinho poder rejeitar a adição.
+    if (!fs.existsSync(this.diretorioEnvio)) {
+      fs.mkdirSync(this.diretorioEnvio, { recursive: true });
     }
+
+    const nomeArquivo = 'pedido_belaped_panpharma.csv';
+    const caminhoCompleto = path.join(this.diretorioEnvio, nomeArquivo);
+
+    // Layout CSV padrão ePan: CODIGO_EAN;QUANTIDADE;DESCRICAO
+    let conteudo = 'EAN;QUANTIDADE;DESCRICAO\r\n';
+    for (const item of this.carrinhoLocal) {
+      conteudo += `${item.ean};${item.quantidade};"${(item.descricao || '').replace(/"/g, '""')}"\r\n`;
+    }
+
+    fs.writeFileSync(caminhoCompleto, conteudo, 'utf8');
+    console.log(`[PanpharmaRobot] 📄 Arquivo de pedido gerado em: ${caminhoCompleto} (${this.carrinhoLocal.length} itens).`);
+    return { sucesso: true, caminho: caminhoCompleto, itens: this.carrinhoLocal.length };
+  }
+  /**
+   * Lista as linhas do carrinho da Panpharma ({ ean, quantidade, descricao, preco, ... }).
+   * O "carrinho" Panpharma não existe no portal/API: é o lote local (array em
+   * memória + carrinho_panpharma.json) que vira o CSV de importação do ePan.
+   * A lista é o espelho local enriquecido com o catálogo (preço NF, estoque,
+   * código do produto); cada item carrega origem 'local-ePan' e
+   * confirmadoNoPortal false. A confirmação da adição é a gravação + releitura
+   * do arquivo de lote em disco (ver adicionarAoCarrinho).
+   * @returns {Promise<Array<{ean: string, quantidade: number, descricao: string, preco: number|null, preco_liquido: number|null, codigo_produto: string|null, estoque: number|null, disponivel: boolean, encontradoNoCatalogo: boolean, origem: string, confirmadoNoPortal: boolean}>>}
+   */
+  async listarItensCarrinho() {
+    this._carregarCarrinhoPersistido();
+    const itens = [];
+    for (const local of this.carrinhoLocal) {
+      const eanLimpo = String(local.ean || '').trim().replace(/\D/g, '');
+      const cat = this.catalogoMap.get(eanLimpo);
+      itens.push({
+        ean: eanLimpo,
+        quantidade: Number(local.quantidade) || 1,
+        descricao: String(local.descricao || (cat && cat.descricao) || ''),
+        preco: cat ? Number((cat.precoNF || cat.preco || cat.precoLiquido || 0).toFixed(2)) : null,
+        preco_liquido: cat ? Number((cat.precoLiquido || 0).toFixed(2)) : null,
+        codigo_produto: cat ? cat.codigo : null,
+        estoque: cat ? cat.estoque : null,
+        disponivel: cat ? Boolean(cat.disponivel && cat.estoque > 0) : false,
+        encontradoNoCatalogo: Boolean(cat),
+        origem: 'local-ePan',
+        confirmadoNoPortal: false
+      });
+    }
+    return itens;
   }
 
   /**
@@ -724,10 +828,10 @@ class PanpharmaRobot {
    * @returns {Promise<number>}
    */
   async contarItensCarrinho() {
-    this._carregarCarrinhoPersistido();
-    return this.carrinhoLocal.length;
+    // P0 checkout (Lote 2): conta a partir da listagem do carrinho.
+    const itens = await this.listarItensCarrinho();
+    return itens.length;
   }
-
   /**
    * Esvazia o carrinho e confirma 0 itens
    * Exclui arquivos de envio pendentes

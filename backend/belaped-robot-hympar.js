@@ -9,6 +9,7 @@
  *  - adicionarAoCarrinho(ean, quantidade, descricao)
  *  - contarItensCarrinho()
  *  - limparCarrinho()
+ *  - listarItensCarrinho()
  */
 
 const puppeteer = require('puppeteer');
@@ -189,10 +190,33 @@ class HymparRobot {
     return { sucesso: false, erro: 'Montagem de carrinho no Hympar requer autenticação sem captcha' };
   }
 
-  async contarItensCarrinho() {
-    return this.carrinhoLocal.size;
+  /**
+   * Lista as linhas do carrinho (Hympar) ({ ean, quantidade, descricao }).
+   * Bloqueio conhecido: o login é barrado pelo reCAPTCHA Enterprise do Hympar Hub, então nunca se viu a busca, a página de produto ou o carrinho — não há seletor nem endpoint de carrinho neste código.
+   * A lista é o espelho local (carrinhoLocal), hoje vazio: nenhum item chega
+   * a ser adicionado porque adicionarAoCarrinho() ainda não tem como confirmar
+   * nada no portal. Cada item carrega origem 'local' e confirmadoNoPortal false.
+   * @returns {Promise<Array<{ean: string, quantidade: number, descricao: string, origem: string, confirmadoNoPortal: boolean}>>}
+   */
+  async listarItensCarrinho() {
+    const itens = [];
+    for (const [ean, info] of this.carrinhoLocal.entries()) {
+      itens.push({
+        ean: String(ean),
+        quantidade: Number((info && info.quantidade) || 1),
+        descricao: String((info && (info.descricao || (info.item && info.item.DESCRICAO))) || ''),
+        origem: 'local',
+        confirmadoNoPortal: false
+      });
+    }
+    return itens;
   }
 
+  async contarItensCarrinho() {
+    // P0 checkout (Lote 2): conta a partir da listagem do carrinho.
+    const itens = await this.listarItensCarrinho();
+    return itens.length;
+  }
   async limparCarrinho() {
     this.carrinhoLocal.clear();
     return { sucesso: true, itens: 0 };
