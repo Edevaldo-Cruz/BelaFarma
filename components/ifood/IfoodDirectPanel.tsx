@@ -369,6 +369,24 @@ export const IfoodDirectPanel: React.FC<IfoodDirectPanelProps> = ({ onLog }) => 
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
+      {/* Cabeçalho da aba — logo do iFood junto ao título (pedido do Edevaldo, 10/12/2026) */}
+      <div className="flex items-center gap-3">
+        <img
+          src="/images/logo-ifood.svg"
+          alt="iFood"
+          title="Integração oficial com o iFood"
+          className="h-10 w-auto rounded-xl shadow-sm flex-shrink-0"
+        />
+        <div className="min-w-0">
+          <h2 className="text-xl font-black text-slate-900 dark:text-slate-100 uppercase tracking-tighter">
+            Integração Direta &amp; Catálogo
+          </h2>
+          <p className="text-slate-500 dark:text-slate-400 font-bold text-sm">
+            Gerencie a integração direta com a API oficial do iFood — sem terminal
+          </p>
+        </div>
+      </div>
+
       {/* Aviso de Modo Simulação */}
       {config?.dryRun && (
         <div className="flex items-start gap-3 p-4 rounded-2xl border-2 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800">
