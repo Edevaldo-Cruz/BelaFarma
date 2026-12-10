@@ -440,48 +440,54 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
     return dias;
   }, [saldoBanco, contasDetalhadas, entradaDigitalDiaria, colchaoSeguranca, considerarProvisoes, percentualDigital, mediaDiariaVendas, prolaborePct, reservePct]);
 
-  // ─── Cálculos do Colchão Essencial & Sobra ─────────────────────────
+  // ─── Cálculos do Colchão Essencial & Sobra (Baseado no Pior Vale) ──
   // Contas dos próximos N dias (diasCoberturaEssencial)
   const contasProximosDias = useMemo(() => {
     return projecaoDias.slice(0, diasCoberturaEssencial);
   }, [projecaoDias, diasCoberturaEssencial]);
 
-  // Total de contas reais (boletos e fixas) a vencer nos próximos dias
-  const totalContasOperacionaisProximosDias = useMemo(() => {
-    return contasProximosDias.reduce((acc, d) => {
+  // 1. Pior vale operacional (somente boletos e contas fixas reais, sem provisão de pró-labore)
+  // Garante que em NENHUM dia da janela o saldo caia abaixo do colchão de segurança
+  const { saldoOperacionalProtegido, piorValeOperacionalData } = useMemo(() => {
+    let saldoOp = saldoBanco;
+    let menorSaldoOp = saldoBanco;
+    let dataPiorVale: Date | null = null;
+
+    contasProximosDias.forEach(d => {
       const contasReais = d.contasDoDia.reduce((s, c) => s + c.valor, 0);
-      return acc + contasReais;
-    }, 0);
-  }, [contasProximosDias]);
+      saldoOp = saldoOp + d.totalEntradasPrevistas - contasReais;
+      if (saldoOp < menorSaldoOp) {
+        menorSaldoOp = saldoOp;
+        dataPiorVale = d.dataObj;
+      }
+    });
 
-  // Total de saídas incluindo provisões se ativadas
-  const totalSaidasProximosDias = useMemo(() => {
-    return contasProximosDias.reduce((acc, d) => acc + d.totalSaidas, 0);
-  }, [contasProximosDias]);
+    const piorDeficitOperacional = Math.max(0, saldoBanco - menorSaldoOp);
+    return {
+      saldoOperacionalProtegido: Math.round((piorDeficitOperacional + colchaoSeguranca) * 100) / 100,
+      piorValeOperacionalData: piorDeficitOperacional > 0 ? dataPiorVale : null
+    };
+  }, [contasProximosDias, saldoBanco, colchaoSeguranca]);
 
-  const totalEntradasProximosDias = useMemo(() => {
-    return contasProximosDias.reduce((acc, d) => acc + d.totalEntradasPrevistas, 0);
-  }, [contasProximosDias]);
+  // Sobra Operacional da Farmácia (o que sobra após garantir o pior vale de boletos e fixas + colchão)
+  const sobraOperacionalBanco = Math.round((saldoBanco - saldoOperacionalProtegido) * 100) / 100;
 
-  // 1. Dinheiro Operacional Protegido (Boletos + Fixas intocáveis para a farmácia não parar)
-  // Considera o déficit das contas reais dos próximos dias frente às entradas esperadas + colchão de segurança
-  const saldoOperacionalProtegido = useMemo(() => {
-    const deficitOperacional = Math.max(0, totalContasOperacionaisProximosDias - totalEntradasProximosDias);
-    return Math.max(colchaoSeguranca, deficitOperacional + (colchaoSeguranca * 0.5));
-  }, [totalContasOperacionaisProximosDias, totalEntradasProximosDias, colchaoSeguranca]);
-
-  // Sobra Operacional da Farmácia (o que sobra após garantir 100% dos boletos e fixas)
-  const sobraOperacionalBanco = saldoBanco - saldoOperacionalProtegido;
-
-  // 2. Valor Essencial Recomendado Completo (inclui retenção das caixinhas se o modo estiver ativo)
+  // 2. Valor Essencial Recomendado Completo (pior vale incluindo provisões diárias + retenção acumulada se ativa)
   const valorEssencialRecomendado = useMemo(() => {
-    const deficitProximo = Math.max(0, totalSaidasProximosDias - totalEntradasProximosDias);
+    let menorSaldoCompleto = saldoBanco;
+    contasProximosDias.forEach(d => {
+      if (d.saldoProjetado < menorSaldoCompleto) {
+        menorSaldoCompleto = d.saldoProjetado;
+      }
+    });
+
+    const piorDeficitCompleto = Math.max(0, saldoBanco - menorSaldoCompleto);
     const retencaoProvisoesPendentes = considerarProvisoes ? (provisoesPendentesAcumuladas * 0.5) : 0; // Ponderado para não sufocar o giro
-    return Math.max(colchaoSeguranca, deficitProximo + (colchaoSeguranca * 0.5) + retencaoProvisoesPendentes);
-  }, [totalSaidasProximosDias, totalEntradasProximosDias, colchaoSeguranca, considerarProvisoes, provisoesPendentesAcumuladas]);
+    return Math.round((piorDeficitCompleto + colchaoSeguranca + retencaoProvisoesPendentes) * 100) / 100;
+  }, [contasProximosDias, saldoBanco, colchaoSeguranca, considerarProvisoes, provisoesPendentesAcumuladas]);
 
   // 3. Sobra Livre Real (Disponível com total segurança para transferir para Caixinha de Reserva ou Pró-Labore)
-  const sobraDisponivel = saldoBanco - valorEssencialRecomendado;
+  const sobraDisponivel = Math.round((saldoBanco - valorEssencialRecomendado) * 100) / 100;
 
   // Simulador de Rendimento (100% CDI ~ 11% a 13% a.a. => ~0,92% ao mês líquido)
   const baseRendimentoAtual = Math.max(0, saldoMercadoPagoTotal);
@@ -816,7 +822,9 @@ export const CaixaInteligenteView: React.FC<CaixaInteligenteViewProps> = ({
             R$ {saldoOperacionalProtegido.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Mínimo intocável no banco para honrar boletos e fixas
+            {piorValeOperacionalData
+              ? `Pior vale em ${piorValeOperacionalData.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} + colchão de R$ ${colchaoSeguranca.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
+              : 'Mínimo intocável no banco para honrar boletos e fixas'}
           </p>
         </div>
 
