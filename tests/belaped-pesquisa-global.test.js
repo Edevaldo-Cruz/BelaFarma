@@ -59,13 +59,12 @@ try {
 }
 
 describe('gancho da duplicidade (Fase 4)', () => {
-  it('expõe o gancho documentado: não verificado, janela de 14 dias', () => {
+  it('expõe o gancho ativo da Fase 4 com janela de 14 dias', () => {
     const gancho = montarGanchoDuplicidade();
-    assert.equal(gancho.verificada, false);
+    assert.equal(gancho.verificada, true);
     assert.equal(gancho.janela_dias, 14);
     assert.equal(gancho.janela_dias, JANELA_DUPLICIDADE_DIAS);
     assert.match(gancho.servico, /compras-duplicidade\.service\.js/);
-    assert.match(gancho.motivo, /Fase 4/);
   });
 });
 

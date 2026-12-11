@@ -122,9 +122,9 @@ function coletarEansBloqueados(db) {
   try {
     const itensPed = db.prepare(`
       SELECT DISTINCT pi.ean
-      FROM belaped_pedido_itens pi
+      FROM belaped_pedidos_itens pi
       JOIN belaped_pedidos p ON p.id = pi.pedido_id
-      WHERE p.criado_em >= datetime('now', 'localtime', '-7 days')
+      WHERE p.created_at >= datetime('now', 'localtime', '-7 days')
         AND p.status NOT IN ('CANCELADO', 'ERRO')
         AND pi.ean IS NOT NULL
     `).all();

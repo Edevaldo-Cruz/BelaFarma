@@ -18,7 +18,9 @@ const comprasEstoqueService = require('./services/compras-estoque.service');
 const comprasEquivalentesService = require('./services/compras-equivalentes.service');
 // Issue #31 (Fase 5): busca global — princípio ativo, equivalentes e gancho
 // da duplicidade (Fase 4). Ver backend/belaped-pesquisa-global.js.
+// Issue #37 (Fase 4): serviço unificado anti-duplicidade.
 const pesquisaGlobal = require('./belaped-pesquisa-global');
+const duplicidadeService = require('./services/compras-duplicidade.service');
 const fs = require('fs');
 const path = require('path');
 const { ProfarmaRobot } = require('./belaped-robot-profarma');
@@ -343,6 +345,38 @@ function belapedEndpoints(db) {
     log: []
   };
   globalCotacaoStatusRef = cotacaoStatus;
+
+  /**
+   * Fase 4 (Issue #37): pré-verificação anti-duplicidade compartilhada pelos
+   * endpoints de montagem de carrinho.
+   *
+   * - Na primeira tentativa (sem `eansForcados` no body), havendo duplicados
+   *   pendentes responde 409 `{ requerConfirmacao: true, duplicidade }` e o
+   *   handler NÃO deve prosseguir (retorna `{ prosseguir: false }`).
+   * - Na tentativa confirmada (body traz `eansForcados`, mesmo que vazio),
+   *   remove da lista os duplicados não forçados e devolve os itens que
+   *   podem seguir (`{ prosseguir: true, itens, removidos }`).
+   * A verificação aqui é a síncrona (só SQLite, sem tocar o Digifarma) para
+   * não atrasar a montagem; a leitura do Digifarma vive só no endpoint
+   * dedicado POST /api/belaped/verificar-duplicidade-carrinho.
+   */
+  function aplicarVerificacaoDuplicidadeCarrinho(req, res, itens) {
+    const corpo = (req && req.body) || {};
+    const temEansForcados = Object.prototype.hasOwnProperty.call(corpo, 'eansForcados');
+    const eansForcados = Array.isArray(corpo.eansForcados) ? corpo.eansForcados : [];
+    const relatorio = duplicidadeService.verificarDuplicidadeCarrinho(db, itens || [], { eansForcados });
+    if (!temEansForcados && relatorio.tem_duplicados) {
+      res.status(409).json({
+        success: false,
+        requerConfirmacao: true,
+        message: `${relatorio.total_pendentes} ${relatorio.total_pendentes === 1 ? 'item já foi pedido ou chegou recentemente' : 'itens já foram pedidos ou chegaram recentemente'} nos últimos ${relatorio.janela_dias} dias. Confirme na modal quais entram no carrinho mesmo assim.`,
+        duplicidade: relatorio
+      });
+      return { prosseguir: false, itens: itens || [], removidos: [] };
+    }
+    const filtrado = duplicidadeService.filtrarItensDuplicados(itens || [], relatorio);
+    return { prosseguir: true, itens: filtrado.itens, removidos: filtrado.removidos, duplicidade: relatorio };
+  }
 
   // Controle de sincronização automática da lista de produtos (15 em 15 min c/ ERP Digifarma)
   let syncEstoqueEmAndamento = false;
@@ -987,8 +1021,9 @@ function belapedEndpoints(db) {
       // Issue #31 (Fase 5): princípio ativo, equivalentes e gancho de duplicidade.
       // Princípio ativo: registrado em belaped_equivalencias, ou derivado da
       // descrição pelo serviço de equivalentes. Equivalentes: grupo + cobertura
-      // de estoque do grupo. Duplicidade: gancho documentado — o serviço da
-      // Fase 4 ainda não existe (ver backend/belaped-pesquisa-global.js).
+      // de estoque do grupo. Duplicidade: serviço da Fase 4 (Issue #37)
+      // implementado — a pesquisa segue usando ja_pedido_ate (rápido, local)
+      // e o gancho aponta para POST /api/belaped/verificar-duplicidade-carrinho.
       const principioAtivo =
         pesquisaGlobal.buscarPrincipioAtivoPorEan(db, eanPrincipal) ||
         pesquisaGlobal.extrairPrincipioAtivo(prodPrincipal.descricao);
@@ -1078,6 +1113,13 @@ function belapedEndpoints(db) {
       const robot = obterInstanciaRobo(distNome);
       if (!robot) {
         return res.status(400).json({ success: false, error: `Robô não disponível para a distribuidora: ${distNome}` });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade do item avulso antes de acionar o robô.
+      const checagemItem = aplicarVerificacaoDuplicidadeCarrinho(req, res, [{ ean: eanLimpo, descricao: descricao || '', quantidade: Math.max(1, Number(quantidade) || 1) }]);
+      if (!checagemItem.prosseguir) return;
+      if (checagemItem.itens.length === 0) {
+        return res.status(400).json({ success: false, error: 'Este item já foi pedido ou chegou recentemente e não foi confirmado para entrar no carrinho.' });
       }
 
       console.log(`[BelaPed Carrinho] Adicionando item único na ${distNome}: EAN ${eanLimpo} (${quantidade} un, limparAntes: ${limparAntes})...`);
@@ -1320,12 +1362,17 @@ function belapedEndpoints(db) {
           FROM belaped_pedidos_itens pi
           JOIN belaped_pedidos p ON p.id = pi.pedido_id
           WHERE pi.ean IS NOT NULL AND pi.ean != ''
-            AND date(p.data_criacao) >= date(?)
+            AND date(p.created_at) >= date(?)
         `).all(inicioSemanaISO);
         for (const r of rowsCarrinhoSem) {
           if (r.ean) eansNoCarrinhoSemanaSet.add(String(r.ean).trim());
         }
-      } catch (e) {}
+      } catch (e) {
+        // Fase 4 (Issue #37): a coluna era p.data_criacao (inexistente — a
+        // tabela usa created_at) e o erro caía neste catch vazio, deixando o
+        // conjunto sempre vazio. Corrigido para created_at; registra o erro.
+        console.warn('[BelaPed] Falha ao carregar EANs do carrinho na semana:', e.message);
+      }
 
       // Mapeamento de Melhor Dia Histórico de Compra por EAN (menor média de preço registrada)
       const melhorDiaPorEanMap = new Map();
@@ -6141,6 +6188,15 @@ function belapedEndpoints(db) {
         });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       sotonCarrinhoStatus.emAndamento = true;
       sotonCarrinhoStatus.total = itensParaAdicionar.length;
       sotonCarrinhoStatus.atual = 0;
@@ -6353,6 +6409,15 @@ function belapedEndpoints(db) {
           success: false,
           message: 'Nenhum produto vencedor na Divimed para adicionar ao carrinho no momento (ou itens bloqueados).'
         });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       divimedCarrinhoStatus.emAndamento = true;
@@ -6634,6 +6699,15 @@ function belapedEndpoints(db) {
         });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       distrimedImportStatus.emAndamento = true;
       distrimedImportStatus.mensagem = 'Iniciando robô Distrimed...';
       distrimedImportStatus.iniciadoEm = new Date().toISOString();
@@ -6829,6 +6903,15 @@ function belapedEndpoints(db) {
 
       if (itensParaAdicionar.length === 0) {
         return res.status(400).json({ success: false, message: 'Nenhum produto vencedor na DPC para adicionar ao carrinho no momento (ou itens bloqueados).' });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       dpcCarrinhoStatus.emAndamento = true;
@@ -7029,6 +7112,15 @@ function belapedEndpoints(db) {
         return res.status(400).json({ success: false, message: 'Nenhum produto vencedor na Profarma para adicionar ao carrinho no momento (ou itens bloqueados).' });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       profarmaCarrinhoStatus.emAndamento = true;
       profarmaCarrinhoStatus.total = itensParaAdicionar.length;
       profarmaCarrinhoStatus.atual = 0;
@@ -7225,6 +7317,15 @@ function belapedEndpoints(db) {
 
       if (itensParaAdicionar.length === 0) {
         return res.status(400).json({ success: false, message: 'Nenhum produto vencedor no Martins para adicionar ao carrinho no momento (ou itens bloqueados).' });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       martinsCarrinhoStatus.emAndamento = true;
@@ -7425,6 +7526,15 @@ function belapedEndpoints(db) {
         return res.status(400).json({ success: false, message: 'Nenhum produto vencedor na Oriente Farma para adicionar ao carrinho no momento (ou itens bloqueados).' });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       orienteCarrinhoStatus.emAndamento = true;
       orienteCarrinhoStatus.total = itensParaAdicionar.length;
       orienteCarrinhoStatus.atual = 0;
@@ -7605,6 +7715,15 @@ function belapedEndpoints(db) {
         return res.status(400).json({ success: false, message: 'Nenhum produto da Panpharma elegível para montagem do carrinho.' });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       panpharmaCarrinhoStatus.emAndamento = true;
       panpharmaCarrinhoStatus.total = itensParaAdicionar.length;
       panpharmaCarrinhoStatus.atual = 0;
@@ -7731,6 +7850,15 @@ function belapedEndpoints(db) {
         return res.status(400).json({ success: false, message: 'Nenhum produto da MG Medicamentos elegível para montagem do carrinho.' });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       mgmedicamentosCarrinhoStatus.emAndamento = true;
       mgmedicamentosCarrinhoStatus.total = itensParaAdicionar.length;
       mgmedicamentosCarrinhoStatus.atual = 0;
@@ -7852,6 +7980,15 @@ function belapedEndpoints(db) {
 
       if (!itensParaAdicionar || itensParaAdicionar.length === 0) {
         return res.status(400).json({ success: false, message: 'Nenhum produto da Stockfarma elegível para montagem do carrinho.' });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       stockfarmaCarrinhoStatus.emAndamento = true;
@@ -7977,6 +8114,15 @@ function belapedEndpoints(db) {
         return res.status(400).json({ success: false, message: 'Nenhum produto da Orgafarma elegível para montagem do carrinho.' });
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+      }
+
       orgafarmaCarrinhoStatus.emAndamento = true;
       orgafarmaCarrinhoStatus.total = itensParaAdicionar.length;
       orgafarmaCarrinhoStatus.atual = 0;
@@ -8098,6 +8244,15 @@ function belapedEndpoints(db) {
 
       if (!itensParaAdicionar || itensParaAdicionar.length === 0) {
         return res.status(400).json({ success: false, message: 'Nenhum produto da Farmix elegível para montagem do carrinho.' });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       farmixCarrinhoStatus.emAndamento = true;
@@ -8226,6 +8381,15 @@ function belapedEndpoints(db) {
 
       if (!itensParaAdicionar || itensParaAdicionar.length === 0) {
         return res.status(400).json({ success: false, message: 'Nenhum produto do Hympar Hub elegível para montagem do carrinho.' });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade — sem eansForcados, duplicados
+      // pendentes respondem 409 e a montagem nem começa.
+      const checagemDup = aplicarVerificacaoDuplicidadeCarrinho(req, res, itensParaAdicionar);
+      if (!checagemDup.prosseguir) return;
+      itensParaAdicionar = checagemDup.itens;
+      if (itensParaAdicionar.length === 0) {
+        return res.status(400).json({ success: false, message: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
       }
 
       hymparCarrinhoStatus.emAndamento = true;
@@ -8479,6 +8643,38 @@ function belapedEndpoints(db) {
   };
 
   /**
+   * POST /api/belaped/verificar-duplicidade-carrinho
+   * Fase 4 (Issue #37): verifica se os itens do carrinho já foram pedidos ou
+   * já chegaram nos últimos N dias (janela padrão de 14 dias).
+   * Body: { itens: [{ ean, descricao, quantidade }], eansForcados?: string[],
+   *         janelaDias?: number, incluirDigifarma?: boolean }
+   * - `incluirDigifarma: false` pula a leitura do Firebird (só SQLite).
+   * - Com `incluirDigifarma` (padrão), lê também CAB_NOTAS/ITEM_NOTAS no
+   *   Digifarma (SOMENTE SELECT); se o Digifarma estiver fora do ar, o
+   *   relatório sai mesmo assim com fontes.digifarma = 'indisponivel'.
+   * Nunca grava nada: é uma consulta de verificação.
+   */
+  router.post('/verificar-duplicidade-carrinho', async (req, res) => {
+    try {
+      const corpo = (req && req.body) || {};
+      const itens = Array.isArray(corpo.itens) ? corpo.itens : [];
+      if (itens.length === 0) {
+        return res.status(400).json({ success: false, error: 'Informe ao menos um item com EAN para verificar.' });
+      }
+      const janelaDias = corpo.janelaDias != null ? Number(corpo.janelaDias) : undefined;
+      const eansForcados = Array.isArray(corpo.eansForcados) ? corpo.eansForcados : [];
+      const incluirDigifarma = corpo.incluirDigifarma !== false;
+      const relatorio = incluirDigifarma
+        ? await duplicidadeService.verificarDuplicidadeCarrinhoCompleto(db, itens, { janelaDias, eansForcados })
+        : duplicidadeService.verificarDuplicidadeCarrinho(db, itens, { janelaDias, eansForcados });
+      return res.json({ success: true, duplicidade: relatorio });
+    } catch (err) {
+      console.error('[BelaPed] Erro em verificar-duplicidade-carrinho:', err.message);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  /**
    * POST /api/belaped/montar-todos-carrinhos
    * Orquestrador sequencial que monta os carrinhos robô a robô
    */
@@ -8500,6 +8696,23 @@ function belapedEndpoints(db) {
           success: false,
           error: 'Nenhum carrinho com itens informado para montagem.'
         });
+      }
+
+      // Fase 4 (Issue #37): anti-duplicidade sobre todos os itens da fila.
+      // Sem eansForcados, duplicados pendentes respondem 409 e nada começa.
+      const checagemTodos = aplicarVerificacaoDuplicidadeCarrinho(req, res, carrinhosValidos.flatMap((c) => c.itens || []));
+      if (!checagemTodos.prosseguir) return;
+      if (checagemTodos.removidos.length > 0) {
+        const eansRemovidos = new Set(checagemTodos.removidos.map((it) => String(it.ean || '').replace(/\D/g, '')));
+        for (const c of carrinhosValidos) {
+          c.itens = (c.itens || []).filter((it) => !eansRemovidos.has(String(it.ean || '').replace(/\D/g, '')));
+        }
+        const aindaValidos = carrinhosValidos.filter((c) => Array.isArray(c.itens) && c.itens.length > 0);
+        if (aindaValidos.length === 0) {
+          return res.status(400).json({ success: false, error: 'Todos os itens são duplicados e nenhum foi confirmado para entrar no carrinho.' });
+        }
+        carrinhosValidos.length = 0;
+        carrinhosValidos.push(...aindaValidos);
       }
 
       todosCarrinhosStatus.emAndamento = true;

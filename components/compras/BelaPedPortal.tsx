@@ -71,6 +71,7 @@ import { useToast } from '../ToastContext';
 import PedidosTab from './BelaPedPedidosTab';
 import BelaPedEconomiaModal from './BelaPedEconomiaModal';
 import BelaPedConfirmacaoModal from './BelaPedConfirmacaoModal';
+import BelaPedDuplicidadeModal from './BelaPedDuplicidadeModal';
 import BelaPedResumoTremor from './BelaPedResumoTremor';
 import BelaPedSimuladorGiro from './BelaPedSimuladorGiro';
 import { BelaPedRobotMonitor } from './BelaPedRobotMonitor';
@@ -1296,6 +1297,14 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
     carrinho?: any;
     prazo?: string;
   } | null>(null);
+  // Fase 4 (Issue #37): alerta de duplicidade pendente — origem da montagem
+  // ('montar-todos' ou 'montar-carrinho'), carrinho (só no individual) e o
+  // relatório da verificação. Duplicados começam desmarcados na modal.
+  const [duplicidadePendente, setDuplicidadePendente] = useState<{
+    origem: 'montar-todos' | 'montar-carrinho';
+    carrinho?: any;
+    relatorio: any;
+  } | null>(null);
   // Trava de duplo clique na montagem do carrinho da aba na Modal Unificada "Ver Carrinhos"
   const [montandoCarrinhoAba, setMontandoCarrinhoAba] = useState(false);
   const [distribuidoraComprando, setDistribuidoraComprando] = useState<string | null>(null);
@@ -2508,8 +2517,31 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
       dataVencimentoBR: String(p.dataVencimentoBR || p.dataVencimento || '')
     }));
 
+  // Fase 4 (Issue #37): verifica duplicidade dos itens no backend (janela de
+  // 14 dias). Retorna o relatório ou null quando a verificação falha — nesse
+  // caso a montagem segue e o backend re-verifica antes de acionar o robô.
+  const verificarDuplicidadeItens = async (itens: any[]) => {
+    try {
+      const res = await fetch('/api/belaped/verificar-duplicidade-carrinho', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itens: (itens || []).map((it: any) => ({
+            ean: it.ean || it.ean_substituto || '',
+            descricao: it.descricao || '',
+            quantidade: Number(it.quantidade) || 1
+          }))
+        })
+      });
+      const data = await res.json();
+      return data?.duplicidade || null;
+    } catch (e) {
+      return null;
+    }
+  };
+
   // Montar o carrinho de uma distribuidora específica diretamente pela Modal Unificada "Ver Carrinhos"
-  const handleMontarCarrinhoDaAbaModal = async (carrinho: any, confirmado = false) => {
+  const handleMontarCarrinhoDaAbaModal = async (carrinho: any, confirmado = false, eansForcados: string[] = [], jaVerificado = false) => {
     if (!carrinho || !Array.isArray(carrinho.itens) || carrinho.itens.length === 0) {
       addToast('Carrinho vazio para montagem.', 'warning');
       return;
@@ -2530,6 +2562,15 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
       preco_2: Number(it.segundoPreco || it.precoSegundoColocado) || 0,
       preco_ult_compra: Number(it.precoUnitario) || 0
     }));
+
+    // Fase 4 (Issue #37): anti-duplicidade antes de acionar o robô.
+    if (!jaVerificado) {
+      const relatorio = await verificarDuplicidadeItens(payloadItens);
+      if (relatorio?.duplicados_pendentes?.length > 0) {
+        setDuplicidadePendente({ origem: 'montar-carrinho', carrinho, relatorio });
+        return;
+      }
+    }
 
     let endpoint = '';
     if (dist.includes('PROFARMA')) endpoint = '/api/belaped/montar-carrinho-profarma';
@@ -2556,9 +2597,15 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itens: payloadItens })
+        body: JSON.stringify({ itens: payloadItens, eansForcados })
       });
       const data = await res.json();
+      // Fase 4 (Issue #37): o backend pode devolver 409 quando itens mudaram
+      // entre a verificação e a montagem — abre a modal de duplicidade.
+      if (res.status === 409 && data.requerConfirmacao && data.duplicidade) {
+        setDuplicidadePendente({ origem: 'montar-carrinho', carrinho, relatorio: data.duplicidade });
+        return;
+      }
       if (res.ok && data.success) {
         addToast(data.message || `Robô montando carrinho na ${dist}! Acompanhe pelo monitor do robô.`, 'success');
       } else {
@@ -2667,7 +2714,7 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
 
   // ─── COMPRA DIRETA & ORQUESTRADOR DE CARRINHOS ──────────────────────────────
   // Dispara a montagem sequencial de todos os carrinhos otimizados
-  const handleMontarTodosCarrinhos = async (confirmado = false) => {
+  const handleMontarTodosCarrinhos = async (confirmado = false, eansForcados: string[] = [], jaVerificado = false) => {
     if (!confirmado) {
       if (carrinhosOtimizados.length === 0) {
         addToast('Nenhum carrinho otimizado disponível. Execute a otimização primeiro.', 'warning');
@@ -2683,14 +2730,31 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         return;
       }
 
+      // Fase 4 (Issue #37): anti-duplicidade sobre todos os itens da fila.
+      if (!jaVerificado) {
+        const todosItens = carrinhosOtimizados.flatMap((c: any) => c.itens || []);
+        const relatorio = await verificarDuplicidadeItens(todosItens);
+        if (relatorio?.duplicados_pendentes?.length > 0) {
+          setDuplicidadePendente({ origem: 'montar-todos', relatorio });
+          return;
+        }
+      }
+
       setMontandoTodosCarrinhos(true);
       const res = await fetch('/api/belaped/montar-todos-carrinhos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ carrinhos: carrinhosOtimizados })
+        body: JSON.stringify({ carrinhos: carrinhosOtimizados, eansForcados })
       });
 
       const data = await res.json();
+      // Fase 4 (Issue #37): o backend pode devolver 409 quando itens mudaram
+      // entre a verificação e a montagem — abre a modal de duplicidade.
+      if (res.status === 409 && data.requerConfirmacao && data.duplicidade) {
+        setDuplicidadePendente({ origem: 'montar-todos', relatorio: data.duplicidade });
+        setMontandoTodosCarrinhos(false);
+        return;
+      }
       if (!res.ok || !data.success) {
         addToast(data.error || data.message || 'Erro ao iniciar montagem de carrinhos.', 'error');
         setMontandoTodosCarrinhos(false);
@@ -10365,6 +10429,26 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
               void handleMontarCarrinhoDaAbaModal(pendente.carrinho, true).then(() => setConfirmacaoPendente(null));
             } else {
               void handleMontarTodosCarrinhos(true).then(() => setConfirmacaoPendente(null));
+            }
+          }}
+        />
+      )}
+
+      {/* ─── MODAL DE ALERTA DE DUPLICIDADE (FASE 4 — ISSUE #37) ─── */}
+      {duplicidadePendente && (
+        <BelaPedDuplicidadeModal
+          aberto={duplicidadePendente !== null}
+          relatorio={duplicidadePendente.relatorio}
+          enviando={duplicidadePendente.origem === 'montar-todos' ? montandoTodosCarrinhos : montandoCarrinhoAba}
+          onCancelar={() => setDuplicidadePendente(null)}
+          onConfirmar={(eansForcados) => {
+            const pendente = duplicidadePendente;
+            setDuplicidadePendente(null);
+            if (!pendente) return;
+            if (pendente.origem === 'montar-todos') {
+              void handleMontarTodosCarrinhos(true, eansForcados, true);
+            } else {
+              void handleMontarCarrinhoDaAbaModal(pendente.carrinho, true, eansForcados, true);
             }
           }}
         />

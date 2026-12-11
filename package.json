@@ -16,7 +16,8 @@
     "test:regressao": "node --experimental-strip-types --test tests/belaped-compra-segura.test.js tests/belaped-checkout.test.js tests/digifarma-xml-mirror-entrada.test.js",
     "test:fase3": "node --experimental-strip-types --test tests/pricing-margins.test.js",
     "test:ifood": "node --experimental-strip-types --test tests/ifood-api.test.js tests/ifood-catalog-import.test.js tests/ifood-new-products.test.js",
-    "test:ifood-delta": "node --experimental-strip-types --test tests/ifood-delta-sync.test.js"
+    "test:ifood-delta": "node --experimental-strip-types --test tests/ifood-delta-sync.test.js",
+    "test:duplicidade": "node --experimental-strip-types --test tests/compras-duplicidade.test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
