@@ -1434,6 +1434,36 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 - Issue #37 (Fase 4 do plano, anti-duplicidade) `caju-in-progress` no chat principal; Issue #36 (Fase 6 do plano, motores integrados) `caju-todo`, BLOQUEADA até o merge da Fase 4 — a vigia não inicia a Fase 6 antes disso.
 - Nenhuma PR com `needs-fix`; nenhuma outra Issue `caju-todo` liberada. Main em `f2950102`.
 
+### Entrada 26 — Fase 4 do plano (Issue #37): serviço unificado anti-duplicidade e correção de bugs silenciosos — PR #39 — 10/12/2026
+
+### O que foi feito
+
+- Issue #37 assumida (label `caju-todo` → `caju-in-progress`); branch `muse/fase4-antiduplicidade` a partir da main `f2950102`.
+- Novo `backend/services/compras-duplicidade.service.js`: serviço puro de verificação de duplicidade — pedidos, chegadas e equivalentes em janela de 14 dias.
+- `backend/belaped-endpoints.js`: correção de bug silencioso + novo endpoint `POST /api/belaped/verificar-duplicidade-carrinho` + integração do gancho de duplicidade em 15 pontos.
+- `backend/services/promo-watcher.service.js`: correção de bug silencioso.
+- `backend/belaped-pesquisa-global.js`: gancho de duplicidade atualizado.
+- Novo `components/compras/BelaPedDuplicidadeModal.tsx`: modal de alerta de duplicidade, integrada ao `BelaPedPortal.tsx` nos dois fluxos.
+- Novo `tests/compras-duplicidade.test.js` (~17 testes por inspeção) e script `test:duplicidade` no `package.json`.
+- PR #39 aberta (`Closes #37`), commit único `e738cd65`, label `ready-for-review`.
+
+### Decisões e porquês
+
+- Serviço puro e isolado, sem mexer em `belaped-robot-*.js`, conforme a regra do plano; nunca escreve direto em `CAB_NOTAS`/`ITEM_NOTAS` — só leitura/verificação.
+- Janela de 14 dias para pedidos, chegadas e equivalentes, alinhada ao escopo da Fase 4 do plano.
+- A trava de carrinho BelaPed continua somente em memória (pendência conhecida, fora desta fase).
+
+### Validação (e o limite dela)
+
+- O implementador rodou `node --check` uma vez em `backend/belaped-endpoints.js` (passou) — só checagem de sintaxe.
+- Nenhum teste foi executado e nenhum build foi rodado localmente. Validação real fica para você: `npm run test:duplicidade` e `npm run build`.
+- Smoke test do endpoint com e sem `incluirDigifarma`, e teste da modal nos dois fluxos.
+
+### Pendências / decisões para você
+
+- Decidir se o Delta Sync deve pular itens `PENDENTE_REVISAO`/`REJEITADO` (levantado na Entrada 24, fora do escopo desta fase).
+- Com a #39 mergada, a Issue #36 (Fase 6 do plano, motores integrados) deixa de estar bloqueada pela Fase 4 — a fila segue para ela.
+
 ---
 
 ## Respostas do Antigravity
