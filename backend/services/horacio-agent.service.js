@@ -16,6 +16,9 @@ let comprasPedidosService = null;
 let comprasCotacoesService = null;
 let whatsappService = null;
 let baileysComprasService = null;
+// Issue #36 (Fase 6): motores integrados — Horácio enxergando pedidos,
+// chegadas via NF e equivalentes (serviço unificado da Fase 4).
+let motoresIntegradosService = null;
 
 function getDb(dbInstance) {
   return (dbInstance && typeof dbInstance.prepare === 'function') ? dbInstance : defaultDb;
@@ -39,6 +42,9 @@ function carregarServicos() {
   }
   if (!baileysComprasService) {
     try { baileysComprasService = require('../baileys-compras-service'); } catch(e) {}
+  }
+  if (!motoresIntegradosService) {
+    try { motoresIntegradosService = require('./motores-integrados.service'); } catch(e) {}
   }
 }
 
@@ -392,6 +398,22 @@ async function analisarOfertasEmTempoReal(dadosOferta, db = null) {
 
     if (validacao.invalido) return null;
 
+    // Fase 6 (Issue #36): não alerta o administrador sobre oferta de item
+    // já pedido, já chegado via NF ou coberto por equivalente (Fase 4, 14d).
+    const eanOferta = validacao.ean || dadosOferta.ean || null;
+    if (eanOferta && motoresIntegradosService) {
+      try {
+        const verif = motoresIntegradosService.verificarLote(dbInst, [{ ean: eanOferta, descricao: dadosOferta.produtoNome }], { janelaDias: 14 });
+        const rel = verif.porEan.get(String(eanOferta).replace(/\D/g, ''));
+        if (rel && rel.duplicado) {
+          console.log(`[HoracioAgent] Fase 6: oferta ignorada (${rel.status}/${rel.match_tipo}): ${dadosOferta.produtoNome}`);
+          return null;
+        }
+      } catch (eFase6) {
+        // Segue sem o bloqueio; a análise não pode quebrar por isso.
+      }
+    }
+
     // 2. Busca informações de estoque, Curva ABC e vendas no cache
     let dadosEstoque = null;
     try {
@@ -640,6 +662,8 @@ async function executarConsolidacaoHorarioCorte(db = null, options = {}) {
       const itensSugeridos = [];
       let totalSug = 0;
       let economiaTotalDist = 0;
+      // Fase 6 (Issue #36): ofertas puladas por já estarem pedidas/chegadas.
+      const puladosDistribuidor = [];
 
       for (const ofr of listaOfertas) {
         // Regra de Ouro do Horácio: ignora produtos inativos nos últimos 10 meses
@@ -648,6 +672,21 @@ async function executarConsolidacaoHorarioCorte(db = null, options = {}) {
         // Ignora termos espúrios ou frases sem identificação de produto no catálogo
         if (!ofr.produto_id && !ofr.ean && (!ofr.descontoPercentual || ofr.descontoPercentual <= 0)) continue;
         if (comprasMineracaoService?.isApenasEmbalagemOuQuantidade && comprasMineracaoService.isApenasEmbalagemOuQuantidade(ofr.produtoNome)) continue;
+
+        // Fase 6 (Issue #36): não sugere o que já foi pedido, já chegou via
+        // NF ou está coberto por equivalente (Fase 4, 14 dias — anotação
+        // feita em listarOportunidades). Conta os pulados no relatório.
+        if (ofr.duplicidade_coberto) {
+          puladosDistribuidor.push({
+            ean: ofr.ean || null,
+            produtoNome: ofr.produtoNome || ofr.produto_nome || '',
+            status: ofr.duplicidade_status || null,
+            match_tipo: ofr.duplicidade_match_tipo || null,
+            motivo: ofr.duplicidade_motivo || null,
+            distribuidora: ofr.duplicidade_distribuidora || null
+          });
+          continue;
+        }
 
         let precoOf = ofr.precoOfertado || 0;
         if (precoOf <= 0) continue;
@@ -808,6 +847,12 @@ async function executarConsolidacaoHorarioCorte(db = null, options = {}) {
         return `• *${i.produtoNome}* [${i.tipo}] | Hist: R$ ${i.precoHistorico.toFixed(2)} | *Hoje: R$ ${i.precoOfertado.toFixed(2)}* | Sug: *${i.qtdSugerida} un* | ${i.motivo}${prev} | *Econ: R$ ${i.economiaEstimadaValor.toFixed(2)}*`;
       }).join('\n');
 
+      // Fase 6 (Issue #36): registra no relatório o que foi ignorado por já
+      // estar pedido/chegado, para o administrador ver que não sumiu.
+      const linhasPulados = puladosDistribuidor.length > 0
+        ? `\n\n*Ignorados (já pedidos ou já chegaram):*\n${puladosDistribuidor.slice(0, 5).map(p => `• ${p.produtoNome}${p.motivo ? ` — ${p.motivo}` : ''}`).join('\n')}${puladosDistribuidor.length > 5 ? `\n• ... e mais ${puladosDistribuidor.length - 5}` : ''}`
+        : '';
+
       const mensagemFormatada = `
 *RESUMO EXECUTIVO DO FORNECEDOR*
 * *Distribuidor/Representante:* ${distribuidor}
@@ -815,7 +860,7 @@ async function executarConsolidacaoHorarioCorte(db = null, options = {}) {
 * *Impacto no Orçamento do Mês:* ${orcamentoTexto}
 
 *Produtos Sugeridos:*
-${tabelaLinhas}
+${tabelaLinhas}${linhasPulados}
 
 *STATUS DE URGÊNCIA:*
 * *${statusUrgencia}*
@@ -865,13 +910,18 @@ https://app.drogariabelafarma.com.br
         pedidoMinimo,
         statusUrgencia,
         mensagemFormatada,
-        itens: itensSugeridos
+        itens: itensSugeridos,
+        // Fase 6 (Issue #36): ofertas que já estavam pedidas/chegadas.
+        puladosDuplicidade: puladosDistribuidor,
+        totalPuladosDuplicidade: puladosDistribuidor.length
       });
     }
 
     return {
       success: true,
       totalRelatorios: relatoriosGerados.length,
+      // Fase 6 (Issue #36): total de ofertas ignoradas por já estarem pedidas/chegadas.
+      totalPuladosDuplicidade: relatoriosGerados.reduce((s, r) => s + (r.totalPuladosDuplicidade || 0), 0),
       relatorios: relatoriosGerados
     };
 

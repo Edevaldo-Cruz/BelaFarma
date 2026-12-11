@@ -28,6 +28,15 @@ try {
   // Opcional
 }
 
+// Issue #36 (Fase 6): motores integrados — oportunidades enxergando pedidos,
+// chegadas via NF e equivalentes (serviço unificado da Fase 4).
+let motoresIntegradosService = null;
+try {
+  motoresIntegradosService = require('./motores-integrados.service');
+} catch (e) {
+  // Opcional: sem o serviço, as oportunidades seguem sem anotação.
+}
+
 function getDb(dbInstance) {
   if (dbInstance && typeof dbInstance.prepare === 'function') return dbInstance;
   try {
@@ -3054,6 +3063,22 @@ function listarOportunidades(dbOrFiltros = {}, talvezFiltros = {}) {
     filteredItems.sort((a, b) => b.descontoPercentual - a.descontoPercentual);
   }
 
+  // Fase 6 (Issue #36): as oportunidades passam a enxergar o que já foi
+  // pedido, o que já chegou via NF e a cobertura por equivalentes (Fase 4,
+  // 14 dias). Por padrão só anota (`duplicidade_*`); `filtros.apenasLivres`
+  // esconde os já cobertos. Desligar com `filtros.comDuplicidade = false`.
+  if (filtros.comDuplicidade !== false && motoresIntegradosService) {
+    try {
+      const anotacao = motoresIntegradosService.anotarDuplicidadeEmItens(db, filteredItems, { janelaDias: 14 });
+      filteredItems = anotacao.itens;
+    } catch (e) {
+      // Segue sem anotação; a lista de oportunidades não pode quebrar.
+    }
+  }
+  if (filtros.apenasLivres) {
+    filteredItems = filteredItems.filter(i => !i.duplicidade_coberto);
+  }
+
   return filteredItems;
 }
 
@@ -3083,6 +3108,7 @@ function obterRankingOportunidades(dbOrOptions = {}, talvezOptions = {}) {
     apenasComDesconto: options.apenasComDesconto !== false,
     status: options.status || null,
     apenasBonificadas: options.apenasBonificadas || false,
+    apenasLivres: options.apenasLivres || false,
     busca: options.busca || null,
     fornecedorId: options.fornecedorId || null
   });

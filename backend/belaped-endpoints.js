@@ -21,6 +21,9 @@ const comprasEquivalentesService = require('./services/compras-equivalentes.serv
 // Issue #37 (Fase 4): serviço unificado anti-duplicidade.
 const pesquisaGlobal = require('./belaped-pesquisa-global');
 const duplicidadeService = require('./services/compras-duplicidade.service');
+// Issue #36 (Fase 6): motores integrados — faltas, oportunidades e
+// equivalentes enxergando pedidos, chegadas via NF e equivalentes.
+const motoresIntegradosService = require('./services/motores-integrados.service');
 const fs = require('fs');
 const path = require('path');
 const { ProfarmaRobot } = require('./belaped-robot-profarma');
@@ -2085,6 +2088,35 @@ function belapedEndpoints(db) {
         };
       }).filter(Boolean);
 
+      // Fase 6 (Issue #36): motores integrados — cada falta passa a enxergar
+      // o que já foi pedido, o que já chegou via NF e a cobertura por
+      // equivalentes (serviço unificado da Fase 4, janela de 14 dias).
+      // Só acrescenta campos `duplicidade_*`; nunca remove os existentes.
+      // Quando coberto, `is_ja_pedido` passa a valer também para equivalente
+      // e para chegada via NF (antes só EAN exato em belaped_pedidos, 7 dias).
+      let resumoDuplicidadeFaltas = null;
+      try {
+        const anotacao = motoresIntegradosService.anotarDuplicidadeEmItens(db, items, { janelaDias: 14 });
+        resumoDuplicidadeFaltas = anotacao.resumo;
+        for (const it of items) {
+          if (!it.duplicidade_coberto) continue;
+          it.is_ja_pedido = true;
+          it.ja_pedido_detalhe = {
+            automatico: true,
+            status: it.duplicidade_status,
+            match_tipo: it.duplicidade_match_tipo,
+            distribuidora: it.duplicidade_distribuidora || null,
+            data: it.duplicidade_data || null,
+            numero_pedido: it.duplicidade_numero_pedido_portal || it.duplicidade_numero_pedido || null,
+            numero_nf: it.duplicidade_numero_nf || null,
+            data_chegada: it.duplicidade_data_chegada || null,
+            motivo: it.duplicidade_motivo || null
+          };
+        }
+      } catch (eFase6) {
+        console.warn('[BelaPed] Aviso Fase 6 (faltas-7d): anotação de duplicidade indisponível:', eFase6.message);
+      }
+
       // Sistema de Rankeamento Estratégico: Primeiras posições para Produtos Desejados e Alto Giro + Risco de Ruptura
       const pesoPrioridade = { P1: 1, P2: 2, P3: 3, P4: 4 };
       items.forEach(it => {
@@ -2183,6 +2215,7 @@ function belapedEndpoints(db) {
         equalizar_ativo: equalizarAtivo,
         teto_max_unidades: tetoMaxUnidades,
         total_orcado_7d: Number(totalOrcado7d.toFixed(2)),
+        resumo_duplicidade: resumoDuplicidadeFaltas,
         resumo_distribuidoras: resumoDistribuidoras,
         items,
         itens_avulsos: avulsosEnriquecidos,
@@ -10360,8 +10393,10 @@ function belapedEndpoints(db) {
     try {
       const id = parseInt(req.params.id, 10);
       if (!id) return res.status(400).json({ success: false, error: 'ID de campanha inválido.' });
-      const { itens } = req.body || {};
-      const resultado = await promoWatcher.enviarCampanhaParaCarrinho(db, id, itens || null);
+      const { itens, forcarEans } = req.body || {};
+      // Fase 6 (Issue #36): re-verificação de duplicidade na hora de enviar;
+      // `forcarEans` permite enviar mesmo assim um EAN confirmado pelo usuário.
+      const resultado = await promoWatcher.enviarCampanhaParaCarrinho(db, id, itens || null, { forcarEans: Array.isArray(forcarEans) ? forcarEans : [] });
       res.json({ success: Boolean(resultado.sucesso), ...resultado });
     } catch (err) {
       console.error('[PromoWatcher] Erro ao enviar campanha ao carrinho:', err.message);

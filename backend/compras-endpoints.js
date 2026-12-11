@@ -23,6 +23,9 @@ const comprasAprovacaoService = require('./services/compras-aprovacao.service');
 const comprasPedidosService = require('./services/compras-pedidos.service');
 const comprasEquivalentesService = require('./services/compras-equivalentes.service');
 const comprasComparadorService = require('./services/compras-comparador-cotacoes.service');
+// Issue #36 (Fase 6): motores integrados — triagem enxergando pedidos,
+// chegadas via NF e equivalentes (serviço unificado da Fase 4).
+const motoresIntegradosService = require('./services/motores-integrados.service');
 
 // Serviço WhatsApp Baileys Compras
 let baileysComprasService = null;
@@ -398,6 +401,7 @@ module.exports = (db) => {
         busca: busca || null,
         apenasComDesconto: apenas_com_desconto === 'true' || apenas_com_desconto === '1',
         apenasHoje: apenasHojeBool,
+        apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
         limite: limite ? parseInt(limite, 10) : 50,
         offset: offset ? parseInt(offset, 10) : 0
       });
@@ -413,6 +417,7 @@ module.exports = (db) => {
             busca: busca || null,
             apenasComDesconto: apenas_com_desconto === 'true' || apenas_com_desconto === '1',
             apenasHoje: apenasHojeBool,
+            apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
             limite: limite ? parseInt(limite, 10) : 50,
             offset: offset ? parseInt(offset, 10) : 0
           });
@@ -435,6 +440,7 @@ module.exports = (db) => {
         busca: busca || null,
         apenasComDesconto: apenas_com_desconto === 'true' || apenas_com_desconto === '1',
         apenasHoje: apenasHojeBool,
+        apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
         limite: limite ? parseInt(limite, 10) : 50,
         offset: offset ? parseInt(offset, 10) : 0
       });
@@ -447,6 +453,7 @@ module.exports = (db) => {
           busca: busca || null,
           apenasComDesconto: apenas_com_desconto === 'true' || apenas_com_desconto === '1',
           apenasHoje: apenasHojeBool,
+          apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
           limite: limite ? parseInt(limite, 10) : 50,
           offset: offset ? parseInt(offset, 10) : 0
         });
@@ -468,6 +475,7 @@ module.exports = (db) => {
         fornecedorId: fornecedor_id || null,
         busca: busca || null,
         apenasHoje: apenasHojeBool,
+        apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
         apenasComDesconto: apenas_com_desconto !== 'false' && apenas_com_desconto !== '0',
         apenasBonificadas: apenas_bonificadas === 'true' || apenas_bonificadas === '1',
         limite: limite ? parseInt(limite, 10) : 20
@@ -490,6 +498,7 @@ module.exports = (db) => {
         busca: busca || null,
         apenasBonificadas: true,
         apenasHoje: apenasHojeBool,
+        apenasLivres: req.query.apenas_livres === 'true' || req.query.apenas_livres === '1',
         limite: limite ? parseInt(limite, 10) : 50,
         offset: offset ? parseInt(offset, 10) : 0
       });
@@ -1684,6 +1693,17 @@ module.exports = (db) => {
         });
       }
       const decisoes = lerDecisoesSessao(row.id);
+      const itensSessao = JSON.parse(row.itens_json || '[]');
+      // Fase 6 (Issue #36): a triagem passa a enxergar o que já foi pedido,
+      // o que já chegou via NF e a cobertura por equivalentes (Fase 4, 14 dias).
+      // Anotação na leitura (sempre fresca); não altera a sessão gravada.
+      let resumoDuplicidadeTriagem = null;
+      try {
+        const anotacao = motoresIntegradosService.anotarDuplicidadeEmItens(db, itensSessao, { janelaDias: 14 });
+        resumoDuplicidadeTriagem = anotacao.resumo;
+      } catch (eFase6) {
+        console.warn('[Compras-Endpoints] Aviso Fase 6 (triagem-faltas): anotação de duplicidade indisponível:', eFase6.message);
+      }
       res.json({
         success: true,
         sessao: {
@@ -1691,9 +1711,10 @@ module.exports = (db) => {
           criadoEm: row.criado_em,
           atualizadoEm: row.atualizado_em,
           portaisResumo: row.portais_resumo ? JSON.parse(row.portais_resumo) : {},
-          itens: JSON.parse(row.itens_json || '[]')
+          itens: itensSessao
         },
-        decisoes
+        decisoes,
+        resumo_duplicidade: resumoDuplicidadeTriagem
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -1729,7 +1750,37 @@ module.exports = (db) => {
         String(usuario || ''),
         now
       );
-      res.json({ success: true, atualizadoEm: now });
+      // Fase 6 (Issue #36): ao decidir COMPRAR, avisa se o item já foi pedido,
+      // já chegou via NF ou está coberto por equivalente (Fase 4, 14 dias).
+      // Não bloqueia a decisão — o comprador decide; a UI mostra o aviso.
+      let duplicidadeDecisao = null;
+      let avisoDuplicidade = null;
+      if (comprar) {
+        try {
+          const { itens: anotados } = motoresIntegradosService.anotarDuplicidadeEmItens(
+            db,
+            [{ ean: String(ean) }],
+            { janelaDias: 14 }
+          );
+          const an = anotados[0];
+          if (an && an.duplicidade_coberto) {
+            duplicidadeDecisao = {
+              status: an.duplicidade_status,
+              match_tipo: an.duplicidade_match_tipo,
+              distribuidora: an.duplicidade_distribuidora || null,
+              data: an.duplicidade_data || null,
+              numero_pedido: an.duplicidade_numero_pedido_portal || an.duplicidade_numero_pedido || null,
+              numero_nf: an.duplicidade_numero_nf || null,
+              data_chegada: an.duplicidade_data_chegada || null,
+              motivo: an.duplicidade_motivo || null
+            };
+            avisoDuplicidade = an.duplicidade_motivo;
+          }
+        } catch (eFase6) {
+          console.warn('[Compras-Endpoints] Aviso Fase 6 (triagem decisao): verificação indisponível:', eFase6.message);
+        }
+      }
+      res.json({ success: true, atualizadoEm: now, duplicidade: duplicidadeDecisao, aviso: avisoDuplicidade });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

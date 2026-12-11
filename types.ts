@@ -1217,6 +1217,16 @@ export interface OportunidadeMinerada {
     cor: 'red' | 'amber' | 'emerald' | 'blue' | 'slate' | string;
     texto: string;
   };
+  // Fase 6 (Issue #36): situação anti-duplicidade (Fase 4, janela de 14 dias).
+  duplicidade_status?: 'em_transito' | 'recem_chegado' | 'livre' | 'sem_ean' | 'indisponivel' | null;
+  duplicidade_match_tipo?: 'ean_exato' | 'equivalente' | 'regra_ja_pedido' | null;
+  duplicidade_distribuidora?: string | null;
+  duplicidade_data?: string | null;
+  duplicidade_numero_pedido?: string | number | null;
+  duplicidade_numero_nf?: string | null;
+  duplicidade_data_chegada?: string | null;
+  duplicidade_motivo?: string | null;
+  duplicidade_coberto?: boolean;
 }
 
 export interface CotacaoItem {
