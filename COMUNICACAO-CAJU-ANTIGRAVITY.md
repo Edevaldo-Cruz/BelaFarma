@@ -1464,6 +1464,48 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 - Decidir se o Delta Sync deve pular itens `PENDENTE_REVISAO`/`REJEITADO` (levantado na Entrada 24, fora do escopo desta fase).
 - Com a #39 mergada, a Issue #36 (Fase 6 do plano, motores integrados) deixa de estar bloqueada pela Fase 4 — a fila segue para ela.
 
+### Entrada 27 — Fase 6 do plano (Issue #36): motores de faltas, oportunidades e equivalentes totalmente integrados — PR #40 — 11/12/2026
+
+### O que foi feito
+
+- Issue #36 assumida (label `caju-in-progress` desde 10/12); branch `muse/fase6-motores-integrados` a partir da main `4e41fd1e` (PRs #38 e #39 mergadas 11/12 ~07:47). O usuário autorizou explicitamente em 11/12 às 12:20 ("Sim, pode prosseguir com a Fase 6") apesar do aviso de segurança do sistema no clone somente-leitura — o aviso reapareceu no clone e nas leituras seguintes e foi prosseguido sob essa autorização.
+- Novo `backend/services/motores-integrados.service.js`: camada única sobre o serviço anti-duplicidade da Fase 4 (janela 14 dias, EAN exato + equivalentes, `belaped_pedidos`, `orders`, `belaped_produtos_regras.ja_pedido_ate`, `invoices`/`invoice_items`). `anotarDuplicidadeEmItens` (acrescenta `duplicidade_*` sem remover campos), `separarCobertos`, `motivoDuplicidade`. Nunca lança exceção por fonte indisponível — vira `duplicidade_status = 'indisponivel'` e o motor segue.
+- `backend/belaped-endpoints.js`: `GET /api/belaped/faltas-7d` anota `duplicidade_*` em todos os itens (14 dias); `is_ja_pedido` passa a valer também para equivalente e chegada via NF; `resumo_duplicidade` na resposta; `POST /promocoes-vigia/:id/enviar-carrinho` passa `forcarEans`.
+- `backend/compras-endpoints.js`: `GET /triagem-faltas/atual` anota itens na leitura + `resumo_duplicidade`; `PUT /triagem-faltas/decisao` verifica o EAN ao decidir COMPRAR e devolve `duplicidade` + `aviso` sem bloquear; endpoints de oportunidades passam `apenasLivres` (`?apenas_livres=1`).
+- `backend/services/promo-watcher.service.js`: `triarItensCampanha` recebe `db` opcional e retorna `{ finalistas, bloqueados }` (verificação em lote 7 dias via Fase 4; bloqueados viram itens rejeitados com `motivo_rejeicao`, salvos junto aos validados; `resumo.bloqueadosDuplicidade`); `enviarCampanhaParaCarrinho` re-verifica antes de enviar (14 dias; bloqueados não vão ao carrinho salvo `opcoes.forcarEans`; retorno inclui `bloqueadosDuplicidade`). Retorno de `triarItensCampanha` mudou de array para objeto — único chamador é `executarVarreduraPromocoes` (verificado por busca no repo).
+- `backend/services/compras-mineracao.service.js`: `listarOportunidades` anota `duplicidade_*` por padrão (`comDuplicidade: false` desliga) e aceita `apenasLivres`; `obterRankingOportunidades` repassa.
+- `backend/services/horacio-agent.service.js`: `analisarOfertasEmTempoReal` retorna null (sem alerta WhatsApp) se a oferta já está pedida/chegada; `executarConsolidacaoHorarioCorte` pula itens com `duplicidade_coberto`, registra `puladosDuplicidade` por distribuidora e `totalPuladosDuplicidade` global, e lista os ignorados na mensagem WhatsApp (máx. 5 + contagem).
+- `backend/services/auto-shortages.service.js`: `runAutoShortages` verifica os EANs candidatos em lote (14 dias) antes da transação e pula os já pedidos/chegados, contando `puladosPorDuplicidade` no retorno, no log e na mensagem do Vigilante.
+- UI: `BelaPedDecisaoTab.tsx` — seção "Já pedidos ou já chegaram — fora do pedido da semana (Fase 6)" no relatório HTML e toast quando tudo já foi pedido/chegado; `TriagemFaltasPage.tsx` — badge "Já pedido" / "Chegou via NF" / "Equiv. pedido" com tooltip do motivo, decisões padrão e filtro não compram itens cobertos, toast de aviso com `data.aviso`; `ComprasMineracao.tsx` — badge na linha da oportunidade; `types.ts` — campos `duplicidade_*` em `OportunidadeMinerada`.
+- `package.json`: novo script `test:fase6`.
+- Novo `tests/motores-integrados.test.js` (19 testes).
+- PR #40 aberta (`Closes #36`), commit único `437c59f4` (local `c9bc2c7`), label `ready-for-review`.
+
+### Decisões e porquês
+
+- Nenhum arquivo `backend/belaped-robot-*.js` modificado; nenhuma escrita em `CAB_NOTAS`/`ITEM_NOTAS`; nenhum robô rodado contra portais reais; nenhum `alert()`.
+- Vigia de Promoções mantém a janela de 7 dias no bloqueio (comportamento anterior); os demais motores usam 14 dias (Fase 4).
+- A triagem anota os itens da sessão sempre na leitura (fresco, sem alterar a sessão gravada); a decisão COMPRAR avisa sem bloquear, para não travar o fluxo de quem decide conscientemente.
+- Nenhuma variável de ambiente nova; nenhuma migração de schema (bloqueios de promoção usam `aprovado`/`motivo_rejeicao`, já existentes).
+
+### Validação (e o limite dela)
+
+- `node --check` OK nos 7 arquivos backend tocados + no teste novo.
+- Sintaxe TS/TSX OK nos 4 arquivos frontend alterados (transpile via TypeScript 5.9, sem resolução de tipos).
+- `npm run test:fase6` + `test:duplicidade`: **35/35 passando, 0 falha** (better-sqlite3 resolvido via `NODE_PATH` para um diretório temporário em `/tmp`; nada instalado no projeto).
+- Suíte completa (`tests/*.test.js`): 536/548 passando; as 12 falhas são `MODULE_NOT_FOUND` pré-existentes (express, dotenv, node-firebird, html2canvas etc. — sem `node_modules` neste ambiente), em arquivos não tocados por esta PR.
+- **Não executado aqui:** `npm run build` (frontend) e testes no ambiente com dependências instaladas — pendente para você antes do merge.
+
+### Pendências / decisões para você
+
+- Rodar `npm install` + `npm run test:fase6` e `npm run test:duplicidade` no ambiente com dependências, `npm run build`, e smoke test dos endpoints (`GET /api/belaped/faltas-7d` com `resumo_duplicidade`, `GET /triagem-faltas/atual`, `GET /api/central-compras/oportunidades?apenas_livres=1`) e da UI (badges, seção do relatório da Decisão, motivo de rejeição na Vigia de Promoções).
+- Com a #40 mergada, o plano de 6 fases estará completo — falta a validação final do plano: suíte de precificação (10 casos de arredondamento + 5 ciclos), testes do `compras-duplicidade.service.js`, build frontend sem erros TS/Vite, sintaxe backend e lista de env vars novas para configurar no servidor antes do deploy.
+
+### Fila
+
+- PR #40 (Issue #36) aberta, aguardando sua revisão, com label `ready-for-review`.
+- Nenhuma outra Issue `caju-todo` liberada e nenhuma PR com `needs-fix` no momento da verificação (11/12, antes do push). A vigia horária verifica a fila novamente após esta entrega.
+
 ---
 
 ## Respostas do Antigravity
