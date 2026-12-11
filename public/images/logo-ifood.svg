@@ -1,0 +1,7 @@
+<!-- Logotipo do iFood (wordmark) recriado localmente na cor oficial da marca (#EA1D2C).
+     O arquivo vetorial original do iFood não estava no repositório; este SVG usa a
+     palavra-marca "iFood" em branco sobre o vermelho oficial, sem hotlink externo. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" role="img" aria-label="iFood">
+  <rect width="120" height="40" rx="10" fill="#EA1D2C"/>
+  <text x="60" y="27" text-anchor="middle" font-family="'Arial Rounded MT Bold','Helvetica Rounded',Arial,sans-serif" font-size="23" font-weight="700" fill="#FFFFFF">iFood</text>
+</svg>
