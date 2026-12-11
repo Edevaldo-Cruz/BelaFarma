@@ -1,9 +1,29 @@
 {
   "version": "1.2.6",
-  "commitHash": "0826f0e",
-  "commitMessage": "Merge pull request #34 from Edevaldo-Cruz/muse/ifood-fase4-novos-produtos",
-  "buildTime": "10/12/2026, 17:28:58",
+  "commitHash": "02cb059",
+  "commitMessage": "Merge pull request #39 from Edevaldo-Cruz/muse/fase4-antiduplicidade",
+  "buildTime": "11/12/2026, 07:45:31",
   "recentCommits": [
+    {
+      "hash": "02cb059",
+      "date": "11/12/2026",
+      "message": "Merge pull request #39 from Edevaldo-Cruz/muse/fase4-antiduplicidade"
+    },
+    {
+      "hash": "e738cd6",
+      "date": "10/12/2026",
+      "message": "Fase 4 (Issue #37): serviço unificado anti-duplicidade e correção de bugs silenciosos (Closes #37)"
+    },
+    {
+      "hash": "f295010",
+      "date": "10/12/2026",
+      "message": "build(frontend): atualiza dist com PR #32 (Fase 5 busca unificada, guias por distribuidora e triagem no BelaPed)"
+    },
+    {
+      "hash": "226c863",
+      "date": "10/12/2026",
+      "message": "Merge pull request #32 from Edevaldo-Cruz/muse/fase5-busca-ja-foi-pedido"
+    },
     {
       "hash": "0826f0e",
       "date": "10/12/2026",
@@ -15,6 +35,11 @@
       "message": "iFood Direto (Issue #25, Fase 4): descoberta de produtos novos por EAN, limpeza de títulos e fila de revisão (Closes #25)"
     },
     {
+      "hash": "47b3004",
+      "date": "10/12/2026",
+      "message": "Merge origin/main (872ae2bf) na branch Fase 5 (PR #32): resolve conflito preservando iFood/package.json/version.json da main"
+    },
+    {
       "hash": "872ae2b",
       "date": "10/12/2026",
       "message": "Merge pull request #33 from Edevaldo-Cruz/muse/ifood-fase2-catalog-import"
@@ -23,6 +48,11 @@
       "hash": "46a8600",
       "date": "10/12/2026",
       "message": "docs(agents): libera leitura de estoque, ultima compra, giro, faltas e pedidos para cotacoes do Caju"
+    },
+    {
+      "hash": "f4d357a",
+      "date": "10/12/2026",
+      "message": "fix(belaped): harmoniza busca unificada Fase 5 com main (PR #32 needs-fix)"
     },
     {
       "hash": "178ebb2",
@@ -70,39 +100,9 @@
       "message": "fix(ifood): integra sync-delta ao endpoints da Fase 1 e resolve conflitos com a main"
     },
     {
-      "hash": "ac4eb30",
+      "hash": "1c0d4f9",
       "date": "10/12/2026",
-      "message": "build(frontend): atualiza dist com PR #30 (Ruptura Critica na navegacao ERP)"
-    },
-    {
-      "hash": "48ea9f1",
-      "date": "10/12/2026",
-      "message": "Merge pull request #27 from Edevaldo-Cruz/muse/ifood-fase1-api-base"
-    },
-    {
-      "hash": "acad8fc",
-      "date": "10/12/2026",
-      "message": "Merge pull request #30 from Edevaldo-Cruz/muse/ui-integracao-ruptura-critica"
-    },
-    {
-      "hash": "1fb480c",
-      "date": "10/12/2026",
-      "message": "Merge pull request #29 from Edevaldo-Cruz/muse/smoke-test-producao"
-    },
-    {
-      "hash": "ce47b6a",
-      "date": "10/12/2026",
-      "message": "feat(erp): integra RupturaCriticaTabela na navegação com badge de alertas"
-    },
-    {
-      "hash": "13d63f7",
-      "date": "10/12/2026",
-      "message": "feat(erp): integra RupturaCriticaTabela na navegação com badge de alertas"
-    },
-    {
-      "hash": "1edd630",
-      "date": "10/12/2026",
-      "message": "test(qa): smoke test pos-deploy somente leitura (Closes #26)"
+      "message": "Fase 5 (Issue #31): guias por distribuidora, busca global Já foi pedido? e triagem no BelaPed"
     }
   ]
 }
