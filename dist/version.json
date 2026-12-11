@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "02cb059",
-  "commitMessage": "Merge pull request #39 from Edevaldo-Cruz/muse/fase4-antiduplicidade",
-  "buildTime": "11/12/2026, 07:45:31",
+  "commitHash": "4e41fd1",
+  "commitMessage": "build(frontend): atualiza dist com PR #39 (anti-duplicidade) e PR #38 (iFood Direto Fase 5 UI)",
+  "buildTime": "11/12/2026, 13:10:57",
   "recentCommits": [
+    {
+      "hash": "4e41fd1",
+      "date": "11/12/2026",
+      "message": "build(frontend): atualiza dist com PR #39 (anti-duplicidade) e PR #38 (iFood Direto Fase 5 UI)"
+    },
+    {
+      "hash": "f14dbf7",
+      "date": "11/12/2026",
+      "message": "Merge pull request #38 from Edevaldo-Cruz/muse/ifood-fase5-painel-ui"
+    },
     {
       "hash": "02cb059",
       "date": "11/12/2026",
@@ -13,6 +23,16 @@
       "hash": "e738cd6",
       "date": "10/12/2026",
       "message": "Fase 4 (Issue #37): serviço unificado anti-duplicidade e correção de bugs silenciosos (Closes #37)"
+    },
+    {
+      "hash": "6b4acd3",
+      "date": "10/12/2026",
+      "message": "feat(ifood): logo do iFood no cabeçalho da aba Integração Direta (Issue #35)"
+    },
+    {
+      "hash": "21c3a99",
+      "date": "10/12/2026",
+      "message": "feat(ifood): painel de Integração Direta, fila de revisão e logs em iFoodControl.tsx (Closes #35)"
     },
     {
       "hash": "f295010",
@@ -83,26 +103,6 @@
       "hash": "2af94b7",
       "date": "10/12/2026",
       "message": "Merge pull request #28 from Edevaldo-Cruz/muse/ifood-fase3-delta-sync"
-    },
-    {
-      "hash": "64ceeba",
-      "date": "10/12/2026",
-      "message": "feat(pdv): nova guia Indicacao por Sintomas com triagem hibrida e destaque de giro"
-    },
-    {
-      "hash": "2c1a6be",
-      "date": "10/12/2026",
-      "message": "feat(belaped): busca unificada de produtos pedidos (nome, EAN, principio ativo, corte e 1o vs 2o lugar)"
-    },
-    {
-      "hash": "e7ff96d",
-      "date": "10/12/2026",
-      "message": "fix(ifood): integra sync-delta ao endpoints da Fase 1 e resolve conflitos com a main"
-    },
-    {
-      "hash": "1c0d4f9",
-      "date": "10/12/2026",
-      "message": "Fase 5 (Issue #31): guias por distribuidora, busca global Já foi pedido? e triagem no BelaPed"
     }
   ]
 }
