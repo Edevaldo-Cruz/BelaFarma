@@ -17,7 +17,8 @@
     "test:fase3": "node --experimental-strip-types --test tests/pricing-margins.test.js",
     "test:ifood": "node --experimental-strip-types --test tests/ifood-api.test.js tests/ifood-catalog-import.test.js tests/ifood-new-products.test.js",
     "test:ifood-delta": "node --experimental-strip-types --test tests/ifood-delta-sync.test.js",
-    "test:duplicidade": "node --experimental-strip-types --test tests/compras-duplicidade.test.js"
+    "test:duplicidade": "node --experimental-strip-types --test tests/compras-duplicidade.test.js",
+    "test:fase6": "node --experimental-strip-types --test tests/motores-integrados.test.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

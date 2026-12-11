@@ -62,6 +62,16 @@ export interface TriagemItemRaw {
   refCost: number;
   prVenda: number;
   pedidoRecente?: boolean;
+  // Fase 6 (Issue #36): situação anti-duplicidade (Fase 4, janela de 14 dias).
+  duplicidade_status?: 'em_transito' | 'recem_chegado' | 'livre' | 'sem_ean' | 'indisponivel' | null;
+  duplicidade_match_tipo?: 'ean_exato' | 'equivalente' | 'regra_ja_pedido' | null;
+  duplicidade_distribuidora?: string | null;
+  duplicidade_data?: string | null;
+  duplicidade_numero_pedido?: string | number | null;
+  duplicidade_numero_nf?: string | null;
+  duplicidade_data_chegada?: string | null;
+  duplicidade_motivo?: string | null;
+  duplicidade_coberto?: boolean;
   ofertas: TriagemOferta[];
 }
 
@@ -195,6 +205,16 @@ function buildDefaultDecisions(itens: TriagemItem[]): Record<string, TriagemDeci
         portalIndex: 0,
         qtd: it.sug,
         motivo: 'Sem estoque nas distribuidoras cotadas',
+        obs: '',
+      };
+    } else if (it.duplicidade_coberto) {
+      // Fase 6 (Issue #36): já pedido, já chegou via NF ou coberto por
+      // equivalente — não comprar de novo por padrão.
+      out[it.ean] = {
+        comprar: false,
+        portalIndex: 0,
+        qtd: it.sug,
+        motivo: it.duplicidade_motivo || 'Já pedido / já recebido',
         obs: '',
       };
     } else if (it.pedidoRecente) {
@@ -1097,6 +1117,12 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
           }),
         });
         if (!res.ok) throw new Error('Erro HTTP');
+        // Fase 6 (Issue #36): o servidor avisa quando o item já foi pedido
+        // ou já chegou — mostra o aviso sem bloquear a decisão.
+        const dataDecisao = await res.json().catch(() => null);
+        if (dataDecisao && dataDecisao.aviso) {
+          showToastSafe(dataDecisao.aviso, 'warning');
+        }
         setSyncInfo(`Salvo no Belinha · ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
       } catch {
         setSyncInfo('Salvo apenas localmente (verifique servidor)');
@@ -1197,7 +1223,7 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
     for (const it of items) {
       const offer = it.ofertas[0];
       const base = next[it.ean] || { comprar: false, portalIndex: 0, qtd: it.sug, motivo: '', obs: '' };
-      if (!offer || it.pedidoRecente || it.packAlert || it.cadastroAlert) {
+      if (!offer || it.pedidoRecente || it.duplicidade_coberto || it.packAlert || it.cadastroAlert) {
         next[it.ean] = {
           ...base,
           comprar: false,
@@ -1205,6 +1231,8 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
             base.motivo ||
             (!offer
               ? 'Sem estoque nas distribuidoras cotadas'
+              : it.duplicidade_coberto
+              ? (it.duplicidade_motivo || 'Já pedido / já recebido')
               : it.pedidoRecente
               ? 'Já comprei / pedido em trânsito'
               : 'Embalagem/display — conferir fracionamento'),
@@ -2631,6 +2659,14 @@ export const TriagemFaltasPage: React.FC<Props> = ({ user }) => {
                         {it.pedidoRecente && (
                           <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 text-xs font-semibold">
                             Pedido 24/11
+                          </span>
+                        )}
+                        {it.duplicidade_coberto && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 text-xs font-semibold"
+                            title={it.duplicidade_motivo || 'Já pedido ou já recebido'}
+                          >
+                            {it.duplicidade_status === 'recem_chegado' ? 'Chegou via NF' : it.duplicidade_match_tipo === 'equivalente' ? 'Equiv. pedido' : 'Já pedido'}
                           </span>
                         )}
                         {it.packAlert && (

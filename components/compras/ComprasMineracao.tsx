@@ -962,6 +962,14 @@ export const ComprasMineracao: React.FC<ComprasMineracaoProps> = ({
                               {op.ean}
                             </span>
                           )}
+                          {op.duplicidade_coberto && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                              title={op.duplicidade_motivo || 'Já pedido ou já recebido'}
+                            >
+                              {op.duplicidade_status === 'recem_chegado' ? '🔁 Chegou via NF' : op.duplicidade_match_tipo === 'equivalente' ? '🔁 Equiv. pedido' : '🔁 Já pedido'}
+                            </span>
+                          )}
                           {op.grupoEquivalente && (
                             <button
                               onClick={() => setModalEquivOferta(op.grupoEquivalente)}

@@ -19,6 +19,9 @@
 const crypto = require('crypto');
 const { queryDigifarma } = require('./digifarma.service');
 const messageSender = require('./message-sender.service');
+// Issue #36 (Fase 6): motores integrados — a Vigia passa a enxergar pedidos,
+// chegadas via NF e equivalentes (serviço unificado da Fase 4).
+const motoresIntegradosService = require('./motores-integrados.service');
 
 const PORTAIS_CONFIG = [
   { id: 'profarma', nome: 'Profarma', minimo: 300, loader: () => require('../belaped-robot-profarma').ProfarmaRobot, opts: { headless: true } },
@@ -179,10 +182,38 @@ async function carregarCatalogoDigifarma() {
 
 /**
  * Etapa 1: Filtra itens capturados de um banner contra Digifarma + anti-duplicidade
+ * Fase 6 (Issue #36): quando `db` é informado, a verificação usa o serviço
+ * unificado da Fase 4 (janela de 7 dias, como o bloqueio anterior) — além do
+ * EAN exato em `belaped_pedidos`/regras, cobre equivalentes, pedidos legados
+ * e chegadas via NF. Itens bloqueados NÃO somem em silêncio: voltam em
+ * `bloqueados` com o motivo, para serem salvos como rejeitados e exibidos
+ * na UI. Sem `db`, mantém o comportamento legado (só o Set `bloqueados`).
+ * Retorna { finalistas, bloqueados }.
  */
-function triarItensCampanha(itensBrutos, catalogoDigi, bloqueados) {
+function triarItensCampanha(itensBrutos, catalogoDigi, bloqueados, db) {
   const finalistas = [];
+  const bloqueadosDetalhe = [];
   const vistos = new Set();
+
+  // Fase 6: verificação em lote (uma chamada) dos EANs capturados.
+  let mapaDuplicidade = null;
+  if (db) {
+    try {
+      const candidatos = [];
+      const vistosCand = new Set();
+      for (const raw of (itensBrutos || [])) {
+        const eanCand = String(raw.ean || '').replace(/\D/g, '');
+        const precoCand = Number(raw.preco || 0);
+        if (!eanCand || eanCand.length < 8 || precoCand <= 0 || vistosCand.has(eanCand)) continue;
+        vistosCand.add(eanCand);
+        candidatos.push({ ean: eanCand, descricao: String(raw.descricao || '') });
+      }
+      const verif = motoresIntegradosService.verificarLote(db, candidatos, { janelaDias: 7 });
+      mapaDuplicidade = verif.porEan;
+    } catch (e) {
+      mapaDuplicidade = null;
+    }
+  }
 
   for (const raw of (itensBrutos || [])) {
     const ean = String(raw.ean || '').replace(/\D/g, '');
@@ -216,6 +247,40 @@ function triarItensCampanha(itensBrutos, catalogoDigi, bloqueados) {
     const qtdSugerida = Math.max(2, Math.min(12, Math.ceil(mediaMensal * (grupo === 'OPORTUNIDADE' ? 1.2 : 1.0))));
     const economiaUnit = Math.max(0, Number((ult - precoPromo).toFixed(2)));
 
+    // Fase 6: já pedido / já chegou (incluindo por equivalente) não vira
+    // finalista — vira item rejeitado com motivo, visível na UI.
+    const dup = mapaDuplicidade ? mapaDuplicidade.get(ean) : null;
+    if (dup && dup.duplicado) {
+      const anotado = {
+        ean,
+        produto_id: dg.produto_id,
+        descricao: raw.descricao || dg.descricao,
+        laboratorio: raw.laboratorio || '',
+        grupo,
+        saldo_atual: dg.saldo,
+        v30: dg.v30,
+        v90: dg.v90,
+        preco_promo: Number(precoPromo.toFixed(2)),
+        ult_compra: Number(ult.toFixed(2)),
+        diff_ult_pct: diffUltPct,
+        economia_unitaria: economiaUnit,
+        qtd_sugerida: qtdSugerida,
+        subtotal: Number((precoPromo * qtdSugerida).toFixed(2))
+      };
+      const motivo = motoresIntegradosService.motivoDuplicidade({
+        duplicidade_status: dup.status,
+        duplicidade_match_tipo: dup.match_tipo,
+        duplicidade_distribuidora: dup.distribuidora,
+        duplicidade_data: dup.data,
+        duplicidade_numero_pedido_portal: dup.numero_pedido_portal,
+        duplicidade_numero_pedido: dup.numero_pedido,
+        duplicidade_numero_nf: dup.numero_nf,
+        duplicidade_data_chegada: dup.data_chegada
+      });
+      bloqueadosDetalhe.push({ ...anotado, motivo_rejeicao: motivo || 'Já pedido ou já recebido nos últimos 7 dias.' });
+      continue;
+    }
+
     finalistas.push({
       ean,
       produto_id: dg.produto_id,
@@ -240,7 +305,7 @@ function triarItensCampanha(itensBrutos, catalogoDigi, bloqueados) {
     return (b.economia_unitaria * b.qtd_sugerida) - (a.economia_unitaria * a.qtd_sugerida);
   });
 
-  return finalistas.slice(0, 35);
+  return { finalistas: finalistas.slice(0, 35), bloqueados: bloqueadosDetalhe.slice(0, 35) };
 }
 
 /**
@@ -366,7 +431,7 @@ async function executarVarreduraPromocoes(db, opts = {}) {
   estadoExecucao.ultimoErro = null;
   estadoExecucao.progresso = 'Carregando Digifarma e bloqueio anti-duplicidade...';
 
-  const resumo = { data: hoje, portaisAnalisados: [], campanhasSalvas: 0, alertasEmitidos: 0, erros: [] };
+  const resumo = { data: hoje, portaisAnalisados: [], campanhasSalvas: 0, alertasEmitidos: 0, bloqueadosDuplicidade: 0, erros: [] };
 
   try {
     const [catalogoDigi, bloqueados] = await Promise.all([
@@ -419,11 +484,28 @@ async function executarVarreduraPromocoes(db, opts = {}) {
           }
 
           estadoExecucao.progresso = `Triando ${itensBrutos.length} itens de "${titulo}" (${portalCfg.nome})...`;
-          const finalistas = triarItensCampanha(itensBrutos, catalogoDigi, bloqueados);
+          // Fase 6 (Issue #36): a triagem devolve finalistas + bloqueados por
+          // duplicidade (já pedido / já chegou / equivalente, 7 dias).
+          const triagem = triarItensCampanha(itensBrutos, catalogoDigi, bloqueados, db);
+          const finalistas = triagem.finalistas;
+          const bloqueadosDuplicidade = triagem.bloqueados || [];
+          resumo.bloqueadosDuplicidade += bloqueadosDuplicidade.length;
           if (finalistas.length === 0) continue;
 
           estadoExecucao.progresso = `Prova real multi-portal para ${finalistas.length} finalistas (${portalCfg.nome})...`;
           const validados = await validarFinalistasMultiPortal(portalCfg.id, finalistas);
+          // Fase 6: bloqueados por duplicidade são salvos como rejeitados
+          // (aprovado = 0, motivo visível na UI) junto aos validados.
+          const validadosComBloqueados = [
+            ...validados,
+            ...bloqueadosDuplicidade.map(b => ({
+              ...b,
+              melhor_concorrente_portal: null,
+              melhor_concorrente_preco: null,
+              aprovado: 0,
+              motivo_rejeicao: b.motivo_rejeicao
+            }))
+          ];
           const aprovados = validados.filter(v => v.aprovado === 1);
 
           const qtdFaltas = aprovados.filter(v => v.grupo === 'FALTA').length;
@@ -480,7 +562,7 @@ async function executarVarreduraPromocoes(db, opts = {}) {
               );
             }
           });
-          insertMany(validados);
+          insertMany(validadosComBloqueados);
           resumo.campanhasSalvas++;
 
           // Dispara alerta na Belinha se ainda não alertado hoje
@@ -512,8 +594,9 @@ async function executarVarreduraPromocoes(db, opts = {}) {
 
 /**
  * Envia os itens selecionados de uma campanha para o carrinho do portal (SEM limpar o carrinho existente!)
+ * `opcoes.forcarEans`: EANs que o usuário confirmou mesmo assim (vão ao carrinho apesar da duplicidade).
  */
-async function enviarCampanhaParaCarrinho(db, campanhaId, itensCustom = null) {
+async function enviarCampanhaParaCarrinho(db, campanhaId, itensCustom = null, opcoes = {}) {
   ensurePromoWatcherSchema(db);
   const campanha = db.prepare(`SELECT * FROM belaped_promo_campanhas WHERE id = ?`).get(campanhaId);
   if (!campanha) throw new Error(`Campanha #${campanhaId} não encontrada.`);
@@ -536,6 +619,46 @@ async function enviarCampanhaParaCarrinho(db, campanhaId, itensCustom = null) {
 
   if (itens.length === 0) {
     return { sucesso: false, erro: 'Nenhum item selecionado para envio ao carrinho.' };
+  }
+
+  // Fase 6 (Issue #36): re-verifica a duplicidade na hora de enviar — o item
+  // pode ter sido pedido (ou chegado via NF) depois da varredura. Itens
+  // cobertos não vão ao carrinho, salvo EAN forçado em opcoes.forcarEans.
+  const forcarEans = new Set((opcoes.forcarEans || []).map(e => String(e).replace(/\D/g, '')).filter(Boolean));
+  let bloqueadosDuplicidade = [];
+  try {
+    const { porEan } = motoresIntegradosService.verificarLote(
+      db,
+      itens.map(x => ({ ean: x.ean, descricao: x.descricao, quantidade: x.qtd })),
+      { janelaDias: 14, eansForcados: [...forcarEans] }
+    );
+    const permitidos = [];
+    for (const it of itens) {
+      const eanNorm = String(it.ean).replace(/\D/g, '');
+      const rel = porEan.get(eanNorm);
+      if (rel && rel.duplicado && !forcarEans.has(eanNorm)) {
+        const motivo = motoresIntegradosService.motivoDuplicidade({
+          duplicidade_status: rel.status,
+          duplicidade_match_tipo: rel.match_tipo,
+          duplicidade_distribuidora: rel.distribuidora,
+          duplicidade_data: rel.data,
+          duplicidade_numero_pedido_portal: rel.numero_pedido_portal,
+          duplicidade_numero_pedido: rel.numero_pedido,
+          duplicidade_numero_nf: rel.numero_nf,
+          duplicidade_data_chegada: rel.data_chegada
+        });
+        bloqueadosDuplicidade.push({ ...it, sucesso: false, bloqueadoDuplicidade: true, motivo: motivo || 'Já pedido ou já recebido.' });
+      } else {
+        permitidos.push(it);
+      }
+    }
+    itens = permitidos;
+  } catch (eFase6) {
+    console.warn('[PromoWatcher] Aviso Fase 6 (enviar-carrinho): re-verificação indisponível, seguindo sem bloqueio:', eFase6.message);
+  }
+
+  if (itens.length === 0) {
+    return { sucesso: false, erro: 'Todos os itens selecionados já foram pedidos ou já chegaram — nada enviado ao carrinho.', bloqueadosDuplicidade, detalhes: bloqueadosDuplicidade };
   }
 
   const Cls = portalCfg.loader();
@@ -576,7 +699,8 @@ async function enviarCampanhaParaCarrinho(db, campanhaId, itensCustom = null) {
       campanhaId,
       ok: okCount,
       falhas: falhasCount,
-      detalhes
+      bloqueadosDuplicidade,
+      detalhes: [...detalhes, ...bloqueadosDuplicidade]
     };
   } finally {
     await Promise.resolve(robot.fechar?.()).catch(() => {});

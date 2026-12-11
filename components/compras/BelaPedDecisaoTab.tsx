@@ -94,6 +94,27 @@ export interface FaltaItem7d {
   is_enviado_carrinho_semana?: boolean;
   is_ja_pedido?: boolean;
   ja_pedido_ate?: string | null;
+  ja_pedido_detalhe?: {
+    automatico?: boolean;
+    status?: string | null;
+    match_tipo?: string | null;
+    distribuidora?: string | null;
+    data?: string | null;
+    numero_pedido?: string | number | null;
+    numero_nf?: string | null;
+    data_chegada?: string | null;
+    motivo?: string | null;
+  } | null;
+  // Fase 6 (Issue #36): situação anti-duplicidade (Fase 4, janela de 14 dias).
+  duplicidade_status?: 'em_transito' | 'recem_chegado' | 'livre' | 'sem_ean' | 'indisponivel' | null;
+  duplicidade_match_tipo?: 'ean_exato' | 'equivalente' | 'regra_ja_pedido' | null;
+  duplicidade_distribuidora?: string | null;
+  duplicidade_data?: string | null;
+  duplicidade_numero_pedido?: string | number | null;
+  duplicidade_numero_nf?: string | null;
+  duplicidade_data_chegada?: string | null;
+  duplicidade_motivo?: string | null;
+  duplicidade_coberto?: boolean;
   adiar_ate?: string | null;
   is_desejado?: boolean;
   ranking_posicao?: number;
@@ -893,8 +914,16 @@ export const BelaPedDecisaoTab: React.FC<Props> = ({
     const temFiltroSelecaoManual = itensMarcados.length > 0;
     const listaParaRelatorio = temFiltroSelecaoManual ? itensMarcados : listaAtivaSemana;
 
+    // Fase 6 (Issue #36): itens fora do pedido porque já foram pedidos, já
+    // chegaram via NF ou estão cobertos por um equivalente pedido (14 dias).
+    const itensJaPedidos = faltas.filter(f => f.duplicidade_coberto);
+
     if (listaParaRelatorio.length === 0) {
-      addToast('Nenhum produto disponível para gerar a lista em PDF.', 'warning');
+      if (itensJaPedidos.length > 0) {
+        addToast(`${itensJaPedidos.length} ${itensJaPedidos.length === 1 ? 'item já foi pedido ou já chegou' : 'itens já foram pedidos ou já chegaram'} — nada a pedir nesta semana.`, 'info');
+      } else {
+        addToast('Nenhum produto disponível para gerar a lista em PDF.', 'warning');
+      }
       return;
     }
 
@@ -1386,6 +1415,35 @@ export const BelaPedDecisaoTab: React.FC<Props> = ({
         </tr>
       </tfoot>
     </table>
+
+    ${itensJaPedidos.length > 0 ? `
+    <!-- FASE 6: JÁ PEDIDOS / JÁ CHEGARAM -->
+    <div class="section-title" style="background: #0369a1;">
+      <span>🔁 Já pedidos ou já chegaram — fora do pedido da semana (Fase 6)</span>
+      <span>${itensJaPedidos.length} ${itensJaPedidos.length === 1 ? 'item' : 'itens'}</span>
+    </div>
+    <div class="section-subtitle">
+      Estes itens estavam em falta, mas já foram pedidos, já chegaram via NF ou estão cobertos por um equivalente pedido nos últimos 14 dias. Não entram no pedido para não duplicar a compra.
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="col-produto">Produto / Descrição</th>
+          <th class="text-center col-detalhe" style="width: 75px;">EAN</th>
+          <th class="col-detalhe">Motivo</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itensJaPedidos.map(it => `
+            <tr>
+              <td class="font-bold col-produto">${escapeHtml(it.descricao)}</td>
+              <td class="text-center font-mono col-detalhe" style="color: #475569;">${escapeHtml(it.ean || '—')}</td>
+              <td class="col-detalhe">${escapeHtml(it.duplicidade_motivo || (it.duplicidade_status === 'em_transito' ? 'Já pedido — a caminho' : it.duplicidade_status === 'recem_chegado' ? 'Já chegou via NF' : 'Já pedido'))}</td>
+            </tr>
+          `).join('')}
+      </tbody>
+    </table>
+    ` : ''}
 
     <!-- BLOCO 2 -->
     <div class="section-title" style="background: #78350f;">

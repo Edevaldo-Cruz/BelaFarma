@@ -4,6 +4,12 @@ let equivService = null;
 try {
   equivService = require('./compras-equivalentes.service');
 } catch (e) {}
+// Issue #36 (Fase 6): motores integrados — faltas automáticas enxergando
+// pedidos, chegadas via NF e equivalentes (serviço unificado da Fase 4).
+let motoresIntegradosService = null;
+try {
+  motoresIntegradosService = require('./motores-integrados.service');
+} catch (e) {}
 
 function mapearTipoPorCategoria(categoriaId, productName) {
   const cat = Number(categoriaId || 0);
@@ -170,7 +176,7 @@ async function runAutoShortages(daysAgo = 0) {
 
     if (!results || results.length === 0) {
       console.log(`[AutoShortages] Nenhum item crítico encontrado.`);
-      return { added: 0, attention: 0, skippedByEquivalent: 0 };
+      return { added: 0, attention: 0, skippedByEquivalent: 0, puladosPorDuplicidade: 0 };
     }
 
     const { saldosReaisMap, cacheSubMap } = await carregarSaldosReaisEquivalentes(results);
@@ -197,7 +203,29 @@ async function runAutoShortages(daysAgo = 0) {
     let countZero = 0;
     let countOne = 0;
     let skippedByEquivalent = 0;
+    let puladosPorDuplicidade = 0;
     const now = new Date().toISOString();
+
+    // Fase 6 (Issue #36): não cria falta para item já pedido, já chegado via
+    // NF ou coberto por equivalente pedido (Fase 4, 14 dias). Verificação em
+    // lote, uma vez, antes da transação de inserção.
+    const mapaDuplicidadeFaltas = new Map();
+    if (motoresIntegradosService) {
+      try {
+        const candidatos = [];
+        const vistosCand = new Set();
+        for (const row of results) {
+          const eanCand = String(row.EAN || '').replace(/\D/g, '');
+          if (!eanCand || vistosCand.has(eanCand)) continue;
+          vistosCand.add(eanCand);
+          candidatos.push({ ean: eanCand, descricao: String(row.DESCRICAO || '') });
+        }
+        const verif = motoresIntegradosService.verificarLote(db, candidatos, { janelaDias: 14 });
+        for (const [ean, rel] of verif.porEan) mapaDuplicidadeFaltas.set(ean, rel);
+      } catch (eFase6) {
+        console.warn('[AutoShortages] Aviso Fase 6: verificação de duplicidade indisponível:', eFase6.message);
+      }
+    }
 
     db.transaction(() => {
       for (const row of results) {
@@ -206,6 +234,15 @@ async function runAutoShortages(daysAgo = 0) {
         
         const nomeUp = productName.toUpperCase();
         if (faltasAbertasSet.has(nomeUp) || checkExisting.get(productName)) {
+          continue;
+        }
+
+        // Fase 6: já pedido / já chegou (incluindo por equivalente) não vira falta.
+        const eanRow = String(row.EAN || '').replace(/\D/g, '');
+        const dupRow = eanRow ? mapaDuplicidadeFaltas.get(eanRow) : null;
+        if (dupRow && dupRow.duplicado) {
+          puladosPorDuplicidade++;
+          console.log(`[AutoShortages] 🔁 Ignorado por duplicidade (${dupRow.status}/${dupRow.match_tipo}): ${productName}`);
           continue;
         }
 
@@ -296,7 +333,7 @@ async function runAutoShortages(daysAgo = 0) {
       }
     })();
 
-    console.log(`[AutoShortages] Concluído. Adicionados ${countZero} zerados, ${countOne} atenção, ${skippedByEquivalent} evitados por equivalentes.`);
+    console.log(`[AutoShortages] Concluído. Adicionados ${countZero} zerados, ${countOne} atenção, ${skippedByEquivalent} evitados por equivalentes, ${puladosPorDuplicidade} evitados por duplicidade (já pedidos/chegados).`);
     
     // Avisa o Vigilante em caso de sucesso
     try {
@@ -306,7 +343,7 @@ async function runAutoShortages(daysAgo = 0) {
       const adminPhone = (process.env.ADMIN_WHATSAPP || '').replace(/\D/g, '');
       if (adminPhone) {
         const baileys = require('../baileys-service');
-        const msg = `🛡️ *[Vigilante BelaFarma]*\n\nA rotina de faltas automáticas (últimos ${days} dias) foi finalizada.\n\n✅ *${countZero}* itens zerados inseridos.\n⚠️ *${countOne}* itens com atenção inseridos.\n💊 *${skippedByEquivalent}* falsas faltas evitadas por equivalentes em estoque.`;
+        const msg = `🛡️ *[Vigilante BelaFarma]*\n\nA rotina de faltas automáticas (últimos ${days} dias) foi finalizada.\n\n✅ *${countZero}* itens zerados inseridos.\n⚠️ *${countOne}* itens com atenção inseridos.\n💊 *${skippedByEquivalent}* falsas faltas evitadas por equivalentes em estoque.\n🔁 *${puladosPorDuplicidade}* já pedidos/chegados (Fase 6).`;
         if (baileys.getStatus().connected) {
           baileys.sendTextMessage(adminPhone, msg).catch(e => console.error('Erro ao enviar whatsapp auto-shortages:', e));
         }
@@ -315,7 +352,7 @@ async function runAutoShortages(daysAgo = 0) {
       console.error('[AutoShortages] Erro ao registrar sucesso no Vigilante:', watcherErr.message);
     }
 
-    return { added: countZero, attention: countOne, skippedByEquivalent };
+    return { added: countZero, attention: countOne, skippedByEquivalent, puladosPorDuplicidade };
 
   } catch (err) {
     console.error('[AutoShortages] Erro ao rodar rotina:', err);
