@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "3b1b4e8",
-  "commitMessage": "feat(escala): adiciona Simulador de Escala 5x2 (EC 141/2026) com auditoria em tempo real e linha do tempo",
-  "buildTime": "14/12/2026, 19:05:04",
+  "commitHash": "274a0c5",
+  "commitMessage": "build(frontend): atualiza dist com PR #43 (edicao de preco no PDV + CRUD promocao escalonada)",
+  "buildTime": "14/12/2026, 20:04:35",
   "recentCommits": [
+    {
+      "hash": "274a0c5",
+      "date": "14/12/2026",
+      "message": "build(frontend): atualiza dist com PR #43 (edicao de preco no PDV + CRUD promocao escalonada)"
+    },
+    {
+      "hash": "d94cefd",
+      "date": "14/12/2026",
+      "message": "Merge pull request #43 from Edevaldo-Cruz/muse/pdv-preco-promocao-escalonada"
+    },
+    {
+      "hash": "cd9d4bc",
+      "date": "14/12/2026",
+      "message": "feat(pdv): editar preco refletindo no Digifarma e corrigir CRUD de promocao escalonada (#41)"
+    },
     {
       "hash": "3b1b4e8",
       "date": "14/12/2026",
@@ -88,21 +103,6 @@
       "hash": "46a8600",
       "date": "10/12/2026",
       "message": "docs(agents): libera leitura de estoque, ultima compra, giro, faltas e pedidos para cotacoes do Caju"
-    },
-    {
-      "hash": "f4d357a",
-      "date": "10/12/2026",
-      "message": "fix(belaped): harmoniza busca unificada Fase 5 com main (PR #32 needs-fix)"
-    },
-    {
-      "hash": "178ebb2",
-      "date": "10/12/2026",
-      "message": "feat(controlados): preencher Registro MS automaticamente do Digifarma e gravar receita, lotes e MS de volta no Digifarma"
-    },
-    {
-      "hash": "e283209",
-      "date": "10/12/2026",
-      "message": "docs(agents): libera robos BelaPed para cotacao e adicao ao carrinho pelo Caju"
     }
   ]
 }
