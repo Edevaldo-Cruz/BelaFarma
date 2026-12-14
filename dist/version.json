@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "4e41fd1",
-  "commitMessage": "build(frontend): atualiza dist com PR #39 (anti-duplicidade) e PR #38 (iFood Direto Fase 5 UI)",
-  "buildTime": "11/12/2026, 13:10:57",
+  "commitHash": "d4178f1",
+  "commitMessage": "build(frontend): atualiza dist com PR #40 (Fase 6 — motores de faltas, oportunidades e equivalentes integrados)",
+  "buildTime": "14/12/2026, 09:59:51",
   "recentCommits": [
+    {
+      "hash": "d4178f1",
+      "date": "11/12/2026",
+      "message": "build(frontend): atualiza dist com PR #40 (Fase 6 — motores de faltas, oportunidades e equivalentes integrados)"
+    },
+    {
+      "hash": "7df0693",
+      "date": "11/12/2026",
+      "message": "Merge pull request #40 from Edevaldo-Cruz/muse/fase6-motores-integrados"
+    },
+    {
+      "hash": "437c59f",
+      "date": "11/12/2026",
+      "message": "Fase 6 (Issue #36): motores de faltas, oportunidades e equivalentes totalmente integrados (Closes #36)"
+    },
     {
       "hash": "4e41fd1",
       "date": "11/12/2026",
@@ -88,21 +103,6 @@
       "hash": "c50b4f9",
       "date": "10/12/2026",
       "message": "iFood Direto (Issue #22, Fase 2): preserva rota sync-delta da PR #28 mergeada e test:ifood-delta"
-    },
-    {
-      "hash": "d5148a9",
-      "date": "10/12/2026",
-      "message": "iFood Direto (Issue #22, Fase 2): importador do catálogo atual do iFood e conciliação por EAN (Closes #22)"
-    },
-    {
-      "hash": "93ee2c1",
-      "date": "10/12/2026",
-      "message": "fix(pdv): fallback SQL, cache de catalogo, jsonMode e exibicao de erro na triagem"
-    },
-    {
-      "hash": "2af94b7",
-      "date": "10/12/2026",
-      "message": "Merge pull request #28 from Edevaldo-Cruz/muse/ifood-fase3-delta-sync"
     }
   ]
 }

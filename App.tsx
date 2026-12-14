@@ -76,6 +76,7 @@ import { useToast } from "./components/ToastContext";
 import { StartupModalManager, StartupModalItem, StartupModalType } from "./components/StartupModalManager";
 import { TemperatureMap } from "./components/TemperatureMap";
 import { TeamScheduleManager } from "./components/TeamScheduleManager";
+import { ScheduleSimulator5x2 } from "./components/ScheduleSimulator5x2";
 import { TemperaturePrintReminderModal } from "./components/TemperaturePrintReminderModal";
 import { AnaliseReposicao } from "./components/AnaliseReposicao";
 import { LiquidacaoCaixa } from "./components/LiquidacaoCaixa";
@@ -1898,6 +1899,7 @@ const App: React.FC = () => {
               {currentView === 'notes' && <NotesManager user={user} theme={theme} />}
               {currentView === 'temperature-map' && <TemperatureMap />}
               {currentView === 'team-schedule' && <TeamScheduleManager user={user} />}
+              {currentView === 'escala-5x2' && <ScheduleSimulator5x2 />}
               {currentView === 'reposicao-tabela' && (
                 <AnaliseReposicao user={user} onNavigate={handleNavigate} />
               )}

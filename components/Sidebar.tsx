@@ -333,6 +333,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'orders', label: 'Pedidos', icon: ShoppingCart },
     { id: 'users', label: 'Usuários', icon: UsersIcon },
     { id: 'team-schedule', label: 'Escala & Equipe', icon: CalendarClock },
+    { id: 'escala-5x2', label: 'Simulador 5x2 (EC 141)', icon: CalendarClock },
     { id: 'safe', label: 'Cofre', icon: Lock },
     { id: 'backups', label: 'Backups', icon: Database },
     { id: 'quotations', label: 'Cotações', icon: MessageSquare },
