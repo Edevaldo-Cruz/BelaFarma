@@ -416,6 +416,9 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
         tipoPagtoId = 5;
       } else if (method.includes('PIX')) {
         tipoPagtoId = 8;
+        // PIX Direto na Conta (Issue #45): mesmo TIPO_PAGAMENTO_ID do Pix,
+        // diferenciado pela BANDEIRA para o fechamento ao vivo separar.
+        if (method.includes('DIRETO')) bandeira = 'PIX DIRETO';
       }
 
       try {

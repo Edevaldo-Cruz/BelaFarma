@@ -174,7 +174,7 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
   const [payMode, setPayMode] = useState<'total' | 'entries' | 'partial'>('total');
   const [selectedEntryIds, setSelectedEntryIds] = useState<string[]>([]);
   const [partialAmountInput, setPartialAmountInput] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'DINHEIRO' | 'PIX' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO'>('DINHEIRO');
+  const [paymentMethod, setPaymentMethod] = useState<'DINHEIRO' | 'PIX' | 'PIX_DIRETO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO'>('DINHEIRO');
   const [amountReceivedInput, setAmountReceivedInput] = useState('');
   const [emitNfce, setEmitNfce] = useState(false);
   const [customerCpf, setCustomerCpf] = useState('');
@@ -953,10 +953,11 @@ export const CaderninhoModal: React.FC<CaderninhoModalProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {[
                 { id: 'DINHEIRO', label: 'Dinheiro' },
                 { id: 'PIX', label: 'PIX' },
+                { id: 'PIX_DIRETO', label: 'PIX Direto' },
                 { id: 'CARTAO_DEBITO', label: 'Débito' },
                 { id: 'CARTAO_CREDITO', label: 'Crédito' }
               ].map(m => (

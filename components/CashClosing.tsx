@@ -95,8 +95,9 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
     debit: number;
     credit: number;
     pix: number;
+    pixDirect: number;
     others: number;
-  }>({ debit: 0, credit: 0, pix: 0, others: 0 });
+  }>({ debit: 0, credit: 0, pix: 0, pixDirect: 0, others: 0 });
   const [hasLiveSync, setHasLiveSync] = useState(false);
 
   const [history, setHistory] = useState<CashClosingRecord[]>([]);
@@ -116,11 +117,18 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
 
   const firstInputRef = useRef<HTMLInputElement>(null);
   const pixDirectRef = useRef<number>(0);
+  const pixDiretoListTotalRef = useRef<number>(0);
   const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
     pixDirectRef.current = pixDirect;
   }, [pixDirect]);
+
+  useEffect(() => {
+    pixDiretoListTotalRef.current = round2(
+      pixDiretoList.reduce((acc, curr) => acc + (Number(curr.val) || 0), 0)
+    );
+  }, [pixDiretoList]);
 
   const getLocalBusinessDateYmd = () => {
     const d = new Date();
@@ -159,7 +167,9 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
       setCashSales(data.dinheiro || 0);
       setCredit(data.credit || 0);
       setDebit(data.debit || 0);
-      setErpPix(data.pix || 0);
+      // PIX esperado de vendas = maquininha (data.pix) + direto na conta (data.pixDirect)
+      const livePixDirectSales = round2(Number(data.pixDirect || 0));
+      setErpPix(round2(Number(data.pix || 0) + livePixDirectSales));
       setErpOthers(data.outros || 0);
 
       const rec = data.crediarioReceipts || {
@@ -167,14 +177,19 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
         debit: 0,
         credit: 0,
         pix: 0,
+        pixDirect: 0,
         outros: 0,
         total: 0,
         items: []
       };
+      const recPixMachine = Number(rec.pix || 0);
+      const recPixDirect = round2(Number(rec.pixDirect || 0));
       const recDigital = {
         debit: Number(rec.debit || 0),
         credit: Number(rec.credit || 0),
-        pix: Number(rec.pix || 0),
+        // PIX esperado de recebimentos = maquininha + direto na conta
+        pix: round2(recPixMachine + recPixDirect),
+        pixDirect: recPixDirect,
         others: Number(rec.outros || 0)
       };
       setCrediarioReceiptsDigital(recDigital);
@@ -194,9 +209,19 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
       });
       setDigitalCreditReceiptsList(digitalRecItems);
 
-      // Pix da Maquininha: deduz o Pix Direto atual (via ref ou override) do total de Pix esperado (Vendas + Rec. Crediário)
-      const effectivePixDirect = overridePixDirect !== undefined ? overridePixDirect : pixDirectRef.current;
-      const suggestedMachinePix = suggestMachinePix(data.pix || 0, recDigital.pix, effectivePixDirect);
+      // Pix Direto na Conta: soma automática do fechamento ao vivo
+      // (vendas PIX_DIRETO + recebimentos de crediário PIX_DIRETO) com os
+      // lançamentos manuais de daily_records.pixDiretoList. O campo continua
+      // editável manualmente após a sincronização.
+      const pixDiretoListBase =
+        overridePixDirect !== undefined ? overridePixDirect : pixDiretoListTotalRef.current;
+      const autoPixDirect = round2(livePixDirectSales + recPixDirect + pixDiretoListBase);
+      pixDirectRef.current = autoPixDirect;
+      setPixDirect(autoPixDirect);
+
+      // Pix da Maquininha: data.pix/rec.pix já vêm SEM o Pix Direto
+      // (separação no backend), então não deduzir pixDirect de novo.
+      const suggestedMachinePix = suggestMachinePix(data.pix || 0, recPixMachine, 0);
       setPix(suggestedMachinePix);
 
       // Mescla lista de crediários do dia sem apagar lançamentos manuais e sem duplicar por ID ou (cliente, valor)
@@ -988,7 +1013,7 @@ export const CashClosing: React.FC<CashClosingProps> = ({ user, onFinish, onLog,
               setPix(0);
               setErpPix(0);
               setErpOthers(0);
-              setCrediarioReceiptsDigital({ debit: 0, credit: 0, pix: 0, others: 0 });
+              setCrediarioReceiptsDigital({ debit: 0, credit: 0, pix: 0, pixDirect: 0, others: 0 });
               setDigitalCreditReceiptsList([]);
               setPixDirect(0);
               pixDirectRef.current = 0;

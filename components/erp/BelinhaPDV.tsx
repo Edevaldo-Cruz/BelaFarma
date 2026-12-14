@@ -58,7 +58,8 @@ import {
   ThumbsDown,
   Pill,
   Stethoscope,
-  Pencil
+  Pencil,
+  Landmark
 } from 'lucide-react';
 import { useToast } from '../ToastContext';
 import { BelaFarmaLogo } from '../BelaFarmaLogo';
@@ -102,7 +103,7 @@ interface CartItem {
 }
 
 interface PaymentOption {
-  method: 'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'CREDIARIO';
+  method: 'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'PIX_DIRETO' | 'CREDIARIO';
   amount: number;
   change_amount?: number;
   card_brand?: string;
@@ -421,7 +422,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   const [isClearCartModalOpen, setIsClearCartModalOpen] = useState(false);
 
   // Forma de Pagamento e Dados Financeiros
-  const [selectedMethod, setSelectedMethod] = useState<'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'CREDIARIO'>('DINHEIRO');
+  const [selectedMethod, setSelectedMethod] = useState<'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'PIX_DIRETO' | 'CREDIARIO'>('DINHEIRO');
   const [isDeliverySale, setIsDeliverySale] = useState<boolean>(false);
   const [deliveryNeighborhood, setDeliveryNeighborhood] = useState<string>('');
   const [deliveryChannel, setDeliveryChannel] = useState<'WHATSAPP' | 'TELEFONE' | 'BALCAO' | 'IFOOD'>('WHATSAPP');
@@ -2098,7 +2099,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
   // Alterna forma de pagamento recalculando preços específicos do Crediário no carrinho
   const handleSelectPaymentMethod = useCallback((
-    nextMethod: 'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'CREDIARIO'
+    nextMethod: 'DINHEIRO' | 'CARTAO_DEBITO' | 'CARTAO_CREDITO' | 'PIX' | 'PIX_DIRETO' | 'CREDIARIO'
   ) => {
     setSelectedMethod(nextMethod);
     if (cart.length === 0) return;
@@ -4986,6 +4987,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   { id: 'PIX', label: 'PIX QR Code', icon: QrCode },
                   { id: 'CARTAO_DEBITO', label: 'Cartão Débito', icon: CreditCard },
                   { id: 'CARTAO_CREDITO', label: 'Cartão Crédito', icon: CreditCard },
+                  { id: 'PIX_DIRETO', label: 'PIX Direto na Conta', icon: Landmark },
                   { id: 'CREDIARIO', label: 'Crediário', icon: BookOpen }
                 ].map((method) => {
                   const Icon = method.icon;
@@ -5056,6 +5058,16 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     <p className="text-[10px] text-slate-500">Confirme o recebimento na maquininha ou conta bancária.</p>
                   </div>
                   <QrCode className="w-8 h-8 text-[#0f3460] shrink-0" />
+                </div>
+              )}
+
+              {selectedMethod === 'PIX_DIRETO' && (
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-300 text-center flex items-center justify-between gap-2">
+                  <div className="text-left">
+                    <div className="text-xs font-black text-[#0b2545]">PIX Direto na Conta</div>
+                    <p className="text-[10px] text-slate-500">Cliente pagou direto na conta da farmácia (sem maquininha). Cai em "Pix Direto na Conta" no Fechamento de Caixa.</p>
+                  </div>
+                  <Landmark className="w-8 h-8 text-[#0f3460] shrink-0" />
                 </div>
               )}
 
