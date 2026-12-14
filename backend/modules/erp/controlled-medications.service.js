@@ -4,7 +4,27 @@
  * Gerencia Livro de Receitas Retidas, Compradores, Prescritores e Perdas Sanitárias (SNGPC / VISA).
  */
 
-const { db } = require('./erp-database');
+// Banco real sob demanda: classifyProduct é puro e importar este módulo
+// (ex.: em teste offline do PDV) não deve abrir o SQLite da farmácia.
+let realDb = null;
+let controlledTablesInitialized = false;
+
+function getDb() {
+  if (!realDb) realDb = require('./erp-database').db;
+  if (!controlledTablesInitialized) {
+    controlledTablesInitialized = true;
+    initControlledTables();
+  }
+  return realDb;
+}
+
+const db = new Proxy({}, {
+  get(_target, prop) {
+    const conn = getDb();
+    const value = conn[prop];
+    return typeof value === 'function' ? value.bind(conn) : value;
+  }
+});
 
 // Inicializa tabelas SQLite do módulo sanitário
 function initControlledTables() {
@@ -140,8 +160,7 @@ function initControlledTables() {
   db.prepare(`CREATE INDEX IF NOT EXISTS idx_losses_date ON controlled_sanitary_losses (loss_date)`).run();
 }
 
-// Executa na inicialização do serviço
-initControlledTables();
+// Inicialização preguiçosa: getDb() chama initControlledTables() no primeiro acesso real.
 
 /**
  * Classifica um produto quanto à exigência de receita e cor temática

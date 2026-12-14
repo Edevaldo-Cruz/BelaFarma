@@ -58,7 +58,8 @@ import {
   MapPin,
   ThumbsDown,
   Pill,
-  Stethoscope
+  Stethoscope,
+  Pencil
 } from 'lucide-react';
 import { useToast } from '../ToastContext';
 import { BelaFarmaLogo } from '../BelaFarmaLogo';
@@ -378,7 +379,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       const res = await fetch('/api/erp/pos/tiered-pricing');
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.rules) && json.rules.length > 0) {
+        if (Array.isArray(json.rules)) {
           setTieredRules(json.rules);
         }
       }
@@ -605,6 +606,16 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
   // Central de Promoções e Validade
   const [isPromotionsModalOpen, setIsPromotionsModalOpen] = useState<boolean>(false);
+  const [priceEditTarget, setPriceEditTarget] = useState<{
+    code: string;
+    barcode: string;
+    name: string;
+    sale_price: number;
+    promo_price: number;
+  } | null>(null);
+  const [priceEditSaleInput, setPriceEditSaleInput] = useState('');
+  const [priceEditPromoInput, setPriceEditPromoInput] = useState('');
+  const [isSavingPriceEdit, setIsSavingPriceEdit] = useState(false);
 
   // Modal de Instalação do Executável do PDV na Área de Trabalho
   const [isInstallAppModalOpen, setIsInstallAppModalOpen] = useState<boolean>(false);
@@ -1035,10 +1046,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
   // Foco automático no input de bipagem
   const focusBarcodeInput = useCallback(() => {
-    if (!isSearchOpen && !isSellerModalOpen && !isUnregisteredModalOpen && !isControlledRecipeOpen && !isPosologyModalOpen && !isDiscountModalOpen && !isCustomerModalOpen && !isRecentSalesOpen && !isClearCartModalOpen && !isCaderninhoModalOpen && !isRejectedListOpen && !rejectTargetItem && !completedSale && !tieredOfferModal.isOpen) {
+    if (!isSearchOpen && !isSellerModalOpen && !isUnregisteredModalOpen && !isControlledRecipeOpen && !isPosologyModalOpen && !isDiscountModalOpen && !isCustomerModalOpen && !isRecentSalesOpen && !isClearCartModalOpen && !isCaderninhoModalOpen && !isRejectedListOpen && !rejectTargetItem && !completedSale && !tieredOfferModal.isOpen && !priceEditTarget) {
       setTimeout(() => barcodeInputRef.current?.focus(), 50);
     }
-  }, [isSearchOpen, isSellerModalOpen, isUnregisteredModalOpen, isControlledRecipeOpen, isPosologyModalOpen, isDiscountModalOpen, isCustomerModalOpen, isRecentSalesOpen, isClearCartModalOpen, isCaderninhoModalOpen, isRejectedListOpen, rejectTargetItem, completedSale, tieredOfferModal.isOpen]);
+  }, [isSearchOpen, isSellerModalOpen, isUnregisteredModalOpen, isControlledRecipeOpen, isPosologyModalOpen, isDiscountModalOpen, isCustomerModalOpen, isRecentSalesOpen, isClearCartModalOpen, isCaderninhoModalOpen, isRejectedListOpen, rejectTargetItem, completedSale, tieredOfferModal.isOpen, priceEditTarget]);
 
   const handleCloseCaderninho = useCallback(() => {
     setIsCaderninhoModalOpen(false);
@@ -1688,6 +1699,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         else if (isStatusMenuOpen) setIsStatusMenuOpen(false);
         else if (tieredOfferModal.isOpen) handleDismissTieredOffer();
         else if (isSafeDiscountModalOpen) setIsSafeDiscountModalOpen(false);
+        else if (priceEditTarget) setPriceEditTarget(null);
         else if (isPromotionsModalOpen) setIsPromotionsModalOpen(false);
         else if (isCashMovementModalOpen) setIsCashMovementModalOpen(false);
         else if (isPreSaleModalOpen) setIsPreSaleModalOpen(false);
@@ -1742,7 +1754,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     isCaderninhoModalOpen,
     isRejectedListOpen,
     rejectTargetItem,
-    isPosologyModalOpen
+    isPosologyModalOpen,
+    priceEditTarget
   ]);
 
   // Autocomplete ao vivo ao digitar na barra de produto
@@ -2214,6 +2227,142 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       };
       return copy;
     });
+  };
+
+  const handleOpenPriceEdit = (target: {
+    code: string;
+    barcode?: string | null;
+    name: string;
+    sale_price: number;
+    promo_price: number;
+  }) => {
+    const code = normalizeProductCode(target.code);
+    if (!code) {
+      addToast('Produto sem código para editar o preço.', 'warning');
+      return;
+    }
+    setPriceEditTarget({
+      code,
+      barcode: target.barcode || '',
+      name: target.name,
+      sale_price: Number(target.sale_price || 0),
+      promo_price: Number(target.promo_price || 0)
+    });
+    setPriceEditSaleInput(Number(target.sale_price || 0).toFixed(2));
+    setPriceEditPromoInput(Number(target.promo_price || 0) > 0 ? Number(target.promo_price).toFixed(2) : '');
+  };
+
+  const handleSavePriceEdit = async () => {
+    if (!priceEditTarget || isSavingPriceEdit) return;
+
+    const salePrice = parseFloat(priceEditSaleInput.replace(',', '.'));
+    const promoPrice = priceEditPromoInput.trim() === ''
+      ? 0
+      : parseFloat(priceEditPromoInput.replace(',', '.'));
+
+    if (!Number.isFinite(salePrice) || salePrice <= 0) {
+      addToast('Informe um preço de venda válido, maior que zero.', 'warning');
+      return;
+    }
+    if (!Number.isFinite(promoPrice) || promoPrice < 0) {
+      addToast('Informe um preço promocional válido ou deixe em branco.', 'warning');
+      return;
+    }
+    if (promoPrice > salePrice) {
+      addToast('O preço promocional não pode ser maior que o preço de venda.', 'warning');
+      return;
+    }
+
+    setIsSavingPriceEdit(true);
+    try {
+      const res = await fetch(`/api/erp/products/${encodeURIComponent(priceEditTarget.code)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sale_price: Math.round(salePrice * 100) / 100,
+          promo_price: Math.round(promoPrice * 100) / 100
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.data) {
+        addToast(json.error || 'Erro ao salvar o novo preço.', 'error');
+        return;
+      }
+
+      const updated = json.data;
+      const updatedCode = normalizeProductCode(updated.code || priceEditTarget.code);
+      const updatedBarcode = String(updated.barcode || priceEditTarget.barcode || '').trim();
+      const nextSalePrice = Number(updated.sale_price ?? salePrice);
+      const nextPromoPrice = Number(updated.promo_price ?? promoPrice);
+
+      const matchesProduct = (code?: string | null, barcode?: string | null) => (
+        normalizeProductCode(code) === updatedCode ||
+        Boolean(updatedBarcode && String(barcode || '').trim() === updatedBarcode)
+      );
+
+      setCart(prev => prev.map(item => {
+        if (!matchesProduct(item.code, item.barcode)) return item;
+        const resolved = resolveProductUnitPrice(
+          {
+            sale_price: nextSalePrice,
+            promo_price: nextPromoPrice,
+            crediario_price: item.crediario_price,
+            promo_vista: item.promo_vista,
+            promo_convenio: item.promo_convenio
+          },
+          selectedMethod
+        );
+        const clampedDiscount = Math.min(item.discount || 0, resolved.unitPrice);
+        return {
+          ...item,
+          code: updatedCode,
+          barcode: updatedBarcode || item.barcode,
+          name: updated.name || item.name,
+          unit_price: resolved.unitPrice,
+          base_sale_price: nextSalePrice,
+          base_promo_price: nextPromoPrice,
+          cash_unit_price: resolved.cashUnitPrice,
+          is_crediario_price: resolved.isCrediarioRule,
+          discount: clampedDiscount,
+          total_price: Math.round(Math.max(0, (resolved.unitPrice - clampedDiscount) * item.quantity) * 100) / 100
+        };
+      }));
+
+      const updateSearchList = (list: ProductSearchResult[]) => list.map(prod => (
+        matchesProduct(prod.code, prod.barcode)
+          ? {
+              ...prod,
+              code: updatedCode,
+              barcode: updatedBarcode || prod.barcode,
+              name: updated.name || prod.name,
+              sale_price: nextSalePrice,
+              promo_price: nextPromoPrice
+            }
+          : prod
+      ));
+      setAutocompleteResults(prev => updateSearchList(prev));
+      setSearchResults(prev => updateSearchList(prev));
+
+      setPriceEditTarget(null);
+      if (updated.digifarma_sync === false) {
+        addToast(
+          `Preço de ${updated.name || priceEditTarget.name} salvo no BelaFarma. Digifarma offline/não confirmado: ${updated.digifarma_error || 'sincronização pendente'}.`,
+          'warning',
+          5200
+        );
+      } else {
+        addToast(
+          `Preço atualizado: ${updated.name || priceEditTarget.name} — R$ ${nextSalePrice.toFixed(2)}${nextPromoPrice > 0 ? ` (promo R$ ${nextPromoPrice.toFixed(2)})` : ''}.`,
+          'success',
+          3600
+        );
+      }
+      focusBarcodeInput();
+    } catch {
+      addToast('Erro de conexão ao salvar o novo preço.', 'error');
+    } finally {
+      setIsSavingPriceEdit(false);
+    }
   };
 
   // Limpar lista
@@ -3920,7 +4069,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         {prod.vendas_30d ? <span className="text-blue-700 font-bold ml-1.5">| {prod.vendas_30d} vend./mês</span> : null}
                       </div>
                     </div>
-                    <div className="text-right pl-3">
+                    <div className="text-right pl-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenPriceEdit(prod);
+                        }}
+                        className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                        title="Editar preço e refletir no Digifarma"
+                        aria-label={`Editar preço de ${prod.name}`}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <div>
                       {(() => {
                         const resolved = resolveProductUnitPrice(prod, selectedMethod);
                         return (
@@ -3934,6 +4096,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           </>
                         );
                       })()}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -4298,6 +4461,23 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           </td>
                           <td className="py-2 px-2 text-center whitespace-nowrap">
                             <div className="inline-flex items-center justify-center gap-1">
+                              {!item.is_unregistered && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPriceEdit({
+                                    code: item.code,
+                                    barcode: item.barcode,
+                                    name: item.name,
+                                    sale_price: item.base_sale_price ?? item.unit_price,
+                                    promo_price: item.base_promo_price ?? 0
+                                  })}
+                                  className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                                  title="Editar preço de venda/promoção e refletir no Digifarma"
+                                  aria-label={`Editar preço de ${item.name}`}
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
@@ -5231,17 +5411,29 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               );
                             })()}
                           </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <button
-                              onClick={() => {
-                                addItemToCart(prod, 1);
-                                setIsSearchOpen(false);
-                                focusBarcodeInput();
-                              }}
-                              className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-sans font-bold transition-colors"
-                            >
-                              + Incluir
-                            </button>
+                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPriceEdit(prod)}
+                                className="p-1.5 text-emerald-300 hover:text-emerald-100 hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
+                                title="Editar preço e refletir no Digifarma"
+                                aria-label={`Editar preço de ${prod.name}`}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  addItemToCart(prod, 1);
+                                  setIsSearchOpen(false);
+                                  focusBarcodeInput();
+                                }}
+                                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-sans font-bold transition-colors"
+                              >
+                                + Incluir
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -7841,6 +8033,98 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-xl shadow-md cursor-pointer"
               >
                 Digitar Outro Valor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* MODAL: EDITAR PREÇO NO PDV (products/cache + Digifarma resiliente) */}
+      {priceEditTarget && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800 mb-4">
+              <div>
+                <h3 className="text-sm font-black text-slate-100 flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-emerald-400" />
+                  Editar preço no PDV
+                </h3>
+                <p className="text-xs font-bold text-slate-200 mt-2">{priceEditTarget.name}</p>
+                <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                  Cód: {priceEditTarget.code}{priceEditTarget.barcode ? ` • EAN: ${priceEditTarget.barcode}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingPriceEdit}
+                onClick={() => setPriceEditTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
+                aria-label="Fechar edição de preço"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold text-slate-300 block mb-1">Preço de venda (R$)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  value={priceEditSaleInput}
+                  onChange={(e) => setPriceEditSaleInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSavePriceEdit();
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono font-black text-emerald-300 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-300 block mb-1">Preço promocional (R$)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Sem promoção"
+                  value={priceEditPromoInput}
+                  onChange={(e) => setPriceEditPromoInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSavePriceEdit();
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono font-black text-amber-300 focus:outline-none focus:border-amber-500"
+                />
+                <span className="text-[10px] text-slate-500">Em branco ou 0 remove a promoção.</span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed mt-4">
+              Ao salvar, o preço atualiza no carrinho/busca, em <span className="font-mono">products</span> e no cache local. O espelhamento no Digifarma é tentado na hora; se o Firebird estiver offline, a venda não trava e você recebe um aviso.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-5">
+              <button
+                type="button"
+                disabled={isSavingPriceEdit}
+                onClick={() => setPriceEditTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:bg-slate-800 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPriceEdit}
+                onClick={handleSavePriceEdit}
+                className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer"
+              >
+                {isSavingPriceEdit ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Salvar preço
               </button>
             </div>
           </div>
