@@ -91,6 +91,10 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
   // Modal de Criação / Edição
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [editingTiered, setEditingTiered] = useState<TieredPromotion | null>(null);
+  const [tieredActive, setTieredActive] = useState(true);
+  const [deleteTieredTarget, setDeleteTieredTarget] = useState<TieredPromotion | null>(null);
+  const [isDeletingTiered, setIsDeletingTiered] = useState(false);
 
   // Busca de produto no formulário
   const [productQuery, setProductQuery] = useState('');
@@ -134,6 +138,9 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
       if (resTiered.ok) {
         const jsonTiered = await resTiered.json();
         setTieredPromos(jsonTiered.items || []);
+      } else {
+        const jsonTiered = await resTiered.json().catch(() => ({}));
+        addToast(jsonTiered.error || 'Erro ao carregar promoções escalonadas.', 'error');
       }
       if (resCommon.ok) {
         const jsonCommon = await resCommon.json();
@@ -175,7 +182,14 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
     return () => clearTimeout(timer);
   }, [productQuery]);
 
+  const handleClosePromotionForm = () => {
+    setIsCreateOpen(false);
+    setEditingTiered(null);
+  };
+
   const handleOpenCreate = () => {
+    setEditingTiered(null);
+    setTieredActive(true);
     setSelectedProduct(null);
     setProductQuery('');
     setPromoPriceInput('');
@@ -184,6 +198,29 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
     setIsPermanent(true);
     setStartDate(getTodayStr());
     setEndDate('');
+    setIsCreateOpen(true);
+  };
+
+  const handleOpenEditTiered = (promo: TieredPromotion) => {
+    setActiveTab('TIERED');
+    setEditingTiered(promo);
+    setTieredActive(promo.active === 1);
+    setSelectedProduct({
+      code: promo.product_code,
+      barcode: promo.barcode || '',
+      name: promo.product_name,
+      sale_price: promo.unit_normal_price || 0,
+      promo_price: 0,
+      cost_price: 0,
+      stock_qty: 0
+    });
+    setProductQuery('');
+    setSearchResults([]);
+    setTieredQtyInput(String(promo.quantity));
+    setTieredPackagePriceInput(Number(promo.package_price || 0).toFixed(2));
+    setIsPermanent(promo.is_permanent === 1);
+    setStartDate(promo.start_date || getTodayStr());
+    setEndDate(promo.end_date || '');
     setIsCreateOpen(true);
   };
 
@@ -243,7 +280,7 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
         const json = await res.json();
         if (res.ok && json.success) {
           addToast(`🏷️ Promoção para "${selectedProduct.name}" cadastrada com sucesso!`, 'success');
-          setIsCreateOpen(false);
+          handleClosePromotionForm();
           await loadData();
         } else {
           addToast(json.error || 'Erro ao salvar promoção.', 'error');
@@ -268,20 +305,30 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...(editingTiered ? { id: editingTiered.id } : {}),
             product_code: selectedProduct.code,
             quantity: qtd,
             package_price: precoPacote,
             start_date: startDate,
             end_date: isPermanent ? null : endDate,
             is_permanent: isPermanent,
-            active: 1
+            active: tieredActive ? 1 : 0
           })
         });
 
         const json = await res.json();
         if (res.ok && json.success) {
-          addToast(`⚡ Promoção escalonada (${qtd} por R$ ${precoPacote.toFixed(2)}) cadastrada!`, 'success');
-          setIsCreateOpen(false);
+          addToast(
+            editingTiered
+              ? `⚡ Promoção escalonada atualizada (${qtd} por R$ ${precoPacote.toFixed(2)})!`
+              : `⚡ Promoção escalonada (${qtd} por R$ ${precoPacote.toFixed(2)}) cadastrada!`,
+            json.digifarma_sync === false ? 'warning' : 'success',
+            json.digifarma_sync === false ? 4500 : undefined
+          );
+          if (json.digifarma_sync === false) {
+            addToast('Regra salva localmente; o Digifarma não confirmou a sincronização.', 'warning', 4500);
+          }
+          handleClosePromotionForm();
           await loadData();
         } else {
           addToast(json.error || 'Erro ao salvar promoção escalonada.', 'error');
@@ -295,18 +342,23 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
   };
 
   // Excluir Promoção
-  const handleDeleteTiered = async (id: number, name: string) => {
+  const handleDeleteTiered = async () => {
+    if (!deleteTieredTarget) return;
+    setIsDeletingTiered(true);
     try {
-      const res = await fetch(`/api/erp/promotions/tiered/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/erp/promotions/tiered/${deleteTieredTarget.id}`, { method: 'DELETE' });
       const json = await res.json();
       if (res.ok && json.success) {
-        addToast(`Regra de "${name}" removida com sucesso!`, 'success');
+        addToast(`Regra de "${deleteTieredTarget.product_name}" removida com sucesso!`, 'success');
+        setDeleteTieredTarget(null);
         await loadData();
       } else {
         addToast(json.error || 'Erro ao remover regra.', 'error');
       }
     } catch {
       addToast('Erro ao remover regra escalonada.', 'error');
+    } finally {
+      setIsDeletingTiered(false);
     }
   };
 
@@ -346,9 +398,12 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
           active: 1
         })
       });
-      if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.success) {
         addToast(`Validade prorrogada até ${newEnd.split('-').reverse().join('/')}!`, 'success');
         await loadData();
+      } else {
+        addToast(json.error || 'Erro ao estender validade.', 'error');
       }
     } catch {
       addToast('Erro ao estender validade.', 'error');
@@ -692,9 +747,21 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
                           </button>
 
                           <button
-                            onClick={() => handleDeleteTiered(item.id, item.product_name)}
+                            type="button"
+                            onClick={() => handleOpenEditTiered(item)}
+                            className="p-1 rounded-lg bg-amber-950/40 hover:bg-amber-900 text-amber-300 border border-amber-800/60 transition cursor-pointer"
+                            title="Editar esta regra escalonada"
+                            aria-label={`Editar promoção escalonada de ${item.product_name}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTieredTarget(item)}
                             className="p-1 rounded-lg bg-rose-950/40 hover:bg-rose-900 text-rose-300 border border-rose-800/60 transition cursor-pointer"
                             title="Remover esta regra escalonada"
+                            aria-label={`Remover promoção escalonada de ${item.product_name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -834,7 +901,7 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-slate-100">
-                    {activeTab === 'TIERED' ? 'Nova Promoção Escalonada' : 'Nova Promoção Comum (De/Por)'}
+                    {activeTab === 'TIERED' ? (editingTiered ? 'Editar Promoção Escalonada' : 'Nova Promoção Escalonada') : 'Nova Promoção Comum (De/Por)'}
                   </h3>
                   <p className="text-[11px] text-slate-400">
                     {activeTab === 'TIERED' ? 'Ex: Leve 3 por R$ 9,99' : 'Ex: De R$ 15,00 por R$ 9,99'}
@@ -842,7 +909,7 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
                 </div>
               </div>
               <button
-                onClick={() => setIsCreateOpen(false)}
+                onClick={handleClosePromotionForm}
                 className="p-1 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
               >
                 <X className="w-4 h-4" />
@@ -978,6 +1045,18 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
               </div>
             )}
 
+            {activeTab === 'TIERED' && (
+              <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 font-bold mb-4">
+                <input
+                  type="checkbox"
+                  checked={tieredActive}
+                  onChange={(e) => setTieredActive(e.target.checked)}
+                  className="rounded accent-amber-500"
+                />
+                Regra ativa no PDV
+              </label>
+            )}
+
             {/* CONFIGURAÇÃO DE VALIDADE */}
             <div className="bg-slate-950 p-3 rounded-2xl border border-slate-800 mb-5">
               <div className="flex items-center justify-between mb-2">
@@ -1051,7 +1130,7 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setIsCreateOpen(false)}
+                onClick={handleClosePromotionForm}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
               >
                 Cancelar
@@ -1062,7 +1141,25 @@ export const PromotionsManagerPage: React.FC<Props> = ({ user }) => {
                 disabled={isSaving || !selectedProduct}
                 className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20"
               >
-                {isSaving ? 'Salvando...' : 'Salvar Promoção'}
+                {isSaving ? 'Salvando...' : editingTiered ? 'Salvar Alterações' : 'Salvar Promoção'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTieredTarget && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150">
+            <h3 className="text-sm font-black text-slate-100 mb-2">Remover promoção escalonada?</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              A regra de <strong className="text-slate-200">{deleteTieredTarget.product_name}</strong> ({deleteTieredTarget.quantity} un por R$ {Number(deleteTieredTarget.package_price || 0).toFixed(2)}) será removida do PDV e do Digifarma quando ele estiver acessível.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-5">
+              <button type="button" disabled={isDeletingTiered} onClick={() => setDeleteTieredTarget(null)} className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:bg-slate-800 disabled:opacity-50">Cancelar</button>
+              <button type="button" disabled={isDeletingTiered} onClick={handleDeleteTiered} className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5">
+                {isDeletingTiered ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                Remover regra
               </button>
             </div>
           </div>

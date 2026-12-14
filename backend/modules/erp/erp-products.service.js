@@ -3,10 +3,24 @@
  * Gestão rápida de produtos e estoque no banco nativo.
  */
 
-const { db } = require('./erp-database');
 const { classifyProduct } = require('./controlled-medications.service');
 
-function enrichProduct(p) {
+// Banco real sob demanda: importar o serviço em teste não abre o SQLite da
+// farmácia. Funções alteradas na Issue #41 aceitam deps.db injetado.
+function resolveDb(deps = {}) {
+  return deps.db || require('./erp-database').db;
+}
+
+const db = new Proxy({}, {
+  get(_target, prop) {
+    const realDb = resolveDb();
+    const value = realDb[prop];
+    return typeof value === 'function' ? value.bind(realDb) : value;
+  }
+});
+
+function enrichProduct(p, deps = {}) {
+  const dbConn = resolveDb(deps);
   if (!p) return null;
   const classification = classifyProduct(p);
 
@@ -14,16 +28,21 @@ function enrichProduct(p) {
   let tieredRules = [];
   try {
     const normCode = p.code ? String(p.code).trim().replace(/\.0+$/, '') : null;
-    tieredRules = db.prepare(`
-      SELECT id, product_id, barcode, product_name, quantity, package_price, unit_effective_price
+    const hoje = new Date();
+    const hojeStr = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+    tieredRules = dbConn.prepare(`
+      SELECT id, product_id, barcode, product_name, quantity, package_price, unit_effective_price,
+             active, start_date, end_date, is_permanent
       FROM tiered_pricing
       WHERE active = 1
+        AND (start_date IS NULL OR start_date <= ?)
+        AND (is_permanent = 1 OR end_date IS NULL OR end_date >= ?)
         AND (
           (? IS NOT NULL AND barcode = ?) OR
           (? IS NOT NULL AND product_id = ?)
         )
       ORDER BY quantity ASC
-    `).all(p.barcode, p.barcode, normCode, normCode);
+    `).all(hojeStr, hojeStr, p.barcode, p.barcode, normCode, normCode);
   } catch (e) {}
 
   return {
@@ -685,10 +704,125 @@ async function cadastrarProduto(dados) {
   return await obterProdutoPorCodigo(finalCode);
 }
 
+function roundMoney(value) {
+  return Math.round(Number(value) * 100) / 100;
+}
+
+function parseOptionalMoney(value, fieldLabel, { allowZero = false } = {}) {
+  if (value === undefined) return undefined;
+  const parsed = typeof value === 'string'
+    ? Number(value.trim().replace(/\s+/g, '').replace(',', '.'))
+    : Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || (!allowZero && parsed <= 0)) {
+    throw new Error(allowZero
+      ? `${fieldLabel} inválido.`
+      : `${fieldLabel} deve ser maior que zero.`);
+  }
+  return roundMoney(parsed);
+}
+
+function atualizarCachePrecoProduto(dbConn, produto) {
+  let cacheCols = [];
+  try {
+    cacheCols = dbConn.pragma('table_info(digifarma_products_cache)').map(c => c.name);
+  } catch (_) {
+    return 0;
+  }
+  if (cacheCols.length === 0) return 0;
+
+  const salePrice = roundMoney(produto.sale_price || 0);
+  const promoPrice = roundMoney(produto.promo_price || 0);
+  const effectivePrice = promoPrice > 0 ? promoPrice : salePrice;
+  const sets = [];
+  const params = [];
+
+  if (cacheCols.includes('preco_normal')) {
+    sets.push('preco_normal = ?');
+    params.push(salePrice);
+  }
+  if (cacheCols.includes('preco_promocao')) {
+    sets.push('preco_promocao = ?');
+    params.push(promoPrice);
+  }
+  if (cacheCols.includes('preco_venda')) {
+    sets.push('preco_venda = ?');
+    params.push(effectivePrice);
+  }
+  if (cacheCols.includes('descricao') && produto.name) {
+    sets.push('descricao = ?');
+    params.push(produto.name);
+  }
+  if (cacheCols.includes('codigo_barras') && produto.barcode) {
+    sets.push('codigo_barras = ?');
+    params.push(produto.barcode);
+  }
+  if (cacheCols.includes('atualizado_em')) {
+    sets.push("atualizado_em = datetime('now', 'localtime')");
+  }
+  if (sets.length === 0) return 0;
+
+  const where = [];
+  if (cacheCols.includes('produto_id')) {
+    where.push('CAST(produto_id AS TEXT) = ?');
+    params.push(String(produto.code));
+  }
+  if (cacheCols.includes('codigo_barras') && produto.barcode) {
+    where.push('codigo_barras = ?');
+    params.push(produto.barcode);
+  }
+  if (where.length === 0) return 0;
+
+  const info = dbConn.prepare(`
+    UPDATE digifarma_products_cache
+    SET ${sets.join(', ')}
+    WHERE ${where.join(' OR ')}
+  `).run(...params);
+  return info.changes || 0;
+}
+
 /**
- * Ajusta preço de venda, saldo de estoque, código de barras ou classificação sanitária de um produto
+ * Ajusta preço de venda, saldo de estoque, código de barras ou classificação
+ * sanitária de um produto.
+ *
+ * Issue #41 (edição de preço no PDV):
+ * - valida produto e valores antes de gravar (antes NaN/negativo e produto
+ *   inexistente podiam retornar sucesso sem efeito);
+ * - grava `products` e `digifarma_products_cache` na mesma transação local;
+ * - espelha sale_price via atualizarPrecoVendaDigifarma e promo_price em
+ *   PROD_PRPROMOCAO, de forma resiliente: Firebird offline não desfaz a
+ *   gravação local e o retorno traz digifarma_sync/digifarma_error para a
+ *   UI avisar com toast discreto;
+ * - aceita deps { db, queryDigifarmaFn, atualizarPrecoVendaDigifarmaFn }
+ *   para teste offline com mock, sem tocar dados reais.
  */
-async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, stock_qty, cost_price, name, psicotropico, antimicrobiano, recipe_type, registro_ms }) {
+async function atualizarPrecoEEstoque(code, payload = {}, deps = {}) {
+  const dbConn = resolveDb(deps);
+  const {
+    barcode,
+    sale_price,
+    promo_price,
+    stock_qty,
+    cost_price,
+    name,
+    psicotropico,
+    antimicrobiano,
+    recipe_type,
+    registro_ms
+  } = payload || {};
+
+  const cleanCode = String(code ?? '').trim().replace(/\.0+$/, '');
+  if (!cleanCode) throw new Error('Código do produto é obrigatório.');
+
+  const existing = dbConn.prepare(`
+    SELECT * FROM products
+    WHERE code = ? OR barcode = ?
+    ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END
+    LIMIT 1
+  `).get(cleanCode, cleanCode, cleanCode);
+  if (!existing) {
+    throw new Error(`Produto #${cleanCode} não encontrado no catálogo.`);
+  }
+
   const updates = [];
   const params = [];
 
@@ -700,21 +834,35 @@ async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, 
     updates.push('name = ?');
     params.push(name.trim().toUpperCase());
   }
-  if (typeof sale_price === 'number') {
+
+  const nextSalePrice = parseOptionalMoney(sale_price, 'Preço de venda');
+  if (nextSalePrice !== undefined) {
     updates.push('sale_price = ?');
-    params.push(sale_price);
+    params.push(nextSalePrice);
   }
-  if (typeof promo_price === 'number') {
+
+  const nextPromoPrice = parseOptionalMoney(promo_price, 'Preço promocional', { allowZero: true });
+  if (nextPromoPrice !== undefined) {
     updates.push('promo_price = ?');
-    params.push(promo_price);
+    params.push(nextPromoPrice);
   }
-  if (typeof stock_qty === 'number') {
+
+  const finalSalePrice = nextSalePrice ?? Number(existing.sale_price || 0);
+  const finalPromoPrice = nextPromoPrice ?? Number(existing.promo_price || 0);
+  if (finalPromoPrice > 0 && finalSalePrice > 0 && finalPromoPrice > finalSalePrice) {
+    throw new Error('Preço promocional não pode ser maior que o preço de venda.');
+  }
+
+  if (stock_qty !== undefined) {
+    const parsedStock = Number(stock_qty);
+    if (!Number.isFinite(parsedStock)) throw new Error('Saldo de estoque inválido.');
     updates.push('stock_qty = ?');
-    params.push(stock_qty);
+    params.push(parsedStock);
   }
-  if (typeof cost_price === 'number') {
+  const nextCostPrice = parseOptionalMoney(cost_price, 'Preço de custo', { allowZero: true });
+  if (nextCostPrice !== undefined) {
     updates.push('cost_price = ?');
-    params.push(cost_price);
+    params.push(nextCostPrice);
   }
   if (psicotropico !== undefined) {
     updates.push('psicotropico = ?');
@@ -736,23 +884,75 @@ async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, 
   }
 
   if (updates.length === 0) {
-    return await obterProdutoPorCodigo(code);
+    return {
+      ...enrichProduct(existing, deps),
+      digifarma_sync: null,
+      digifarma_error: null,
+      cache_updated: 0
+    };
   }
 
   updates.push("updated_at = datetime('now', 'localtime')");
-  params.push(String(code));
+  params.push(existing.code);
 
-  db.prepare(`
-    UPDATE products SET ${updates.join(', ')} WHERE code = ?
-  `).run(...params);
+  let cacheUpdated = 0;
+  const persistLocal = dbConn.transaction(() => {
+    const info = dbConn.prepare(`
+      UPDATE products SET ${updates.join(', ')} WHERE code = ?
+    `).run(...params);
+    if (!info || info.changes !== 1) {
+      throw new Error(`Produto #${existing.code} não foi atualizado.`);
+    }
+    const updatedRow = dbConn.prepare('SELECT * FROM products WHERE code = ?').get(existing.code);
+    cacheUpdated = atualizarCachePrecoProduto(dbConn, updatedRow);
+    return updatedRow;
+  });
+  const updated = persistLocal();
 
-  // Espelha Registro MS e flags sanitárias no Digifarma se o código for numérico
-  const cleanCodeNum = String(code || '').trim().replace(/\.0+$/, '');
-  if (/^\d+$/.test(cleanCodeNum) && (cleanRegMs !== null || psicotropico !== undefined || antimicrobiano !== undefined)) {
-    try {
-      const { queryDigifarma } = require('../../services/digifarma.service');
+  // Espelhamento resiliente no Digifarma (Firebird). Qualquer falha aqui é
+  // reportada no retorno, sem desfazer products/cache.
+  const priceChanged =
+    (nextSalePrice !== undefined && Math.abs(nextSalePrice - Number(existing.sale_price || 0)) > 0.004) ||
+    (nextPromoPrice !== undefined && Math.abs(nextPromoPrice - Number(existing.promo_price || 0)) > 0.004);
+  const sanitaryChanged =
+    cleanRegMs !== null || psicotropico !== undefined || antimicrobiano !== undefined;
+
+  let digifarmaSync = null;
+  let digifarmaError = null;
+
+  if (priceChanged || sanitaryChanged) {
+    const cleanCodeNum = String(existing.code || '').trim().replace(/\.0+$/, '');
+    if (!/^\d+$/.test(cleanCodeNum) || Number(cleanCodeNum) > 2147483647) {
+      digifarmaSync = false;
+      digifarmaError = 'Produto sem ID numérico no Digifarma; alteração mantida apenas localmente.';
+    } else {
+      const productId = Number(cleanCodeNum);
+      const errors = [];
+      let attempted = false;
+      let succeeded = 0;
+
+      if (nextSalePrice !== undefined && Math.abs(nextSalePrice - Number(existing.sale_price || 0)) > 0.004) {
+        attempted = true;
+        try {
+          const atualizarPrecoFn = deps.atualizarPrecoVendaDigifarmaFn ||
+            require('../../services/digifarma.service').atualizarPrecoVendaDigifarma;
+          const result = await atualizarPrecoFn(productId, nextSalePrice, existing.sale_price);
+          if (result && result.success === false) {
+            errors.push(result.error || 'Falha ao atualizar preço de venda no Digifarma.');
+          } else {
+            succeeded++;
+          }
+        } catch (err) {
+          errors.push(err.message);
+        }
+      }
+
       const fbSets = [];
       const fbParams = [];
+      if (nextPromoPrice !== undefined && Math.abs(nextPromoPrice - Number(existing.promo_price || 0)) > 0.004) {
+        fbSets.push('PROD_PRPROMOCAO = ?');
+        fbParams.push(nextPromoPrice);
+      }
       if (cleanRegMs !== null) {
         fbSets.push('REGISTRO_MS = ?');
         fbParams.push(cleanRegMs || null);
@@ -765,17 +965,41 @@ async function atualizarPrecoEEstoque(code, { barcode, sale_price, promo_price, 
         fbSets.push('ANTIMICROBIANO = ?');
         fbParams.push(antimicrobiano === 'S' || antimicrobiano === true || antimicrobiano === '1' ? 'S' : 'N');
       }
+
       if (fbSets.length > 0) {
-        fbSets.push('LASTUPDATE = CURRENT_TIMESTAMP');
-        fbParams.push(Number(cleanCodeNum));
-        await queryDigifarma(`UPDATE PRODUTOS SET ${fbSets.join(', ')} WHERE PRODUTO_ID = ?`, fbParams, 5000);
+        attempted = true;
+        try {
+          const queryFn = deps.queryDigifarmaFn ||
+            require('../../services/digifarma.service').queryDigifarma;
+          fbSets.push('LASTUPDATE = CURRENT_TIMESTAMP');
+          fbParams.push(productId);
+          await queryFn(
+            `UPDATE PRODUTOS SET ${fbSets.join(', ')} WHERE PRODUTO_ID = ?`,
+            fbParams,
+            5000
+          );
+          succeeded++;
+        } catch (err) {
+          errors.push(err.message);
+        }
       }
-    } catch (fbErr) {
-      console.warn('[Belinha ERP] Aviso ao sincronizar REGISTRO_MS/flags no Digifarma:', fbErr.message);
+
+      if (attempted) {
+        digifarmaSync = errors.length === 0 && succeeded > 0;
+        digifarmaError = errors.length > 0 ? errors.join(' | ') : null;
+        if (!digifarmaSync) {
+          console.warn('[Belinha ERP] Preço gravado localmente, mas o espelhamento no Digifarma falhou:', digifarmaError);
+        }
+      }
     }
   }
 
-  return await obterProdutoPorCodigo(code);
+  return {
+    ...enrichProduct(updated, deps),
+    digifarma_sync: digifarmaSync,
+    digifarma_error: digifarmaError,
+    cache_updated: cacheUpdated
+  };
 }
 
 /**

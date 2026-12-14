@@ -6,8 +6,32 @@
  * 4. Cadastro Definitivo no Digifarma (Firebird) pós-saneamento
  */
 
-const { db, initErpDatabase } = require('./erp-database');
-const { queryDigifarma } = require('../../services/digifarma.service');
+// Dependências reais sob demanda: importar este módulo em teste não abre o
+// SQLite da farmácia nem cria pool do Firebird. As funções de promoção
+// escalonada aceitam { db, queryDigifarmaFn } injetados.
+function resolveDb(deps = {}) {
+  return deps.db || require('./erp-database').db;
+}
+
+function resolveQueryDigifarma(deps = {}) {
+  return deps.queryDigifarmaFn || require('../../services/digifarma.service').queryDigifarma;
+}
+
+function initErpDatabase() {
+  return require('./erp-database').initErpDatabase();
+}
+
+function queryDigifarma(...args) {
+  return resolveQueryDigifarma()(...args);
+}
+
+const db = new Proxy({}, {
+  get(_target, prop) {
+    const realDb = resolveDb();
+    const value = realDb[prop];
+    return typeof value === 'function' ? value.bind(realDb) : value;
+  }
+});
 
 // Tabela de NCMs provisórios seguros por categoria
 const NCMS_PROVISORIOS = {
@@ -456,15 +480,25 @@ async function sanearProdutoECadastrarDigifarma(taskId, {
 }
 
 /**
- * Sincroniza a tabela DESCONTO_ESCALONADO e promoções Pague/Leve do Digifarma para o SQLite local
- * @returns {Promise<Object>} Resumo da sincronização
+ * Sincroniza regras de DESCONTO_ESCALONADO (+ PROMOCAO_PAGUE/LEVE) do
+ * Digifarma para o cache local.
+ *
+ * Issue #41: a versão anterior usava INSERT OR REPLACE pela chave única
+ * digifarma_id. No SQLite isso apaga e recria a linha, trocando o id local
+ * e zerando start_date/end_date/is_permanent/active — ou seja, uma edição
+ * de validade/pausa feita na tela "sumia" na próxima sincronização.
+ * Agora a sincronização faz UPDATE preservando os campos locais de
+ * vigência e, quando a regra local ainda não tem digifarma_id, adota a
+ * linha existente em vez de duplicar produto+quantidade no PDV.
  */
-async function sincronizarPrecosEscalonadosDigifarma() {
-  initErpDatabase();
+async function sincronizarPrecosEscalonadosDigifarma(deps = {}) {
+  const db = resolveDb(deps);
+  const queryDigifarma = resolveQueryDigifarma(deps);
+  if (!deps.db) initErpDatabase();
 
   console.log('[Preços Escalonados] 🔄 Buscando regras na tabela DESCONTO_ESCALONADO do Digifarma...');
   const regrasDigi = await queryDigifarma(`
-    SELECT 
+    SELECT
       D.DESCONTO_ESCALONADO_ID,
       D.PRODUTO_ID,
       D.QUANTIDADE,
@@ -480,7 +514,7 @@ async function sincronizarPrecosEscalonadosDigifarma() {
   let regrasPagueLeve = [];
   try {
     regrasPagueLeve = await queryDigifarma(`
-      SELECT 
+      SELECT
         PRODUTO_ID,
         PRODUTO,
         COD_BARRAS,
@@ -488,7 +522,7 @@ async function sincronizarPrecosEscalonadosDigifarma() {
         PROMOCAO_PAGUE,
         PROMOCAO_LEVE
       FROM PRODUTOS
-      WHERE PROMOCAO_PAGUE > 0 
+      WHERE PROMOCAO_PAGUE > 0
         AND PROMOCAO_LEVE > PROMOCAO_PAGUE
         AND PROD_ATIVO = 'S'
         AND PROD_PRVENDA > 0
@@ -501,8 +535,8 @@ async function sincronizarPrecosEscalonadosDigifarma() {
   if (Array.isArray(regrasDigi)) {
     for (const r of regrasDigi) {
       todasRegras.push({
-        digifarma_id: r.DESCONTO_ESCALONADO_ID,
-        product_id: r.PRODUTO_ID,
+        digifarma_id: Number(r.DESCONTO_ESCALONADO_ID),
+        product_id: Number(r.PRODUTO_ID),
         product_code: String(r.PRODUTO_ID),
         product_name: r.PRODUTO ? String(r.PRODUTO).trim() : 'PRODUTO',
         barcode: r.COD_BARRAS ? String(r.COD_BARRAS).trim() : null,
@@ -519,12 +553,11 @@ async function sincronizarPrecosEscalonadosDigifarma() {
       const precoVenda = parseFloat(p.PROD_PRVENDA) || 0;
       if (leve > 1 && pague > 0 && precoVenda > 0) {
         const pacote = Math.round(pague * precoVenda * 100) / 100;
-        // Evita duplicar se já existir em DESCONTO_ESCALONADO
-        const jaExiste = todasRegras.some(r => r.product_id === p.PRODUTO_ID && r.quantity === leve);
+        const jaExiste = todasRegras.some(r => r.product_id === Number(p.PRODUTO_ID) && r.quantity === leve);
         if (!jaExiste) {
           todasRegras.push({
-            digifarma_id: 900000 + p.PRODUTO_ID, // ID virtual para Pague/Leve
-            product_id: p.PRODUTO_ID,
+            digifarma_id: 900000 + Number(p.PRODUTO_ID),
+            product_id: Number(p.PRODUTO_ID),
             product_code: String(p.PRODUTO_ID),
             product_name: p.PRODUTO ? String(p.PRODUTO).trim() : 'PRODUTO',
             barcode: p.COD_BARRAS ? String(p.COD_BARRAS).trim() : null,
@@ -536,47 +569,98 @@ async function sincronizarPrecosEscalonadosDigifarma() {
     }
   }
 
-  if (todasRegras.length === 0) {
-    return { success: true, total: 0, message: 'Nenhuma regra de preço escalonado encontrada no Digifarma.' };
+  const regrasValidas = todasRegras.filter(r =>
+    Number.isInteger(r.digifarma_id) && r.digifarma_id > 0 &&
+    Number.isInteger(r.product_id) && r.product_id > 0 &&
+    Number.isInteger(r.quantity) && r.quantity > 1 &&
+    Number.isFinite(r.package_price) && r.package_price > 0
+  );
+
+  if (regrasValidas.length === 0) {
+    return { success: true, total: 0, total_regras: 0, message: 'Nenhuma regra de preço escalonado encontrada no Digifarma.' };
   }
 
-  const stmt = db.prepare(`
-    INSERT OR REPLACE INTO tiered_pricing (
+  const findByDigifarmaId = db.prepare(
+    'SELECT * FROM tiered_pricing WHERE digifarma_id = ? LIMIT 1'
+  );
+  const findLocalWithoutDigifarmaId = db.prepare(`
+    SELECT * FROM tiered_pricing
+    WHERE digifarma_id IS NULL
+      AND quantity = ?
+      AND (product_id = ? OR product_code = ? OR (? IS NOT NULL AND ? <> '' AND barcode = ?))
+    ORDER BY id ASC
+    LIMIT 1
+  `);
+  const updateExisting = db.prepare(`
+    UPDATE tiered_pricing
+    SET digifarma_id = ?,
+        product_id = ?,
+        product_code = ?,
+        barcode = ?,
+        product_name = ?,
+        quantity = ?,
+        package_price = ?,
+        unit_effective_price = ?,
+        synced_at = datetime('now', 'localtime')
+    WHERE id = ?
+  `);
+  const insertNew = db.prepare(`
+    INSERT INTO tiered_pricing (
       digifarma_id, product_id, product_code, barcode, product_name,
       quantity, package_price, unit_effective_price, active, synced_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now', 'localtime'))
   `);
 
   const tx = db.transaction((regras) => {
-    let inseridos = 0;
+    let sincronizados = 0;
     for (const r of regras) {
-      const qtd = r.quantity;
-      const pkgPrice = r.package_price;
-      const unitEff = qtd > 0 ? (pkgPrice / qtd) : pkgPrice;
-      const codBarras = r.barcode || null;
-      const nomeProd = r.product_name || 'PRODUTO';
-      const prodCode = r.product_code || String(r.product_id);
+      const unitEff = Math.round((r.package_price / r.quantity) * 100) / 100;
+      const existing = findByDigifarmaId.get(r.digifarma_id) ||
+        findLocalWithoutDigifarmaId.get(
+          r.quantity,
+          r.product_id,
+          r.product_code,
+          r.barcode,
+          r.barcode,
+          r.barcode
+        );
 
-      stmt.run(
-        r.digifarma_id,
-        r.product_id,
-        prodCode,
-        codBarras,
-        nomeProd,
-        qtd,
-        pkgPrice,
-        unitEff
-      );
-      inseridos++;
+      if (existing) {
+        // Preserva id, active, start_date, end_date e is_permanent locais.
+        updateExisting.run(
+          r.digifarma_id,
+          r.product_id,
+          r.product_code,
+          r.barcode,
+          r.product_name,
+          r.quantity,
+          r.package_price,
+          unitEff,
+          existing.id
+        );
+      } else {
+        insertNew.run(
+          r.digifarma_id,
+          r.product_id,
+          r.product_code,
+          r.barcode,
+          r.product_name,
+          r.quantity,
+          r.package_price,
+          unitEff
+        );
+      }
+      sincronizados++;
     }
-    return inseridos;
+    return sincronizados;
   });
 
-  const totalSincronizados = tx(todasRegras);
+  const totalSincronizados = tx(regrasValidas);
   console.log(`[Preços Escalonados] ✅ ${totalSincronizados} regras de preço escalonado sincronizadas com sucesso!`);
 
   return {
     success: true,
+    total: totalSincronizados,
     total_regras: totalSincronizados,
     data: new Date().toISOString()
   };
@@ -585,35 +669,44 @@ async function sincronizarPrecosEscalonadosDigifarma() {
 let hasTriggeredAutoSyncTiered = false;
 
 /**
- * Obtém todas as regras ativas de preços escalonados para uso no PDV dentro da vigência
- * @returns {Array} Regras ativas
+ * Obtém todas as regras ativas de preços escalonados para uso no PDV dentro da vigência.
+ * `deps` permite teste offline: { db, hoje, autoSync: false, seed: false }.
  */
-function obterPrecosEscalonados() {
-  initErpDatabase();
-  const d = new Date();
-  const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function obterPrecosEscalonados(deps = {}) {
+  const db = resolveDb(deps);
+  if (!deps.db) initErpDatabase();
+  const hoje = deps.hoje || (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
 
-  let rows = db.prepare(`
-    SELECT * FROM tiered_pricing 
-    WHERE active = 1 
-      AND (is_permanent = 1 OR end_date IS NULL OR end_date >= ?)
+  const selectVigentes = () => db.prepare(`
+    SELECT * FROM tiered_pricing
+    WHERE active = 1
       AND (start_date IS NULL OR start_date <= ?)
+      AND (is_permanent = 1 OR end_date IS NULL OR end_date >= ?)
     ORDER BY product_id ASC, quantity DESC
   `).all(hoje, hoje);
 
-  if (rows.length === 0) {
+  let rows = selectVigentes();
+
+  if (rows.length === 0 && deps.seed !== false) {
     try {
       const seedRules = require('./tiered-pricing-seed.json');
       if (Array.isArray(seedRules) && seedRules.length > 0) {
-        const stmt = db.prepare(`
-          INSERT OR REPLACE INTO tiered_pricing (
+        const findByDigifarmaId = db.prepare(
+          'SELECT id FROM tiered_pricing WHERE digifarma_id = ? LIMIT 1'
+        );
+        const insertSeed = db.prepare(`
+          INSERT INTO tiered_pricing (
             digifarma_id, product_id, barcode, product_name,
             quantity, package_price, unit_effective_price, active, is_permanent, synced_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, datetime('now', 'localtime'))
         `);
         const tx = db.transaction((list) => {
           for (const r of list) {
-            stmt.run(
+            if (r.digifarma_id && findByDigifarmaId.get(r.digifarma_id)) continue;
+            insertSeed.run(
               r.digifarma_id,
               r.product_id,
               r.barcode,
@@ -625,11 +718,7 @@ function obterPrecosEscalonados() {
           }
         });
         tx(seedRules);
-        rows = db.prepare(`
-          SELECT * FROM tiered_pricing 
-          WHERE active = 1 
-          ORDER BY product_id ASC, quantity DESC
-        `).all();
+        rows = selectVigentes();
         console.log(`[Preços Escalonados] 🌱 ${rows.length} regras carregadas via seed automático.`);
       }
     } catch (e) {
@@ -637,9 +726,9 @@ function obterPrecosEscalonados() {
     }
   }
 
-  if (!hasTriggeredAutoSyncTiered) {
+  if (!hasTriggeredAutoSyncTiered && deps.autoSync !== false) {
     hasTriggeredAutoSyncTiered = true;
-    sincronizarPrecosEscalonadosDigifarma().catch(() => {});
+    sincronizarPrecosEscalonadosDigifarma(deps).catch(() => {});
   }
 
   return rows;

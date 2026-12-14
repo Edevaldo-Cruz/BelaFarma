@@ -235,10 +235,11 @@ router.post('/products', async (req, res) => {
 
 router.patch('/products/:code', async (req, res) => {
   try {
-    const updated = await atualizarPrecoEEstoque(req.params.code, req.body);
+    const updated = await atualizarPrecoEEstoque(req.params.code, req.body || {});
     res.json({ success: true, data: updated });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    const status = /não encontrado/i.test(err.message || '') ? 404 : 400;
+    res.status(status).json({ success: false, error: err.message });
   }
 });
 
@@ -797,12 +798,45 @@ router.get('/promotions/tiered', (req, res) => {
   }
 });
 
+function statusErroPromocaoEscalonada(err) {
+  const message = err && err.message ? err.message : '';
+  if (/não encontrad/i.test(message)) return 404;
+  if (/já existe outra promoção/i.test(message)) return 409;
+  return 400;
+}
+
+router.get('/promotions/tiered/:id', (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const item = listarPromocoesEscalonadas().find(rule => rule.id === id);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Regra escalonada não encontrada.' });
+    }
+    res.json({ success: true, item });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.post('/promotions/tiered', async (req, res) => {
   try {
-    const result = await salvarPromocaoEscalonada(req.body);
+    const result = await salvarPromocaoEscalonada(req.body || {});
+    res.status(result.created ? 201 : 200).json(result);
+  } catch (err) {
+    res.status(statusErroPromocaoEscalonada(err)).json({ success: false, error: err.message });
+  }
+});
+
+// Update explícito (o POST com id continua aceito por compatibilidade).
+router.put('/promotions/tiered/:id', async (req, res) => {
+  try {
+    const result = await salvarPromocaoEscalonada({
+      ...(req.body || {}),
+      id: parseInt(req.params.id, 10)
+    });
     res.json(result);
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(statusErroPromocaoEscalonada(err)).json({ success: false, error: err.message });
   }
 });
 
@@ -811,7 +845,7 @@ router.delete('/promotions/tiered/:id', async (req, res) => {
     const result = await removerPromocaoEscalonada(parseInt(req.params.id, 10));
     res.json(result);
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    res.status(statusErroPromocaoEscalonada(err)).json({ success: false, error: err.message });
   }
 });
 
