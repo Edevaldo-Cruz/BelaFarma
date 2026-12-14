@@ -1578,6 +1578,47 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+### Entrada 30 — Pagamentos: nova categoria PIX Direto na Conta (PIX_DIRETO) no PDV, Crediário, Caderninho e Fechamento (Issue #45) — PR #46 — 14/12/2026
+
+### O que foi feito
+
+- Issue #45 já estava `caju-in-progress`; branch `muse/pagamentos-pix-direto` a partir da `main` `1f9d5071`; commit único `bf7f3a7a`; PR #46 aberta (`Closes #45`) com label `ready-for-review`.
+- O Edevaldo autorizou explicitamente em 14/12 às 20:33 prosseguir apesar dos avisos de segurança do sistema no clone/leituras (mesmo padrão da Fase 6 e da Issue #42). A primeira tentativa tinha parado antes de implementar; esta retomada seguiu sob essa autorização.
+- **PDV** (`components/erp/BelinhaPDV.tsx`): botão **PIX Direto na Conta** na grade de pagamentos (fecha 3x2 com Dinheiro, PIX QR Code, Cartão Débito, Cartão Crédito e Crediário), ícone `Landmark`, painel informativo próprio ao selecionar. Preço à vista/promocional igual ao PIX (`resolveProductUnitPrice` já trata qualquer método ≠ `CREDIARIO` como à vista). O checkout atual envia um único pagamento; o backend já aceita array e grava o método literalmente em `sale_payments.payment_method`/`sales.payment_method`, então `PIX_DIRETO` flui sem mudança em `erp-pos.service.js`/`caderninho.service.js` (sem whitelist bloqueando).
+- **Caderninho** (`components/erp/CaderninhoModal.tsx`): opção **PIX Direto** nos métodos de recebimento (grade `sm:grid-cols-5`).
+- **Central do Crediário** (`components/CrediarioCustomerProfileModal.tsx`): opção **PIX Direto na Conta** no seletor de recebimento de parcelas/dívidas. `CrediarioHub.tsx` foi verificado: não tem seletor de recebimento (só configurações de PIX/portal), por isso não foi alterado.
+- **NFC-e**: `mapearTipoPagamentoNfce('PIX_DIRETO')` continua retornando `tPag 17` (a função testa `includes('PIX')`); garantido em teste, sem mudança de código.
+- **Sync Digifarma**: venda (`erp-digifarma-sales-sync.service.js`) e recebimento de crediário (`crediario-unified.service.js`) gravam `TIPO_PAGAMENTO_ID = 8` com `BANDEIRA = 'PIX DIRETO'`; PIX da maquininha mantém bandeira vazia/nula; `OUTROS`/`VENDAS_OUTROS` somado normalmente.
+- **Fechamento ao vivo** (`backend/services/cash-closing-live.service.js`): `classifyDigifarmaPaymentType` (tipo 8/15 ou descrição PIX com `BANDEIRA` contendo `DIRETO`), `classifyCrediarioReceiptMethod` (método contendo `DIRETO`), `aggregateDigifarmaPayments`, `collectUnsyncedBelinhaSales`, `collectCrediarioReceipts` (incl. `CONTAS_RECEBIDAS` com `BANDEIRA 'PIX DIRETO'`) e o fallback offline separam `pixDirect` de `pix`. Payload: `pix` = só maquininha; `pixDirect` = vendas `PIX_DIRETO`; `crediarioReceipts.pixDirect` = recebimentos `PIX_DIRETO` (o frontend monta `crediarioReceiptsDigital.pixDirect` a partir dele).
+- **CashClosing** (`components/CashClosing.tsx`): na sincronização, o campo **Pix Direto na Conta (Entrada)** é preenchido automaticamente com `data.pixDirect + crediarioReceipts.pixDirect + daily_records.pixDiretoList` (base manual preservada via `overridePixDirect`/lista), mantendo edição manual livre. `suggestMachinePix(data.pix, rec.pix, 0)` sugere só a maquininha, sem dupla dedução (os valores já vêm sem o Pix Direto). Para a reconciliação, `erpPix` e `crediarioReceiptsDigital.pix` somam maquininha + direto como esperado total de PIX.
+- **Histórico de Vendas** (`components/erp/SalesHistory.tsx` + `erp-sales.service.js`): badge **PIX Direto** próprio; totais do resumo continuam agrupados em PIX. `obterVendasBelinhaLive` ganhou bucket `pixDirect` próprio no payload e no `totalSales`. `mapDigifarmaPayment` reconhece descrição com `DIRETO` como `PIX_DIRETO` e foi exportado para teste.
+- Nenhum `alert()`/`window.confirm()` novo.
+
+### Arquivos (11)
+
+- Modificados: `components/erp/BelinhaPDV.tsx`, `components/erp/CaderninhoModal.tsx`, `components/CrediarioCustomerProfileModal.tsx`, `components/CashClosing.tsx`, `components/erp/SalesHistory.tsx`, `backend/services/cash-closing-live.service.js`, `backend/modules/erp/erp-digifarma-sales-sync.service.js`, `backend/services/crediario-unified.service.js`, `backend/modules/erp/erp-sales.service.js`, `package.json` (script `test:pix-direto`).
+- Novo: `tests/pix-direto-pagamentos.test.js` (12 casos, mock Firebird, SQLite em memória).
+
+### Validação executada
+
+- Nova suíte `npm run test:pix-direto`: **12/12 passando** (classificação Digifarma/local, agregação separando `pix`/`pixDirect` com cancelamento, vendas locais pendentes, recebimentos `card_payments` + `CONTAS_RECEBIDAS`, payload ao vivo com `pixDirect`/`crediarioReceipts.pixDirect`, sync gravando tipo 8 + `BANDEIRA 'PIX DIRETO'` com `OUTROS` = soma, NFC-e `tPag 17`, `suggestMachinePix` sem dupla dedução e reconciliação digital).
+- Suítes relacionadas (cashClosing x5, pdv-promocoes, crediario-unified, caderninho): **106/106 passando**.
+- `npm test`: **703 passando e 12 falhando** — as mesmas 12 pré-existentes de `e2e_vitrine`/`security_phase1`, sem relação com esta alteração (691 + 12 novos).
+- `npm run build`: **sem erros** (só avisos pré-existentes de chunk). `npx tsc --noEmit`: somente erros pré-existentes em `cloudflare-bridge.js`.
+- Dependências instaladas apenas na cópia local de staging (`npm ci --legacy-peer-deps` na raiz e no backend); nenhum lockfile, `dist/` ou artefato entrou no commit. Testes 100% offline, nenhum dado real tocado.
+
+### Pendências / decisões para você
+
+- Smoke test real antes do merge: vender em PIX Direto no PDV (conferir preço à vista e NFC-e `tPag 17`), receber no Caderninho e no Crediário, e conferir no Fechamento de Caixa a separação (campo Pix Direto preenchido automaticamente, sugestão da maquininha sem mistura, reconciliação fechando).
+- Conferir se lançamentos manuais em `daily_records.pixDiretoList` não duplicam com vendas/recebimentos já marcados como `PIX_DIRETO` no mesmo dia — a soma segue o plano da Issue e o campo continua editável para ajuste manual.
+- Se o estado salvo do fechamento (`overridePixDirect`) já tiver valor manual que inclua o Pix Direto do dia, a sincronização soma por cima; vale conferir no primeiro uso real.
+
+### Fila
+
+- PR #46 (Issue #45) aberta aguardando sua revisão, com label `ready-for-review`. A fila (`caju-todo`/`needs-fix`) será verificada novamente após esta entrega.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
