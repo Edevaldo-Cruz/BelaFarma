@@ -31,7 +31,6 @@ import {
   ArrowLeft,
   AlertTriangle,
   FileText,
-  Percent,
   Key,
   Sparkles,
   ChevronRight,
@@ -410,12 +409,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   const [searchResults, setSearchResults] = useState<ProductSearchResult[]>([]);
   const [isSearchingProducts, setIsSearchingProducts] = useState(false);
 
-  // Modal de Desconto Geral [F2]
+  // Modal única de desconto geral [F6] — valor em R$ é o modo padrão.
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
   const [discountInputVal, setDiscountInputVal] = useState('');
-  const [discountInputType, setDiscountInputType] = useState<'PERCENT' | 'VALUE'>('PERCENT');
+  const [discountInputType, setDiscountInputType] = useState<'PERCENT' | 'VALUE'>('VALUE');
 
-  // Modal de Cliente / CPF Fidelidade [F6]
+  // Modal de Cliente / CPF Fidelidade [F3]
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
 
   // Modal de Confirmação para Limpar Cupom [F9]
@@ -987,9 +986,6 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     return { safeUnitDiscount, safeTotalDiscount, cost, floorPrice };
   }, []);
 
-  // Modal / Menu Rápido de Desconto Seguro
-  const [isSafeDiscountModalOpen, setIsSafeDiscountModalOpen] = useState(false);
-
   // Aplicação segura de desconto individual em um item do carrinho
   const handleApplyItemSafeDiscount = useCallback((index: number, ratio: number = 1.0) => {
     setCart(prev => {
@@ -1050,6 +1046,107 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       setTimeout(() => barcodeInputRef.current?.focus(), 50);
     }
   }, [isSearchOpen, isSellerModalOpen, isUnregisteredModalOpen, isControlledRecipeOpen, isPosologyModalOpen, isDiscountModalOpen, isCustomerModalOpen, isRecentSalesOpen, isClearCartModalOpen, isCaderninhoModalOpen, isRejectedListOpen, rejectTargetItem, completedSale, tieredOfferModal.isOpen, priceEditTarget]);
+
+  // Desconto geral unificado: o valor digitado substitui o desconto geral atual,
+  // sem apagar descontos de item/convênio nem a economia escalonada.
+  const totalBeforeGeneralDiscount = useMemo(
+    () => Math.max(0, Math.round((subtotal - itemDiscounts - tieredSavingsTotal) * 100) / 100),
+    [subtotal, itemDiscounts, tieredSavingsTotal]
+  );
+
+  const parseDiscountInput = useCallback((rawValue: string) => {
+    const normalized = rawValue.trim().replace(/\s/g, '');
+    const decimalValue = normalized.includes(',')
+      ? normalized.replace(/\./g, '').replace(',', '.')
+      : normalized;
+    const parsed = Number.parseFloat(decimalValue);
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+  }, []);
+
+  const discountInputNumber = parseDiscountInput(discountInputVal);
+  const requestedGeneralDiscount = discountInputType === 'PERCENT'
+    ? Math.round(Math.max(0, subtotal - itemDiscounts) * (discountInputNumber / 100) * 100) / 100
+    : Math.round(discountInputNumber * 100) / 100;
+  const discountPreviewTotal = Math.max(
+    0,
+    Math.round((totalBeforeGeneralDiscount - requestedGeneralDiscount) * 100) / 100
+  );
+  const discountExceedsSafeLimit = requestedGeneralDiscount > safeDiscountSummary.maxSafeDiscount + 0.0001;
+
+  const formatDiscountInput = useCallback(
+    (value: number) => value.toFixed(2).replace('.', ','),
+    []
+  );
+
+  const handleOpenDiscountModal = useCallback(() => {
+    setDiscountInputType('VALUE');
+    setDiscountInputVal(generalDiscountAmount > 0 ? formatDiscountInput(generalDiscountAmount) : '');
+    setIsDiscountModalOpen(true);
+  }, [formatDiscountInput, generalDiscountAmount]);
+
+  const handleCloseDiscountModal = useCallback(() => {
+    setIsDiscountModalOpen(false);
+    setTimeout(() => barcodeInputRef.current?.focus(), 50);
+  }, []);
+
+  const handleDiscountInputTypeChange = useCallback((nextType: 'PERCENT' | 'VALUE') => {
+    if (nextType === discountInputType) return;
+
+    if (nextType === 'PERCENT') {
+      const percentBase = Math.max(0, subtotal - itemDiscounts);
+      const equivalentPercent = percentBase > 0
+        ? Math.round((requestedGeneralDiscount / percentBase) * 10000) / 100
+        : 0;
+      setDiscountInputVal(equivalentPercent > 0 ? formatDiscountInput(equivalentPercent) : '');
+    } else {
+      setDiscountInputVal(requestedGeneralDiscount > 0 ? formatDiscountInput(requestedGeneralDiscount) : '');
+    }
+    setDiscountInputType(nextType);
+  }, [discountInputType, formatDiscountInput, itemDiscounts, requestedGeneralDiscount, subtotal]);
+
+  const handleApplyGeneralDiscount = useCallback(() => {
+    if (discountExceedsSafeLimit) {
+      addToast(
+        `⛔ Desconto bloqueado! R$ ${requestedGeneralDiscount.toFixed(2)} excede o limite seguro de R$ ${safeDiscountSummary.maxSafeDiscount.toFixed(2)} (custo + 10%).`,
+        'warning',
+        6000
+      );
+      return;
+    }
+
+    if (discountInputType === 'PERCENT') {
+      setDiscountPercent(discountInputNumber);
+      setDiscount(0);
+    } else {
+      setDiscount(requestedGeneralDiscount);
+      setDiscountPercent(0);
+    }
+    handleCloseDiscountModal();
+    addToast(
+      requestedGeneralDiscount > 0
+        ? `Desconto de R$ ${requestedGeneralDiscount.toFixed(2)} aplicado! Novo total: R$ ${discountPreviewTotal.toFixed(2)}.`
+        : 'Desconto geral zerado.',
+      requestedGeneralDiscount > 0 ? 'success' : 'info',
+      3000
+    );
+  }, [
+    addToast,
+    discountExceedsSafeLimit,
+    discountInputNumber,
+    discountInputType,
+    discountPreviewTotal,
+    handleCloseDiscountModal,
+    requestedGeneralDiscount,
+    safeDiscountSummary.maxSafeDiscount
+  ]);
+
+  const handleClearGeneralDiscount = useCallback(() => {
+    setDiscount(0);
+    setDiscountPercent(0);
+    setDiscountInputVal('');
+    handleCloseDiscountModal();
+    addToast('Desconto geral zerado.', 'info', 2500);
+  }, [addToast, handleCloseDiscountModal]);
 
   const handleCloseCaderninho = useCallback(() => {
     setIsCaderninhoModalOpen(false);
@@ -1667,10 +1764,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         e.preventDefault();
         handleOpenSellerModal();
       }
-      // F6 -> Desconto Geral (%) ou Valor (Atalho Padronizado sem Conflito)
+      // F6 -> Modal única de desconto, com valor em R$ como padrão
       else if (e.key === 'F6') {
         e.preventDefault();
-        setIsDiscountModalOpen(true);
+        handleOpenDiscountModal();
       }
       // F7 -> Orçamentos do Balcão (Salvar Carrinho ou Puxar Orçamento Aberto para Venda)
       else if (e.key === 'F7') {
@@ -1698,7 +1795,6 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         if (isMoreOptionsMenuOpen) setIsMoreOptionsMenuOpen(false);
         else if (isStatusMenuOpen) setIsStatusMenuOpen(false);
         else if (tieredOfferModal.isOpen) handleDismissTieredOffer();
-        else if (isSafeDiscountModalOpen) setIsSafeDiscountModalOpen(false);
         else if (priceEditTarget) setPriceEditTarget(null);
         else if (isPromotionsModalOpen) setIsPromotionsModalOpen(false);
         else if (isCashMovementModalOpen) setIsCashMovementModalOpen(false);
@@ -1710,7 +1806,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         }
         else if (isControlledRecipeOpen) return;
         else if (isSearchOpen) setIsSearchOpen(false);
-        else if (isDiscountModalOpen) setIsDiscountModalOpen(false);
+        else if (isDiscountModalOpen) handleCloseDiscountModal();
         else if (isCustomerModalOpen) setIsCustomerModalOpen(false);
         else if (isRecentSalesOpen) {
           if (itemToCancelInPdv) {
@@ -1748,6 +1844,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     autocompleteResults, 
     focusBarcodeInput,
     handleOpenSellerModal,
+    handleOpenDiscountModal,
+    handleCloseDiscountModal,
     tieredOfferModal,
     handleConfirmTieredOffer,
     handleDismissTieredOffer,
@@ -3610,7 +3708,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
           {/* [F6] Desconto Geral */}
           <button
-            onClick={() => setIsDiscountModalOpen(true)}
+            onClick={handleOpenDiscountModal}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition shadow-sm cursor-pointer group"
             title="Aplicar Desconto Geral no Cupom em % ou R$ (F6)"
           >
@@ -4647,7 +4745,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   Resumo Financeiro
                 </span>
                 <button
-                  onClick={() => setIsDiscountModalOpen(true)}
+                  onClick={handleOpenDiscountModal}
                   className="text-[10px] bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded border border-amber-300 text-amber-900 font-black cursor-pointer"
                   title="Aplicar Desconto Geral no Cupom (F6)"
                 >
@@ -4684,17 +4782,17 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   </div>
                 )}
 
-                {/* BOTÃO DE DESCONTO SEGURO UNIFICADO (PISO CUSTO + 10%) */}
+                {/* Acesso único ao desconto F6, já mostrando o limite seguro. */}
                 <button
                   type="button"
-                  onClick={() => setIsSafeDiscountModalOpen(true)}
+                  onClick={handleOpenDiscountModal}
                   disabled={cart.length === 0}
                   className="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-50 via-slate-50 to-amber-50 hover:from-emerald-100 hover:to-amber-100 border border-emerald-300 text-xs font-bold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40"
-                  title="Aplicar desconto seguro unificado baseado nos itens bipados (Piso: Custo + 10%)"
+                  title="Abrir desconto em R$ (F6). O limite seguro usa o piso de custo + 10%."
                 >
                   <div className="flex items-center gap-1.5 text-[#0b2545]">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="text-[11px] font-black">Desconto Seguro (Máx s/ Prejuízo):</span>
+                    <span className="text-[11px] font-black">Desconto F6 • Máx seguro:</span>
                   </div>
                   <div className="flex items-center gap-1 font-mono">
                     <span className="text-emerald-700 font-black text-xs">
@@ -5210,7 +5308,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           </button>
 
           <button
-            onClick={() => setIsDiscountModalOpen(true)}
+            onClick={handleOpenDiscountModal}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
             <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F6</kbd>
@@ -5447,164 +5545,183 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 2: DESCONTO GERAL [F2] */}
+      {/* MODAL ÚNICA DE DESCONTO [F6] — VALOR EM R$ COMO PADRÃO                  */}
       {/* ========================================================================= */}
       {isDiscountModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <Percent className="w-5 h-5 text-amber-400" />
-                <h3 className="font-black text-sm text-slate-100">Aplicar Desconto Geral (F2)</h3>
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+                  <DollarSign className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-100">Desconto (F6)</h3>
+                  <p className="text-[11px] text-slate-400">Informe quanto quer subtrair do total.</p>
+                </div>
               </div>
-              <button 
-                onClick={() => {
-                  setIsDiscountModalOpen(false);
-                  focusBarcodeInput();
-                }}
-                className="text-slate-400 hover:text-white"
+              <button
+                type="button"
+                onClick={handleCloseDiscountModal}
+                className="text-slate-400 hover:text-white cursor-pointer"
+                title="Fechar desconto (Esc)"
+                aria-label="Fechar desconto"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* BARRA INFORMATIVA DE LIMITE SEGURO ANTI-PREJUÍZO */}
-            <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1">
+            {/* Prévia ao vivo: os descontos automáticos já estão no total inicial. */}
+            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
               <div className="flex justify-between items-center text-slate-400">
-                <span className="flex items-center gap-1.5 font-bold text-slate-300">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  Limite Seguro (Custo + 10%):
-                </span>
-                <span className="font-mono font-black text-emerald-400">
-                  R$ {safeDiscountSummary.maxSafeDiscount.toFixed(2)}
+                <span>Total antes do desconto:</span>
+                <span className="font-mono font-bold text-slate-200">
+                  R$ {formatDiscountInput(totalBeforeGeneralDiscount)}
                 </span>
               </div>
-              <div className="text-[10px] text-slate-500 leading-tight">
-                Qualquer desconto acima deste valor causaria prejuízo e será bloqueado rigidamente.
+              <div className="flex justify-between items-center text-slate-400">
+                <span>Desconto (subtraindo):</span>
+                <span className={`font-mono font-black ${discountExceedsSafeLimit ? 'text-red-400' : 'text-amber-300'}`}>
+                  - R$ {formatDiscountInput(requestedGeneralDiscount)}
+                </span>
               </div>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setDiscountInputType('PERCENT')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg border transition-all ${
-                  discountInputType === 'PERCENT'
-                    ? 'bg-amber-950/80 border-amber-500 text-amber-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800'
-                }`}
-              >
-                Porcentagem (%)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDiscountInputType('VALUE')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg border transition-all ${
-                  discountInputType === 'VALUE'
-                    ? 'bg-amber-950/80 border-amber-500 text-amber-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800'
-                }`}
-              >
-                Valor Fixo (R$)
-              </button>
+              <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
+                <span className="font-black text-slate-100">Novo total a pagar:</span>
+                <span className="font-mono font-black text-lg text-emerald-400">
+                  R$ {formatDiscountInput(discountPreviewTotal)}
+                </span>
+              </div>
+              {(itemDiscounts > 0 || tieredSavingsTotal > 0) && (
+                <p className="pt-1 text-[10px] leading-tight text-slate-500">
+                  O total inicial já considera R$ {formatDiscountInput(itemDiscounts + tieredSavingsTotal)} de descontos automáticos
+                  {itemDiscounts > 0 ? ` (convênio/item: R$ ${formatDiscountInput(itemDiscounts)})` : ''}
+                  {tieredSavingsTotal > 0 ? ` (escalonado: R$ ${formatDiscountInput(tieredSavingsTotal)})` : ''}.
+                </p>
+              )}
             </div>
 
             <div>
-              <div className="flex justify-between items-center mb-1">
-                <label className="text-xs font-bold text-slate-400">
-                  {discountInputType === 'PERCENT' ? 'Porcentagem de Desconto (%):' : 'Valor do Desconto (R$):'}
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="pdv-general-discount" className="text-xs font-bold text-slate-300">
+                  {discountInputType === 'VALUE'
+                    ? 'Valor a subtrair do total (R$)'
+                    : 'Porcentagem a subtrair (%)'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDiscountInputType('VALUE');
-                    setDiscountInputVal(safeDiscountSummary.maxSafeDiscount.toFixed(2));
-                  }}
-                  className="text-[10px] text-emerald-400 hover:text-emerald-300 underline font-mono"
-                >
-                  Usar Máx Seguro (R$ {safeDiscountSummary.maxSafeDiscount.toFixed(2)})
-                </button>
+                <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5" aria-label="Tipo de desconto">
+                  <button
+                    type="button"
+                    onClick={() => handleDiscountInputTypeChange('VALUE')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition cursor-pointer ${
+                      discountInputType === 'VALUE'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                    title="Informar diretamente o valor em reais"
+                  >
+                    R$
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDiscountInputTypeChange('PERCENT')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition cursor-pointer ${
+                      discountInputType === 'PERCENT'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                    title="Alternar para porcentagem (opcional)"
+                  >
+                    %
+                  </button>
+                </div>
               </div>
 
               <input
-                type="number"
-                min="0"
-                step={discountInputType === 'PERCENT' ? '1' : '0.50'}
+                id="pdv-general-discount"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
                 value={discountInputVal}
-                onChange={(e) => setDiscountInputVal(e.target.value)}
-                placeholder={discountInputType === 'PERCENT' ? 'Ex: 5' : 'Ex: 10.00'}
+                onChange={(e) => setDiscountInputVal(e.target.value.replace(/[^0-9,.]/g, ''))}
+                onFocus={(e) => e.currentTarget.select()}
+                placeholder={discountInputType === 'VALUE' ? 'Ex: 5,00' : 'Ex: 5'}
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
-                    const val = parseFloat(discountInputVal.replace(',', '.')) || 0;
-                    let requestedReais = val;
-                    if (discountInputType === 'PERCENT') {
-                      requestedReais = Math.round((subtotal - itemDiscounts) * (val / 100) * 100) / 100;
-                    }
-
-                    if (requestedReais > safeDiscountSummary.maxSafeDiscount) {
-                      addToast(`⛔ Desconto Bloqueado! O valor de R$ ${requestedReais.toFixed(2)} excede o limite seguro de R$ ${safeDiscountSummary.maxSafeDiscount.toFixed(2)} (Custo + 10%).`, 'warning', 6000);
-                      return;
-                    }
-
-                    if (discountInputType === 'PERCENT') {
-                      setDiscountPercent(val);
-                      setDiscount(0);
-                    } else {
-                      setDiscount(val);
-                      setDiscountPercent(0);
-                    }
-                    setIsDiscountModalOpen(false);
-                    focusBarcodeInput();
-                    addToast(`Desconto de R$ ${requestedReais.toFixed(2)} aplicado!`, 'success', 3000);
+                    e.preventDefault();
+                    handleApplyGeneralDiscount();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleCloseDiscountModal();
                   }
                 }}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl font-mono text-base font-bold text-amber-300 focus:outline-none focus:border-amber-500"
+                className={`w-full px-3 py-2.5 bg-slate-950 border rounded-xl font-mono text-lg font-black focus:outline-none ${
+                  discountExceedsSafeLimit
+                    ? 'border-red-500 text-red-300 focus:border-red-400'
+                    : 'border-slate-700 text-amber-300 focus:border-amber-500'
+                }`}
               />
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {[5, 10].map((percent) => (
+                  <button
+                    key={percent}
+                    type="button"
+                    onClick={() => {
+                      setDiscountInputType('PERCENT');
+                      setDiscountInputVal(String(percent));
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-black transition cursor-pointer ${
+                      discountInputType === 'PERCENT' && discountInputNumber === percent
+                        ? 'bg-amber-950/80 border-amber-500 text-amber-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                    title={`Aplicar ${percent}% de desconto`}
+                  >
+                    {percent}%
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safeDiscountSummary.maxSafeDiscount <= 0}
+                  onClick={() => {
+                    setDiscountInputType('VALUE');
+                    setDiscountInputVal(formatDiscountInput(safeDiscountSummary.maxSafeDiscount));
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-800 bg-emerald-950/60 text-emerald-300 text-[11px] font-black transition hover:bg-emerald-900 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Preencher com o maior desconto sem ficar abaixo de custo + 10%"
+                >
+                  Usar máximo seguro
+                </button>
+              </div>
+
+              <div className={`mt-2.5 flex items-center gap-1.5 text-[11px] ${discountExceedsSafeLimit ? 'text-red-300' : 'text-slate-400'}`}>
+                <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${discountExceedsSafeLimit ? 'text-red-400' : 'text-emerald-400'}`} />
+                <span>
+                  Máx seguro: <strong className="font-mono">R$ {formatDiscountInput(safeDiscountSummary.maxSafeDiscount)}</strong>
+                  {' '}(custo + 10%)
+                  {discountExceedsSafeLimit ? ' — valor acima do limite; reduza para aplicar.' : ''}
+                </span>
+              </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  setDiscountPercent(0);
-                  setDiscount(0);
-                  setDiscountInputVal('');
-                  setIsDiscountModalOpen(false);
-                  focusBarcodeInput();
-                }}
-                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
+                onClick={handleClearGeneralDiscount}
+                disabled={generalDiscountAmount <= 0 && requestedGeneralDiscount <= 0}
+                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Remover o desconto geral aplicado"
               >
                 Zerar Desconto
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const val = parseFloat(discountInputVal.replace(',', '.')) || 0;
-                  let requestedReais = val;
-                  if (discountInputType === 'PERCENT') {
-                    requestedReais = Math.round((subtotal - itemDiscounts) * (val / 100) * 100) / 100;
-                  }
-
-                  if (requestedReais > safeDiscountSummary.maxSafeDiscount) {
-                    addToast(`⛔ Desconto Bloqueado! O valor de R$ ${requestedReais.toFixed(2)} ultrapassa o limite seguro de R$ ${safeDiscountSummary.maxSafeDiscount.toFixed(2)} (Custo + 10%).`, 'warning', 6000);
-                    return;
-                  }
-
-                  if (discountInputType === 'PERCENT') {
-                    setDiscountPercent(val);
-                    setDiscount(0);
-                  } else {
-                    setDiscount(val);
-                    setDiscountPercent(0);
-                  }
-                  setIsDiscountModalOpen(false);
-                  focusBarcodeInput();
-                  addToast(`Desconto de R$ ${requestedReais.toFixed(2)} aplicado com sucesso!`, 'success', 3000);
-                }}
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-xl shadow-md cursor-pointer"
+                onClick={handleApplyGeneralDiscount}
+                disabled={discountExceedsSafeLimit}
+                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-xl shadow-md transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Aplicar o desconto informado (Enter)"
               >
-                Aplicar
+                Aplicar desconto
               </button>
             </div>
           </div>
@@ -7885,161 +8002,6 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: MINI-MENU DE DESCONTO SEGURO ANTI-PREJUÍZO (PISO CUSTO + 10%) */}
-      {/* ========================================================================= */}
-      {isSafeDiscountModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center font-bold">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-black text-sm text-slate-100">Desconto Seguro Unificado</h3>
-                  <p className="text-[11px] text-slate-400">Calculado sobre todos os itens bipados no cupom (Piso: Custo + 10%)</p>
-                </div>
-              </div>
-              <button 
-                onClick={() => {
-                  setIsSafeDiscountModalOpen(false);
-                  focusBarcodeInput();
-                }}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Diagnóstico da Margem Consolidada dos Itens Bipados */}
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Itens Bipados no Cupom:</span>
-                <span className="font-mono text-slate-200 font-bold">{cart.length} produtos ({totalQuantity} volumes)</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Subtotal Bruto:</span>
-                <span className="font-mono text-slate-200 font-bold">R$ {subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Custo Total Consolidado:</span>
-                <span className="font-mono text-slate-300">R$ {safeDiscountSummary.totalCost.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Piso Mínimo dos Itens (Custo + 10%):</span>
-                <span className="font-mono text-amber-300">R$ {safeDiscountSummary.totalSafeFloor.toFixed(2)}</span>
-              </div>
-              <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
-                <span className="font-bold text-slate-200">Margem Segura Unificada Disponível:</span>
-                <span className="font-mono font-black text-base text-emerald-400">
-                  R$ {safeDiscountSummary.maxSafeDiscount.toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            {/* Botões de Atalho Rápido em 1 Clique */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-300 block">
-                Escolha o nível de desconto seguro a aplicar:
-              </label>
-
-              <button
-                type="button"
-                disabled={safeDiscountSummary.maxSafeDiscount <= 0}
-                onClick={() => {
-                  setDiscount(safeDiscountSummary.maxSafeDiscount);
-                  setDiscountPercent(0);
-                  setIsSafeDiscountModalOpen(false);
-                  focusBarcodeInput();
-                  addToast(`🎯 Desconto máximo seguro de R$ ${safeDiscountSummary.maxSafeDiscount.toFixed(2)} (100% da margem) aplicado!`, 'success', 3500);
-                }}
-                className="w-full p-2.5 rounded-xl bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/80 text-emerald-200 text-xs font-black flex items-center justify-between transition cursor-pointer disabled:opacity-40"
-              >
-                <div className="flex items-center gap-2">
-                  <span>🎯</span>
-                  <span>100% da Margem Segura (Máximo sem Prejuízo)</span>
-                </div>
-                <span className="font-mono text-emerald-300 font-bold">
-                  - R$ {safeDiscountSummary.maxSafeDiscount.toFixed(2)}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={safeDiscountSummary.maxSafeDiscount <= 0}
-                onClick={() => {
-                  const metade = Math.round(safeDiscountSummary.maxSafeDiscount * 0.5 * 100) / 100;
-                  setDiscount(metade);
-                  setDiscountPercent(0);
-                  setIsSafeDiscountModalOpen(false);
-                  focusBarcodeInput();
-                  addToast(`⚡ Desconto seguro de R$ ${metade.toFixed(2)} (50% da margem) aplicado!`, 'success', 3500);
-                }}
-                className="w-full p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-between transition cursor-pointer disabled:opacity-40"
-              >
-                <div className="flex items-center gap-2">
-                  <span>⚡</span>
-                  <span>50% da Margem Segura (Metade)</span>
-                </div>
-                <span className="font-mono text-amber-400 font-bold">
-                  - R$ {(Math.round(safeDiscountSummary.maxSafeDiscount * 0.5 * 100) / 100).toFixed(2)}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={safeDiscountSummary.maxSafeDiscount <= 0}
-                onClick={() => {
-                  const quarto = Math.round(safeDiscountSummary.maxSafeDiscount * 0.25 * 100) / 100;
-                  setDiscount(quarto);
-                  setDiscountPercent(0);
-                  setIsSafeDiscountModalOpen(false);
-                  focusBarcodeInput();
-                  addToast(`🔹 Desconto de R$ ${quarto.toFixed(2)} (25% da margem) aplicado!`, 'success', 3500);
-                }}
-                className="w-full p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-between transition cursor-pointer disabled:opacity-40"
-              >
-                <div className="flex items-center gap-2">
-                  <span>🔹</span>
-                  <span>25% da Margem Segura</span>
-                </div>
-                <span className="font-mono text-slate-300 font-bold">
-                  - R$ {(Math.round(safeDiscountSummary.maxSafeDiscount * 0.25 * 100) / 100).toFixed(2)}
-                </span>
-              </button>
-            </div>
-
-            {/* Ações Inferiores */}
-            <div className="flex gap-2 pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => {
-                  setDiscount(0);
-                  setDiscountPercent(0);
-                  setIsSafeDiscountModalOpen(false);
-                  focusBarcodeInput();
-                  addToast('Desconto geral zerado.', 'info', 2500);
-                }}
-                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
-              >
-                Zerar Desconto
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSafeDiscountModalOpen(false);
-                  setIsDiscountModalOpen(true);
-                }}
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-xl shadow-md cursor-pointer"
-              >
-                Digitar Outro Valor
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-
       {/* MODAL: EDITAR PREÇO NO PDV (products/cache + Digifarma resiliente) */}
       {priceEditTarget && (
         <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
