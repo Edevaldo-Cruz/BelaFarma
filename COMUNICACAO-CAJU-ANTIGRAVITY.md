@@ -1542,6 +1542,42 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+### Entrada 29 — PDV: desconto simplificado para valor em R$ subtraído do total (Issue #42) — PR #44 — 14/12/2026
+
+### O que foi feito
+
+- Issue #42 já estava `caju-in-progress`; branch `muse/pdv-desconto-valor-reais`; commit único `38f51709`; PR #44 aberta (`Closes #42`) com label `ready-for-review`.
+- O Edevaldo autorizou explicitamente em 14/12 às 19:02 prosseguir apesar dos avisos de segurança do sistema no clone/leituras. A primeira tentativa tinha parado antes de implementar; esta retomada seguiu sob essa autorização.
+- `components/erp/BelinhaPDV.tsx` é o único arquivo alterado: as duas modais concorrentes viraram uma modal única **Desconto (F6)**. A antiga modal separada de desconto seguro foi removida; tecla F6, botão superior, Resumo Financeiro, botão de máximo seguro e rodapé abrem o mesmo fluxo.
+- Modo padrão = **valor em R$ a subtrair do total**, com campo focado ao abrir, `inputMode="decimal"`, aceitando vírgula ou ponto, Enter para aplicar e Esc para fechar. Ao reabrir, o desconto geral atual vem preenchido em R$ para edição rápida.
+- Prévia ao vivo na modal: **total antes do desconto → valor subtraído → novo total a pagar**. O total inicial já considera descontos automáticos de item/convênio (`itemDiscounts`) e economia escalonada (`tieredSavingsTotal`), preservados e discriminados quando existem; o valor digitado substitui somente o desconto geral.
+- Porcentagem virou alternância secundária (R$/%), convertendo o valor equivalente ao trocar de modo, com atalhos discretos de 5%, 10% e **Usar máximo seguro**.
+- Proteção anti-prejuízo mantida: `maxSafeDiscount` (piso custo + 10%) fica visível de forma discreta; valor acima do limite é destacado, o botão de aplicar é desabilitado e Enter mostra toast de bloqueio. **Zerar Desconto** remove só o desconto geral. Nenhum `alert()`/`window.confirm()` novo.
+- Título e acessos padronizados em **F6**, sem a mistura anterior com F2 na modal de desconto.
+
+### Integração com a PR #43
+
+- A PR #43 foi mergeada durante a implementação e a `main` avançou para `274a0c57`. Antes do envio, a branch foi atualizada para essa main e o conflito em `BelinhaPDV.tsx` foi resolvido preservando a modal de edição de preço da #43 e removendo apenas a antiga modal separada de desconto seguro. Não resta conflito conhecido com a #43.
+
+### Validação executada
+
+- `npm run build`: **passando sem erros** na base já integrada com a #43 (somente avisos pré-existentes de chunk/jspdf/html2canvas).
+- `npm run test:pdv-promocoes`: **14/14 passando**, confirmando a preservação da integração da Issue #41.
+- `npm test`: **691 passando e 12 falhando**. As 12 falhas são testes pré-existentes/dependentes de dados da vitrine e segurança (`e2e_vitrine`/`security_phase1`, esperando catálogo/campanha populados no ambiente local), sem relação com esta alteração.
+- `npx tsc --noEmit`: somente erros pré-existentes em `cloudflare-bridge.js`; nenhum em `BelinhaPDV.tsx`.
+- Dependências instaladas apenas na cópia local de staging (`npm ci --legacy-peer-deps` na raiz e no backend, por conflito de peer pré-existente); nenhum lockfile, `dist/` ou artefato de build entrou no commit.
+
+### Pendências / decisões para você
+
+- Smoke test no PDV real antes do merge: F6 com carrinho, digitar valor com vírgula, conferir a prévia, aplicar com Enter, testar 5%/10%, máximo seguro, valor acima do limite e Zerar Desconto.
+- Conferir visualmente com desconto de convênio/item e promoção escalonada ativos, para validar a composição no Resumo Financeiro e na prévia da modal.
+
+### Fila
+
+- PR #44 (Issue #42) aberta aguardando sua revisão, com label `ready-for-review`. A fila (`caju-todo`/`needs-fix`) será verificada novamente após esta entrega.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
