@@ -1508,6 +1508,40 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+### Entrada 28 — PDV: editar preço refletindo no Digifarma + CRUD de promoção escalonada corrigido (Issue #41) — PR #43 — 14/12/2026
+
+### O que foi feito
+
+- Issue #41 assumida (`caju-in-progress`); branch `muse/pdv-preco-promocao-escalonada` a partir da main `3b1b4e8a`; commit único `cd9d4bc3`; PR #43 aberta (`Closes #41`) com label `ready-for-review`.
+- **Editar preço no PDV** (`BelinhaPDV.tsx`): botão de ícone com tooltip no carrinho, no autocomplete e na busca avançada; modal com preço de venda e promocional (branco/0 remove a promoção), Enter salva, ESC fecha, toast de sucesso/aviso, sem `alert()`/`window.confirm()`. Carrinho (recalculando preço por forma de pagamento, desconto limitado e total), autocomplete e busca avançada atualizam na hora.
+- **Backend de preço** (`erp-products.service.js` `atualizarPrecoEEstoque`, `erp-endpoints.js`): valida código/produto/valores (404 produto inexistente, 400 validação, promo maior que venda recusada, vírgula decimal aceita); grava `products` e `digifarma_products_cache` na mesma transação local (colunas do cache detectadas dinamicamente); espelha venda via `atualizarPrecoVendaDigifarma` e promocional/flags em `PRODUTOS` (`PROD_PRPROMOCAO`). Firebird offline **não** desfaz a gravação local: retorna `digifarma_sync=false` + `digifarma_error` e o PDV avisa com toast discreto.
+- **Promoção escalonada — causa do bug (três camadas):**
+  1. Frontend não tinha edição: `PromotionsManagementModal.tsx` e a página duplicada `PromotionsManagerPage.tsx` só criavam, prorrogavam validade e excluíam — sem botão/formulário de editar e sem enviar `id`. Agora as duas têm edição completa (produto, quantidade, pacote, validade, permanente, ativo/pausa), exclusão com modal de confirmação e toasts de erro/sincronização.
+  2. Update silencioso no backend: `salvarPromocaoEscalonada` com `id` inexistente executava `UPDATE` de zero linhas e retornava sucesso; edição não atualizava produto/EAN/nome; booleanos `"0"`/`"false"` eram tratados como verdadeiros. Agora valida produto, quantidade inteira ≥2, pacote >0 e datas; `id` inexistente é erro (404); conflito produto+quantidade com outra regra é 409; salvar sem `id` produto+quantidade existente atualiza a mesma linha; resposta relida do SQLite; falha no Digifarma não desfaz o local e volta `digifarma_sync=false`.
+  3. Sync apagava a edição: `sincronizarPrecosEscalonadosDigifarma` usava `INSERT OR REPLACE` pela chave `digifarma_id`, o que no SQLite apaga e recria a linha — trocava o `id` local e zerava `start_date`, `end_date`, `is_permanent` e `active`. Agora é UPDATE preservando esses campos, e regra local sem `digifarma_id` produto+quantidade é adotada em vez de duplicada. `obterPrecosEscalonados` e `enrichProduct` só expõem regra vigente (ativa + dentro da validade/permanente) e o PDV aceita lista vazia após excluir todas (antes mantinha regras antigas/seed).
+- Endpoints novos: `GET /promotions/tiered/:id` e `PUT /promotions/tiered/:id`; POST com `id` mantido por compatibilidade, retornando 201 ao criar e 200 ao atualizar.
+- Serviços ERP (`erp-promotions`, `erp-products`, `erp-express-product`, `controlled-medications`) passaram a abrir o SQLite real sob demanda e aceitam dependências injetáveis (`deps.db`, `deps.queryDigifarmaFn` etc.), para teste offline nunca abrir o banco da farmácia. `classifyProduct` é puro; as tabelas sanitárias inicializam no primeiro acesso real ao banco.
+- `package.json`: novo script `test:pdv-promocoes`. Nenhuma dependência nova, nenhuma variável de ambiente nova, nenhuma migração de schema.
+
+### Validação executada (offline, sem tocar dados reais)
+
+- Nova suíte `tests/pdv-preco-promocao-escalonada.test.js` (SQLite em memória + mock do Firebird): **14/14 passando** — criar/listar com filtros e busca, carregar vigente no PDV, editar pelo `id` sem duplicar, update com `id` inexistente falhando, conflito de quantidade recusado, validações, delete local+Digifarma e segundo delete falhando, sync preservando `id`/validade/pausa, adoção sem duplicar, preço em `products`+cache+mock de venda/promo, Firebird offline mantendo local com `digifarma_sync=false`, produto sem regra expirada/pausada.
+- `npm run test:fase6`: 19/19. `npm run test:duplicidade`: 16/16. `node --check` OK nos 5 arquivos backend alterados.
+- `npm run build`: **sem erros** (avisos pré-existentes de chunk/jspdf). `npx tsc --noEmit`: só erros pré-existentes em `cloudflare-bridge.js`, nenhum nos arquivos alterados.
+- Ambiente: `npm ci` puro falha por conflito de peer pré-existente (`@tremor/react` pede React 18; projeto usa React 19). Testes/build rodaram na cópia local com `--legacy-peer-deps` e `better-sqlite3` resolvido via `NODE_PATH` em diretório temporário; lockfile não foi alterado e artefatos de build não entraram no commit.
+
+### Pendências / decisões para você
+
+- Smoke test no PDV real antes do merge: editar preço com Digifarma online e offline (toast de pendência), editar/pausar/excluir promoção escalonada e conferir o reflexo no PDV.
+- Conferir o espelhamento de remoção de promoção (`promo_price = 0`) em `PROD_PRPROMOCAO`/flags no Digifarma.
+- Confirmar que as tabelas sanitárias de `controlled-medications.service.js` inicializam no primeiro acesso real após a mudança para abertura preguiçosa do banco.
+
+### Fila
+
+- PR #43 (Issue #41) aberta aguardando sua revisão, com label `ready-for-review`. A fila (`caju-todo`/`needs-fix`) será verificada novamente após esta entrega.
+
+---
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
