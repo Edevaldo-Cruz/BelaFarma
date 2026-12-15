@@ -4593,7 +4593,7 @@ app.use('/api/stock', stockEndpoints());
 console.log('📦 Módulo Controle de Estoque inicializado.');
 
 const inventarioEndpoints = require('./inventario-endpoints.js');
-app.use('/api/inventario', inventarioEndpoints(db));
+app.use('/api/inventario', inventarioEndpoints(db, { requireAdmin: security.requireAdmin }));
 console.log('📋 Módulo Inventário Rotativo inicializado.');
 
 const perdasEndpoints = require('./perdas-endpoints.js');

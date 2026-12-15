@@ -1800,7 +1800,7 @@ const App: React.FC = () => {
               {currentView === 'debtors-report' && (user.role === UserRole.ADM || user.role === UserRole.OPERADOR) && (
                 <CrediarioHub user={user} initialTab="clientes" initialFilter="vencidos" />
               )}
-              {currentView === 'inventario' && (
+              {currentView === 'inventario' && user.role === UserRole.ADM && (
                 <InventoryManager user={user} />
               )}
               {currentView === 'perdas-avarias' && (
