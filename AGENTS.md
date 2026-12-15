@@ -28,9 +28,18 @@ Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e
     - **Estoque, Giro, Curva ABC e Última Compra:** `compras_estoque_cache` (`saldo`, `vmd_ponderado`, `vendas_30d/60d/90d`, `curva_abc`, `custo_unitario`, `ultima_compra_valor`, `preco_unitario_ult_compra`, `est_minimo_calculado`, `est_maximo_calculado`), `digifarma_products_cache`, `products`, `invoices` e `invoice_items`.
     - **Faltas, Cotações, Carrinhos e Pedidos (anti-duplicidade):** `shortages`, `belaped_pedidos`, `belaped_pedidos_itens`, `belaped_cotacoes_reais`, `belaped_precos_historico_diario`, `belaped_portais`, `belaped_produtos_regras`, `belaped_equivalencias` e `compras_fornecedores_meta`.
     - **Digifarma (Firebird):** consultas `SELECT` somente leitura via `backend/services/digifarma.service.js` para conferir estoque/última compra em tempo real (**NUNCA** gravar em `CAB_NOTAS`/`ITEM_NOTAS` nem alterar dados no Firebird).
+    - **API Somente Leitura dedicada para o Caju na nuvem (`/api/caju/*`):**
+      - Autenticação obrigatória via header `X-Caju-Token: $CAJU_READONLY_TOKEN` (ou `Authorization: Bearer $CAJU_READONLY_TOKEN`), estritamente `GET` (fail-closed, zero credenciais expostas).
+      - `GET /api/caju/health` — testa conexão e lista endpoints disponíveis.
+      - `GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false` — retorna estoque atual, vendas 90d, faturamento 90d, preço/data/fornecedor da última compra, flag de entrada NF 14d, regras (`ja_pedido_ate`, `nao_cotar`, `adiar_ate`), pedidos recentes 14d e últimas cotações nos portais.
+      - `GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS` — faltas reais do Digifarma (já sem duplicidade) + faltas manuais do balcão (`shortages`), com filtro opcional por categoria (`MEDICAMENTOS`, `PERFUMARIA`, `FRALDAS`).
+      - `GET /api/caju/pedidos-recentes?dias=14` — pedidos recentes (`belaped_pedidos` + itens e `orders`) + NFs de entrada recentes do Digifarma (`CAB_NOTAS`).
+      - `GET /api/caju/portais-regras` — mínimos dos portais, regras comerciais vigentes (Soton bloqueada, Distrimed R$ 150 por categoria, DPC R$ 300 s/ ST), regras por produto e equivalências (zero credenciais).
+      - `GET /api/caju/economia-retroativa?dias=90&distribuidora=TODAS` — economia real retroativa por NF do Digifarma.
     - **Endpoints/Skills de apoio:** `GET /api/belaped/produtos-pedidos`, `GET /api/belaped/pesquisa-produto`, `GET /api/erp/estoque/ruptura-critica` e a skill `.agents/skills/belaped-completar-minimo/SKILL.md`.
 - **LIBERADO — BelaPed (Robôs de Compras/Distribuidoras):**
   - Rodar os robôs (`backend/belaped-robot-*.js`) contra portais reais para **fazer cotações** e **colocar itens nos carrinhos** (inclusive via `belaped-completar-minimo` ou cotações sob demanda).
+  - **Fluxo direto de cotação + carrinho (AUTORIZADO pelo usuário em 13/12/2026):** ao receber uma lista de cotação, já cotar nos portais ativos (sem Soton) **e incluir automaticamente as melhores opções nos carrinhos das distribuidoras vencedoras** de uma vez, entregando o relatório completo em seguida.
   - Continua **estritamente proibido sem confirmação explícita do usuário:** `limparCarrinho()` e **finalizar compra / fechar pedido** (os carrinhos podem conter pedidos reais da farmácia em andamento).
 
 ## 4. Escopo Estrito (Não Atrapalhar o Trabalho Paralelo)

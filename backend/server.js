@@ -128,6 +128,10 @@ const safelyParseJSON = (jsonString, fallback = []) => {
   }
 };
 
+// 🤖 API Somente Leitura dedicada para o agente auxiliar (Caju) — autenticada por CAJU_READONLY_TOKEN (fail-closed)
+const cajuReadonlyEndpoints = require('./caju-readonly-endpoints.js');
+app.use('/api/caju', cajuReadonlyEndpoints(db));
+
 // 🛡️ Middleware Global de Autenticação e Trilha de Auditoria para todas as rotas /api
 app.use('/api', security.apiAuthMiddleware);
 app.use('/api', security.createAuditMiddleware(db));

@@ -24,6 +24,7 @@ services:
       - BACKEND_URL=http://backend:3001
       - JWT_SECRET=${JWT_SECRET:-}
       - MASTER_ACCESS_KEY=${MASTER_ACCESS_KEY:-}
+      - CAJU_READONLY_TOKEN=${CAJU_READONLY_TOKEN:-}
       - NAPP_EMAIL=${NAPP_EMAIL}
       - NAPP_PASSWORD=${NAPP_PASSWORD}
       - NAPP_LOGIN_URL=${NAPP_LOGIN_URL:-https://app.nappsolutions.com/login}

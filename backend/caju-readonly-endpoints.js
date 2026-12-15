@@ -1,0 +1,157 @@
+const express = require('express');
+const crypto = require('crypto');
+const { createCajuReadonlyService } = require('./services/caju-readonly.service');
+
+/**
+ * Comparação em tempo constante para evitar timing attacks
+ */
+function tokensIguais(recebido, esperado) {
+  const a = Buffer.from(String(recebido || ''), 'utf8');
+  const b = Buffer.from(String(esperado || ''), 'utf8');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Middleware dedicado somente leitura para o agente auxiliar (Caju).
+ * Fail-closed: se CAJU_READONLY_TOKEN não estiver configurado (>= 24 chars), recusa com 503.
+ * Bloqueia qualquer método diferente de GET (405).
+ */
+function criarMiddlewareAuthCaju(getToken = () => process.env.CAJU_READONLY_TOKEN) {
+  return (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return res.status(405).json({
+        sucesso: false,
+        erro: 'API do Caju é estritamente somente leitura (apenas GET).'
+      });
+    }
+
+    const tokenConfigurado = String(getToken() || '').trim();
+    if (tokenConfigurado.length < 24) {
+      return res.status(503).json({
+        sucesso: false,
+        erro: 'API somente leitura do Caju não configurada (defina CAJU_READONLY_TOKEN com pelo menos 24 caracteres no .env).'
+      });
+    }
+
+    const headerCustom = req.headers['x-caju-token'];
+    const authHeader = String(req.headers.authorization || '');
+    const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const tokenRecebido = String(headerCustom || bearer || '').trim();
+
+    if (!tokensIguais(tokenRecebido, tokenConfigurado)) {
+      return res.status(401).json({
+        sucesso: false,
+        erro: 'Token de acesso somente leitura inválido ou ausente.'
+      });
+    }
+
+    return next();
+  };
+}
+
+function createCajuReadonlyRouter(db, deps = {}) {
+  const router = express.Router();
+  const service = deps.service || createCajuReadonlyService(db, deps);
+  const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
+
+  router.use(authMiddleware);
+
+  // 1) Health check e catálogo de rotas
+  router.get('/health', (req, res) => {
+    res.json({
+      sucesso: true,
+      modo: 'READ_ONLY',
+      timestamp: new Date().toISOString(),
+      endpoints: [
+        'GET /api/caju/health',
+        'GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false',
+        'GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS',
+        'GET /api/caju/pedidos-recentes?dias=14',
+        'GET /api/caju/portais-regras',
+        'GET /api/caju/economia-retroativa?dias=90&distribuidora=TODAS'
+      ]
+    });
+  });
+
+  // 2) Contexto completo de produtos (Digifarma + anti-duplicidade + última compra + cotações)
+  router.get('/produtos-contexto', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const eans = String(req.query.eans || '').trim();
+      const limit = Number(req.query.limit) || 50;
+      const force = String(req.query.force || '').toLowerCase() === 'true';
+
+      if (!q && !eans) {
+        return res.status(400).json({
+          sucesso: false,
+          erro: 'Informe ao menos ?q=<termo> ou ?eans=<ean1,ean2>.'
+        });
+      }
+
+      const dados = await service.consultarProdutosContexto({ q, eans, limit, force });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /produtos-contexto:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 3) Faltas importantes (Digifarma zero-duplicidade + faltas manuais do balcão)
+  router.get('/faltas-importantes', async (req, res) => {
+    try {
+      const dados = await service.listarFaltasImportantes({
+        limit: req.query.limit,
+        minVendas90d: req.query.minVendas90d,
+        maxEstoque: req.query.maxEstoque,
+        categoria: req.query.categoria,
+        force: String(req.query.force || '').toLowerCase() === 'true'
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /faltas-importantes:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 4) Pedidos recentes (BelaPed + orders) + NFs de entrada recentes do Digifarma
+  router.get('/pedidos-recentes', async (req, res) => {
+    try {
+      const dados = await service.listarPedidosRecentes({ dias: req.query.dias });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /pedidos-recentes:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 5) Portais, pedidos mínimos, regras comerciais e equivalências (sem credenciais)
+  router.get('/portais-regras', (req, res) => {
+    try {
+      const dados = service.obterPortaisERegras();
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /portais-regras:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 6) Economia Real Retroativa por NF (Digifarma)
+  router.get('/economia-retroativa', async (req, res) => {
+    try {
+      const dados = await service.obterEconomiaRetroativa({
+        dias: req.query.dias,
+        distribuidora: req.query.distribuidora
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /economia-retroativa:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  return router;
+}
+
+module.exports = createCajuReadonlyRouter;
+module.exports.criarMiddlewareAuthCaju = criarMiddlewareAuthCaju;
