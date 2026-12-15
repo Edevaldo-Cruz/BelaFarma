@@ -1,48 +1,296 @@
 const express = require('express');
-const fetch = require('node-fetch');
-const { queryDigifarma, getDigifarmaConnection } = require('./services/digifarma.service');
+const fetchPadrao = require('node-fetch');
+const digifarmaPadrao = require('./services/digifarma.service');
 
+/**
+ * Módulo de Inventário Rotativo — correções da auditoria de 15/12/2026.
+ *
+ * Decisões de auditoria (registradas também na PR):
+ * - A compensação de vendas usa o PRIMEIRO bip do item (data_hora_bip nunca é
+ *   sobrescrito em rebipagens/edições; o último bip vai em data_hora_ultimo_bip).
+ * - Os horários do Firebird (VENDA_DATA_HORA) são "relógio de parede" local da
+ *   farmácia. A conversão do bip (ISO/UTC) para esse relógio é explícita em
+ *   America/Sao_Paulo, independente do fuso do container/servidor.
+ * - A finalização só fecha a sessão se TODOS os itens sincronizarem e forem
+ *   conferidos por leitura de volta no Digifarma. Falha total ou parcial mantém
+ *   a sessão aberta para nova tentativa (a fórmula saldo = contado - vendido
+ *   desde o primeiro bip é absoluta, portanto repetir é idempotente).
+ * - Produto com COD_BARRAS duplicado no Digifarma NÃO é atualizado: vira erro
+ *   explícito no relatório para correção cadastral, em vez de gravar nos dois.
+ * - Todas as rotas exigem admin (requireAdmin injetado pelo server.js). Sem o
+ *   middleware, as rotas negam acesso (fail-closed).
+ * - A coluna de compensação da tela vem das vendas reais do Digifarma
+ *   (consulta em /status), não mais do webhook que ninguém chamava. O webhook
+ *   é mantido por compatibilidade, também restrito a admin, e a tabela local
+ *   só é usada como fallback quando o Digifarma está inacessível.
+ */
+
+const FUSO_FARMACIA = 'America/Sao_Paulo';
+const TIMEOUT_LOOKUP_MS = 5000;
+
+// Converte um instante (Date) para o relógio de parede da farmácia,
+// no formato aceito pelo Firebird: 'YYYY-MM-DD HH:mm:ss'.
 function formatarDataFirebird(date) {
-  const pad = (num) => String(num).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO_FARMACIA,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+  const p = {};
+  for (const parte of partes) p[parte.type] = parte.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
-module.exports = function (db) {
-  const router = express.Router();
+// Normaliza um timestamp vindo do Firebird para 'YYYY-MM-DD HH:mm:ss'
+// (relógio de parede), para comparação lexicográfica com o bip convertido.
+function normalizarTimestampFirebird(valor) {
+  if (!valor) return '';
+  if (valor instanceof Date) return formatarDataFirebird(valor);
+  return String(valor).replace('T', ' ').slice(0, 19);
+}
 
-  // 1. Obter status da sessão atual
-  router.get('/status', (req, res) => {
+// Parser de moeda brasileira: aceita 1234.56 (número), "1.234,56", "1234,56",
+// "R$ 1.234,56" e "1234.56". Retorna NaN para entradas inválidas.
+function parseMoedaBR(valor) {
+  if (typeof valor === 'number') return valor;
+  if (typeof valor !== 'string') return NaN;
+  let texto = valor.trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
+  if (!texto) return NaN;
+  if (texto.includes(',')) {
+    // Vírgula é o separador decimal; pontos são separadores de milhar.
+    texto = texto.replace(/\./g, '').replace(',', '.');
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(texto)) return NaN;
+  return parseFloat(texto);
+}
+
+// Quantidade de bip: padrão 1 quando omitida; rejeita zero, negativa e lixo.
+function validarQuantidadeBip(quantidade) {
+  if (quantidade === undefined || quantidade === null || quantidade === '') {
+    return { ok: true, valor: 1 };
+  }
+  const valor = Number(quantidade);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    return { ok: false, erro: 'Quantidade do bip deve ser um número maior que zero.' };
+  }
+  return { ok: true, valor };
+}
+
+function colunaExiste(db, tabela, coluna) {
+  const colunas = db.prepare(`PRAGMA table_info(${tabela})`).all();
+  return colunas.some(c => c.name === coluna);
+}
+
+/**
+ * Garante o schema do inventário (idempotente):
+ * - cria tabelas se não existirem;
+ * - adiciona colunas novas (ultimo bip, saldo anterior, estado de sincronização);
+ * - deduplica itens repetidos da mesma sessão+código somando as contagens
+ *   (mantém o primeiro bip) ANTES de criar o índice único;
+ * - cria o índice único (sessao_id, codigo_barras).
+ */
+function ensureInventarioSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessoes_inventario (
+      id TEXT PRIMARY KEY,
+      data_inicio TEXT NOT NULL,
+      data_fim TEXT,
+      status TEXT NOT NULL,
+      modo_teste INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS itens_inventariados (
+      id TEXT PRIMARY KEY,
+      sessao_id TEXT NOT NULL,
+      codigo_barras TEXT NOT NULL,
+      descricao TEXT NOT NULL,
+      quantidade_contada INTEGER DEFAULT 1,
+      data_hora_bip TEXT NOT NULL,
+      FOREIGN KEY(sessao_id) REFERENCES sessoes_inventario(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS vendas_durante_inventario (
+      id TEXT PRIMARY KEY,
+      sessao_id TEXT NOT NULL,
+      codigo_barras TEXT NOT NULL,
+      quantidade_vendida REAL NOT NULL,
+      data_hora_venda TEXT NOT NULL,
+      FOREIGN KEY(sessao_id) REFERENCES sessoes_inventario(id) ON DELETE CASCADE
+    );
+  `);
+
+  if (!colunaExiste(db, 'sessoes_inventario', 'modo_teste')) {
+    db.exec('ALTER TABLE sessoes_inventario ADD COLUMN modo_teste INTEGER DEFAULT 0');
+  }
+  if (!colunaExiste(db, 'sessoes_inventario', 'data_fim')) {
+    db.exec('ALTER TABLE sessoes_inventario ADD COLUMN data_fim TEXT');
+  }
+  const colunasItem = [
+    ['data_hora_ultimo_bip', 'TEXT'],
+    ['saldo_anterior', 'REAL'],
+    ['sincronizado', 'INTEGER DEFAULT 0'],
+    ['erro_sinc', 'TEXT']
+  ];
+  for (const [coluna, tipo] of colunasItem) {
+    if (!colunaExiste(db, 'itens_inventariados', coluna)) {
+      db.exec(`ALTER TABLE itens_inventariados ADD COLUMN ${coluna} ${tipo}`);
+    }
+  }
+  db.exec('UPDATE itens_inventariados SET data_hora_ultimo_bip = data_hora_bip WHERE data_hora_ultimo_bip IS NULL');
+
+  // Deduplicação segura: soma contagens repetidas na linha do primeiro bip.
+  const duplicados = db.prepare(`
+    SELECT sessao_id, codigo_barras, COUNT(*) AS total
+    FROM itens_inventariados
+    GROUP BY sessao_id, codigo_barras
+    HAVING total > 1
+  `).all();
+
+  if (duplicados.length > 0) {
+    const deduplicar = db.transaction(() => {
+      for (const dup of duplicados) {
+        const linhas = db.prepare(`
+          SELECT * FROM itens_inventariados
+          WHERE sessao_id = ? AND codigo_barras = ?
+          ORDER BY datetime(data_hora_bip) ASC, id ASC
+        `).all(dup.sessao_id, dup.codigo_barras);
+        const [principal, ...extras] = linhas;
+        const quantidadeTotal = linhas.reduce((soma, l) => soma + (Number(l.quantidade_contada) || 0), 0);
+        const ultimoBip = linhas
+          .map(l => l.data_hora_ultimo_bip || l.data_hora_bip)
+          .sort()
+          .pop();
+        const descricaoBoa = linhas.find(l => l.descricao && l.descricao !== 'Produto Desconhecido');
+        db.prepare(`
+          UPDATE itens_inventariados
+          SET quantidade_contada = ?, data_hora_ultimo_bip = ?, descricao = ?
+          WHERE id = ?
+        `).run(
+          quantidadeTotal,
+          ultimoBip,
+          descricaoBoa ? descricaoBoa.descricao : principal.descricao,
+          principal.id
+        );
+        for (const extra of extras) {
+          db.prepare('DELETE FROM itens_inventariados WHERE id = ?').run(extra.id);
+        }
+      }
+    });
+    deduplicar();
+  }
+
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_itens_inv_sessao_codigo ON itens_inventariados(sessao_id, codigo_barras)');
+}
+
+module.exports = function (db, deps = {}) {
+  const queryDigifarma = deps.queryDigifarma || digifarmaPadrao.queryDigifarma;
+  const getDigifarmaConnection = deps.getDigifarmaConnection || digifarmaPadrao.getDigifarmaConnection;
+  const fetchFn = deps.fetch || fetchPadrao;
+  const lookupTimeoutMs = deps.lookupTimeoutMs || TIMEOUT_LOOKUP_MS;
+  const requireAdmin = deps.requireAdmin || ((req, res) => res.status(403).json({
+    error: 'Acesso restrito a administradores.',
+    code: 'FORBIDDEN_ADMIN_ONLY'
+  }));
+
+  ensureInventarioSchema(db);
+
+  const router = express.Router();
+  const finalizacoesEmAndamento = new Set();
+
+  // Busca a sessão e garante que está aberta; responde o erro e retorna null.
+  function sessaoAbertaOuErro(res, sessaoId) {
+    const session = db.prepare('SELECT * FROM sessoes_inventario WHERE id = ?').get(sessaoId);
+    if (!session) {
+      res.status(404).json({ error: 'Sessão de inventário não encontrada.' });
+      return null;
+    }
+    if (session.status !== 'aberto') {
+      res.status(409).json({ error: 'Sessão de inventário já finalizada; contagens não podem ser alteradas.' });
+      return null;
+    }
+    return session;
+  }
+
+  // Soma das vendas reais no Digifarma após o primeiro bip de cada item.
+  // Retorna { porCodigo: Map, fonte: 'digifarma' | 'local-fallback' }.
+  async function vendasDesdePrimeiroBip(session, items) {
+    const porCodigo = new Map(items.map(i => [i.codigo_barras, 0]));
+    if (items.length === 0) return { porCodigo, fonte: 'digifarma' };
+
     try {
-      const activeSession = db.prepare("SELECT * FROM sessoes_inventario WHERE status = 'aberto'").get();
+      const bipPorCodigo = new Map(items.map(i => [
+        i.codigo_barras,
+        formatarDataFirebird(new Date(i.data_hora_bip))
+      ]));
+      const bipMaisAntigo = [...bipPorCodigo.values()].sort()[0];
+      const codigos = [...porCodigo.keys()];
+
+      // Consulta em lotes para não estourar o limite de parâmetros.
+      for (let inicio = 0; inicio < codigos.length; inicio += 200) {
+        const lote = codigos.slice(inicio, inicio + 200);
+        const placeholders = lote.map(() => '?').join(', ');
+        const linhas = await queryDigifarma(`
+          SELECT p.COD_BARRAS AS COD_BARRAS, v.VENDA_DATA_HORA AS VENDA_DATA_HORA,
+                 COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS QTD
+          FROM ITEM_VENDAS iv
+          JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
+          JOIN PRODUTOS p ON iv.PRODUTO_ID = p.PRODUTO_ID
+          WHERE v.CANCELADO <> 'S'
+            AND v.CAIXA_ID > 0
+            AND v.VENDA_DATA_HORA >= ?
+            AND p.COD_BARRAS IN (${placeholders})
+          GROUP BY p.COD_BARRAS, v.VENDA_DATA_HORA
+        `, [bipMaisAntigo, ...lote]);
+
+        for (const linha of linhas || []) {
+          const codigo = String(linha.COD_BARRAS || '').trim();
+          if (!porCodigo.has(codigo)) continue;
+          const quando = normalizarTimestampFirebird(linha.VENDA_DATA_HORA);
+          if (quando >= bipPorCodigo.get(codigo)) {
+            porCodigo.set(codigo, porCodigo.get(codigo) + (Number(linha.QTD) || 0));
+          }
+        }
+      }
+      return { porCodigo, fonte: 'digifarma' };
+    } catch (e) {
+      console.warn('[Inventário API] Vendas reais indisponíveis, usando fallback local:', e.message);
+      for (const item of items) {
+        const row = db.prepare(`
+          SELECT COALESCE(SUM(quantidade_vendida), 0) AS total
+          FROM vendas_durante_inventario
+          WHERE sessao_id = ? AND codigo_barras = ?
+        `).get(session.id, item.codigo_barras);
+        porCodigo.set(item.codigo_barras, row ? Number(row.total) || 0 : 0);
+      }
+      return { porCodigo, fonte: 'local-fallback' };
+    }
+  }
+
+  // 1. Status da sessão atual (compensação a partir das vendas reais)
+  router.get('/status', requireAdmin, async (req, res) => {
+    try {
+      const activeSession = db.prepare("SELECT * FROM sessoes_inventario WHERE status = 'aberto' ORDER BY data_inicio DESC").get();
       if (!activeSession) {
         return res.json({ active: false });
       }
 
       const items = db.prepare(`
-        SELECT codigo_barras, descricao, quantidade_contada, data_hora_bip 
-        FROM itens_inventariados 
+        SELECT codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip
+        FROM itens_inventariados
         WHERE sessao_id = ?
-        ORDER BY datetime(data_hora_bip) DESC
+        ORDER BY datetime(COALESCE(data_hora_ultimo_bip, data_hora_bip)) DESC
       `).all(activeSession.id);
 
-      // Busca soma das vendas durante inventário para cada item
-      const itemsWithSales = items.map(item => {
-        const salesRow = db.prepare(`
-          SELECT COALESCE(SUM(quantidade_vendida), 0) as total_vendido 
-          FROM vendas_durante_inventario 
-          WHERE sessao_id = ? AND codigo_barras = ?
-        `).get(activeSession.id, item.codigo_barras);
-        
-        return {
-          ...item,
-          quantidade_vendida: salesRow ? salesRow.total_vendido : 0
-        };
-      });
+      const { porCodigo, fonte } = await vendasDesdePrimeiroBip(activeSession, items);
+      const itemsWithSales = items.map(item => ({
+        ...item,
+        quantidade_vendida: porCodigo.get(item.codigo_barras) || 0
+      }));
 
       res.json({
         active: true,
         session: activeSession,
-        items: itemsWithSales
+        items: itemsWithSales,
+        vendas_fonte: fonte
       });
     } catch (err) {
       console.error('[Inventário API] Erro em /status:', err);
@@ -51,7 +299,7 @@ module.exports = function (db) {
   });
 
   // 2. Iniciar nova sessão de contagem
-  router.post('/iniciar', (req, res) => {
+  router.post('/iniciar', requireAdmin, (req, res) => {
     try {
       const activeSession = db.prepare("SELECT * FROM sessoes_inventario WHERE status = 'aberto'").get();
       if (activeSession) {
@@ -75,51 +323,47 @@ module.exports = function (db) {
     }
   });
 
-  // 3. Registrar bip de código de barras
-  router.post('/bip', async (req, res) => {
+  // 3. Registrar bip de código de barras (upsert atômico; primeiro bip preservado)
+  router.post('/bip', requireAdmin, async (req, res) => {
     try {
       const { codigo_barras, sessao_id, descricao, quantidade } = req.body;
       if (!codigo_barras || !sessao_id) {
         return res.status(400).json({ error: 'codigo_barras e sessao_id são obrigatórios.' });
       }
 
-      const session = db.prepare("SELECT * FROM sessoes_inventario WHERE id = ? AND status = 'aberto'").get(sessao_id);
-      if (!session) {
-        return res.status(400).json({ error: 'Sessão de inventário inválida ou fechada.' });
-      }
+      const session = sessaoAbertaOuErro(res, sessao_id);
+      if (!session) return;
 
-      const qtyToAdd = parseInt(quantidade) || 1;
+      const validacao = validarQuantidadeBip(quantidade);
+      if (!validacao.ok) {
+        return res.status(400).json({ error: validacao.erro });
+      }
+      const qtyToAdd = validacao.valor;
       let resolvedDesc = '';
 
-      // 1. Busca no cache local do SQLite primeiro
       try {
-        const cachedProd = db.prepare("SELECT descricao FROM digifarma_products_cache WHERE codigo_barras = ? OR produto_id = ?").get(codigo_barras, codigo_barras);
-        if (cachedProd) {
-          resolvedDesc = cachedProd.descricao;
-        }
+        const cachedProd = db.prepare('SELECT descricao FROM digifarma_products_cache WHERE codigo_barras = ? OR produto_id = ?').get(codigo_barras, codigo_barras);
+        if (cachedProd) resolvedDesc = cachedProd.descricao;
       } catch (e) {
         console.warn(`[Inventário API] Falha ao consultar produto no cache local para EAN ${codigo_barras}:`, e.message);
       }
 
-      // 2. Se não encontrou no cache local, busca no Digifarma (Firebird)
       if (!resolvedDesc) {
         try {
           const isNumeric = /^\d+$/.test(codigo_barras);
           const val = isNumeric ? parseInt(codigo_barras, 10) : NaN;
           let prodResult = [];
-          
           if (isNumeric && val <= 2147483647) {
             prodResult = await queryDigifarma(
-              "SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO_ID = ?",
+              'SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO_ID = ?',
               [codigo_barras, val]
             );
           } else {
             prodResult = await queryDigifarma(
-              "SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ?",
+              'SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ?',
               [codigo_barras]
             );
           }
-
           if (prodResult && prodResult.length > 0) {
             resolvedDesc = prodResult[0].PRODUTO;
           }
@@ -130,30 +374,39 @@ module.exports = function (db) {
 
       const finalDesc = resolvedDesc || descricao || 'Produto Desconhecido';
       const timestamp = new Date().toISOString();
+      const itemId = 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
 
-      const existingItem = db.prepare("SELECT * FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?")
+      // Upsert atômico pelo índice único (sessao_id, codigo_barras):
+      // rebipagem soma a quantidade e atualiza só o último bip — o primeiro
+      // bip (base da compensação de vendas) nunca é sobrescrito.
+      db.prepare(`
+        INSERT INTO itens_inventariados
+          (id, sessao_id, codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(sessao_id, codigo_barras) DO UPDATE SET
+          quantidade_contada = itens_inventariados.quantidade_contada + excluded.quantidade_contada,
+          data_hora_ultimo_bip = excluded.data_hora_ultimo_bip,
+          descricao = CASE
+            WHEN itens_inventariados.descricao = 'Produto Desconhecido'
+             AND excluded.descricao <> 'Produto Desconhecido'
+            THEN excluded.descricao
+            ELSE itens_inventariados.descricao
+          END
+      `).run(itemId, sessao_id, codigo_barras, finalDesc, qtyToAdd, timestamp, timestamp);
+
+      const item = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?')
         .get(sessao_id, codigo_barras);
-
-      let finalQty = qtyToAdd;
-      if (existingItem) {
-        finalQty = existingItem.quantidade_contada + qtyToAdd;
-        db.prepare("UPDATE itens_inventariados SET quantidade_contada = ?, data_hora_bip = ? WHERE id = ?")
-          .run(finalQty, timestamp, existingItem.id);
-      } else {
-        const itemId = 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-        db.prepare("INSERT INTO itens_inventariados (id, sessao_id, codigo_barras, descricao, quantidade_contada, data_hora_bip) VALUES (?, ?, ?, ?, ?, ?)")
-          .run(itemId, sessao_id, codigo_barras, finalDesc, qtyToAdd, timestamp);
-      }
 
       res.json({
         success: true,
         item: {
           codigo_barras,
-          descricao: finalDesc,
-          quantidade_contada: finalQty,
-          data_hora_bip: timestamp,
-          isNew: !existingItem,
-          isUnknown: !resolvedDesc && !descricao
+          descricao: item.descricao,
+          quantidade_contada: item.quantidade_contada,
+          data_hora_bip: item.data_hora_bip,
+          data_hora_ultimo_bip: item.data_hora_ultimo_bip,
+          isNew: item.id === itemId,
+          isUnknown: !resolvedDesc && !descricao && item.descricao === 'Produto Desconhecido'
         }
       });
     } catch (err) {
@@ -162,21 +415,21 @@ module.exports = function (db) {
     }
   });
 
-  // 4. Atualizar descrição de item desconhecido
-  router.put('/item/descricao', (req, res) => {
+  // 4. Atualizar descrição de item desconhecido (somente sessão aberta)
+  router.put('/item/descricao', requireAdmin, (req, res) => {
     try {
       const { sessao_id, codigo_barras, descricao } = req.body;
       if (!sessao_id || !codigo_barras || !descricao) {
         return res.status(400).json({ error: 'sessao_id, codigo_barras e descricao são obrigatórios.' });
       }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
 
-      const result = db.prepare("UPDATE itens_inventariados SET descricao = ? WHERE sessao_id = ? AND codigo_barras = ?")
+      const result = db.prepare('UPDATE itens_inventariados SET descricao = ? WHERE sessao_id = ? AND codigo_barras = ?')
         .run(descricao, sessao_id, codigo_barras);
 
       if (result.changes === 0) {
         return res.status(404).json({ error: 'Item não encontrado nesta sessão.' });
       }
-
       res.json({ success: true });
     } catch (err) {
       console.error('[Inventário API] Erro ao editar descrição:', err);
@@ -184,10 +437,11 @@ module.exports = function (db) {
     }
   });
 
-  // 5. Webhook para receber vendas em tempo real do PDV (Integração de compensação)
-  router.post('/webhook-venda', (req, res) => {
+  // 5. Webhook de vendas do PDV (compatibilidade; a tela usa as vendas reais
+  //    do Digifarma via /status). Comparação pelo primeiro bip.
+  router.post('/webhook-venda', requireAdmin, (req, res) => {
     try {
-      const { items } = req.body; // Array de { codigo_barras, quantidade_vendida, data_hora_venda }
+      const { items } = req.body;
       if (!Array.isArray(items)) {
         return res.status(400).json({ error: 'Parâmetro items deve ser um array.' });
       }
@@ -202,22 +456,19 @@ module.exports = function (db) {
         const { codigo_barras, quantidade_vendida, data_hora_venda } = saleItem;
         if (!codigo_barras || !quantidade_vendida) continue;
 
-        // Verifica se o item já foi bipado no inventário
-        const bipRecord = db.prepare("SELECT * FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?")
+        const bipRecord = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?')
           .get(activeSession.id, codigo_barras);
 
         if (bipRecord) {
           const timestampVenda = new Date(data_hora_venda || new Date());
-          const timestampBip = new Date(bipRecord.data_hora_bip);
+          const timestampPrimeiroBip = new Date(bipRecord.data_hora_bip);
 
-          // Se a venda ocorreu após o último bip do produto
-          if (timestampVenda > timestampBip) {
+          if (timestampVenda > timestampPrimeiroBip) {
             const saleId = 'sale_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
             db.prepare(`
-              INSERT INTO vendas_durante_inventario (id, sessao_id, codigo_barras, quantidade_vendida, data_hora_venda) 
+              INSERT INTO vendas_durante_inventario (id, sessao_id, codigo_barras, quantidade_vendida, data_hora_venda)
               VALUES (?, ?, ?, ?, ?)
             `).run(saleId, activeSession.id, codigo_barras, parseFloat(quantidade_vendida), timestampVenda.toISOString());
-            
             countCompensated++;
           }
         }
@@ -230,114 +481,180 @@ module.exports = function (db) {
     }
   });
 
-  // 6. Finalizar e compensar estoque no Digifarma
-  router.post('/finalizar', async (req, res) => {
+  // 6. Finalizar e compensar estoque no Digifarma.
+  //    A sessão só fecha se todos os itens sincronizarem e a leitura de volta
+  //    confirmar o saldo. Em falha, a sessão permanece aberta para retry.
+  router.post('/finalizar', requireAdmin, async (req, res) => {
+    const { sessao_id } = req.body || {};
+    if (!sessao_id) {
+      return res.status(400).json({ error: 'sessao_id é obrigatório.' });
+    }
+    if (finalizacoesEmAndamento.has(sessao_id)) {
+      return res.status(409).json({ error: 'Finalização já em andamento para esta sessão. Aguarde concluir.' });
+    }
+
+    let dbFirebird = null;
+    finalizacoesEmAndamento.add(sessao_id);
     try {
-      const { sessao_id } = req.body;
-      if (!sessao_id) {
-        return res.status(400).json({ error: 'sessao_id é obrigatório.' });
-      }
+      const session = sessaoAbertaOuErro(res, sessao_id);
+      if (!session) return;
 
-      const session = db.prepare("SELECT * FROM sessoes_inventario WHERE id = ? AND status = 'aberto'").get(sessao_id);
-      if (!session) {
-        return res.status(404).json({ error: 'Sessão ativa não encontrada.' });
-      }
+      const items = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? ORDER BY descricao').all(sessao_id);
+      const modoTeste = session.modo_teste === 1;
 
-      const items = db.prepare("SELECT * FROM itens_inventariados WHERE sessao_id = ?").all(sessao_id);
-      
-      const reports = [];
-      const data30DiasAtras = new Date();
-      data30DiasAtras.setDate(data30DiasAtras.getDate() - 30);
-      data30DiasAtras.setHours(0, 0, 0, 0);
+      const data30DiasAtras = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       const data30AtrasStr = formatarDataFirebird(data30DiasAtras);
 
-      let dbFirebird = null;
-      try {
-        dbFirebird = await getDigifarmaConnection();
-      } catch (connErr) {
-        console.warn('[Inventário API] Não foi possível conectar ao Digifarma para finalização. Será usado o fallback local.', connErr.message);
+      if (!modoTeste) {
+        try {
+          dbFirebird = await getDigifarmaConnection();
+        } catch (connErr) {
+          const relatorio = items.map(item => ({
+            codigo_barras: item.codigo_barras,
+            descricao: item.descricao,
+            quantidade_contada: item.quantidade_contada,
+            vendas_periodo: 0,
+            saldo_anterior: item.saldo_anterior,
+            estoque_corrigido: null,
+            divergencia: null,
+            giro_30d: 0,
+            media_diaria: 0,
+            dias_cobertura: 999,
+            status_estoque: 'Normal',
+            sincronizado: false,
+            erro_sinc: 'Digifarma inacessível na finalização.'
+          }));
+          return res.status(503).json({
+            success: false,
+            sessao_id,
+            error: 'Digifarma inacessível: nenhum estoque foi alterado e a sessão continua aberta. Verifique a conexão e tente finalizar novamente.',
+            falhas: relatorio.map(r => ({ codigo_barras: r.codigo_barras, descricao: r.descricao, erro: r.erro_sinc })),
+            relatorio
+          });
+        }
       }
 
+      const reports = [];
+      const falhas = [];
+
       for (const item of items) {
-        // PULL STRATEGY: Busca soma de vendas após o bip diretamente no Digifarma
         let totalVendido = 0;
-        try {
-          if (!dbFirebird) throw new Error('Conexão indisponível.');
-          const dateBipObj = new Date(item.data_hora_bip);
-          const dataBipStr = formatarDataFirebird(dateBipObj);
-          
-          const salesRealtime = await dbFirebird.query(`
-            SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) as TOTAL_VENDIDO_POS_BIP
-            FROM ITEM_VENDAS iv
-            JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
-            JOIN PRODUTOS p ON iv.PRODUTO_ID = p.PRODUTO_ID
-            WHERE v.CANCELADO <> 'S'
-              AND v.VENDA_DATA_HORA >= ?
-              AND p.COD_BARRAS = ?
-          `, [dataBipStr, item.codigo_barras]);
-          
-          if (salesRealtime && salesRealtime.length > 0) {
-            totalVendido = salesRealtime[0].TOTAL_VENDIDO_POS_BIP || 0;
-          }
-        } catch (e) {
-          console.warn(`[Inventário API] Erro ao buscar vendas em tempo real para item ${item.codigo_barras}:`, e.message);
-          // Fallback para a tabela local (legado)
-          const salesRow = db.prepare(`
-            SELECT COALESCE(SUM(quantidade_vendida), 0) as total_vendido 
-            FROM vendas_durante_inventario 
-            WHERE sessao_id = ? AND codigo_barras = ?
-          `).get(sessao_id, item.codigo_barras);
-          totalVendido = salesRow ? salesRow.total_vendido : 0;
-        }
-
-        const estoqueCorrigido = Math.max(0, item.quantidade_contada - totalVendido);
-
-        // 1. Atualizar saldo diretamente no Digifarma (Firebird)
+        let estoqueCorrigido = null;
+        let saldoAnterior = item.saldo_anterior;
         let syncSuccess = false;
         let dbErr = null;
-        if (session.modo_teste === 1) {
-          syncSuccess = true;
-          dbErr = "Simulado (Modo de Teste)";
-        } else {
-          try {
-            if (!dbFirebird) throw new Error('Conexão indisponível.');
-            const updateResult = await dbFirebird.query(
-              "UPDATE PRODUTOS SET PROD_SALDO = ? WHERE COD_BARRAS = ?",
-              [estoqueCorrigido, item.codigo_barras]
-            );
-            syncSuccess = true;
-          } catch (e) {
-            dbErr = e.message;
-            console.error(`[Inventário API] Erro ao sincronizar item ${item.codigo_barras} no Firebird:`, dbErr);
-          }
-        }
-
-        // 2. Busca giro de estoque (últimos 30 dias) para cálculo de cobertura
         let totalVendido30Dias = 0;
+
         try {
-          if (!dbFirebird) throw new Error('Conexão indisponível.');
-          const salesHistory = await dbFirebird.query(`
-            SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) as TOTAL_SAIDAS
-            FROM ITEM_VENDAS iv
-            JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
-            JOIN PRODUTOS p ON iv.PRODUTO_ID = p.PRODUTO_ID
-            WHERE v.CANCELADO <> 'S'
-              AND v.VENDA_DATA_HORA >= ?
-              AND p.COD_BARRAS = ?
-          `, [data30AtrasStr, item.codigo_barras]);
-          if (salesHistory && salesHistory.length > 0) {
-            totalVendido30Dias = salesHistory[0].TOTAL_SAIDAS || 0;
+          if (modoTeste) {
+            // Simulação: compensa com vendas reais se o Digifarma responder;
+            // saldo anterior vem do cache local. Nada é gravado.
+            try {
+              const { porCodigo } = await vendasDesdePrimeiroBip(session, [item]);
+              totalVendido = porCodigo.get(item.codigo_barras) || 0;
+            } catch (e) {
+              totalVendido = 0;
+            }
+            if (saldoAnterior === null || saldoAnterior === undefined) {
+              try {
+                const cache = db.prepare('SELECT estoque_atual FROM digifarma_products_cache WHERE codigo_barras = ?').get(item.codigo_barras);
+                saldoAnterior = cache ? Number(cache.estoque_atual) : null;
+              } catch (e) { saldoAnterior = null; }
+            }
+            estoqueCorrigido = Math.max(0, item.quantidade_contada - totalVendido);
+            syncSuccess = true;
+            dbErr = 'Simulado (Modo de Teste)';
+          } else {
+            // 1. Localiza o produto: 0 = não encontrado; >1 = código duplicado.
+            const produtos = await dbFirebird.query(
+              'SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS = ?',
+              [item.codigo_barras]
+            );
+            if (!produtos || produtos.length === 0) {
+              throw new Error('Produto não encontrado no Digifarma (código de barras sem cadastro).');
+            }
+            if (produtos.length > 1) {
+              throw new Error(`Código de barras duplicado no Digifarma (${produtos.length} produtos). Corrija o cadastro antes de finalizar; nenhum dos saldos foi alterado.`);
+            }
+            const produtoId = produtos[0].PRODUTO_ID;
+            if (saldoAnterior === null || saldoAnterior === undefined) {
+              saldoAnterior = Number(produtos[0].PROD_SALDO) || 0;
+              // Persiste já na primeira tentativa: num retry após sucesso
+              // parcial, o saldo anterior continua sendo o original.
+              db.prepare('UPDATE itens_inventariados SET saldo_anterior = ? WHERE id = ? AND saldo_anterior IS NULL')
+                .run(saldoAnterior, item.id);
+            }
+
+            // 2. Vendas desde o PRIMEIRO bip (fuso explícito, caixa válido).
+            const dataBipStr = formatarDataFirebird(new Date(item.data_hora_bip));
+            const salesRealtime = await dbFirebird.query(`
+              SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS TOTAL_VENDIDO_POS_BIP
+              FROM ITEM_VENDAS iv
+              JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
+              WHERE v.CANCELADO <> 'S'
+                AND v.CAIXA_ID > 0
+                AND v.VENDA_DATA_HORA >= ?
+                AND iv.PRODUTO_ID = ?
+            `, [dataBipStr, produtoId]);
+            totalVendido = salesRealtime && salesRealtime.length > 0
+              ? Number(salesRealtime[0].TOTAL_VENDIDO_POS_BIP) || 0
+              : 0;
+
+            estoqueCorrigido = Math.max(0, item.quantidade_contada - totalVendido);
+
+            // 3. Grava pelo PRODUTO_ID (único) e confere por leitura de volta.
+            await dbFirebird.query(
+              'UPDATE PRODUTOS SET PROD_SALDO = ? WHERE PRODUTO_ID = ?',
+              [estoqueCorrigido, produtoId]
+            );
+            const conferencia = await dbFirebird.query(
+              'SELECT PROD_SALDO FROM PRODUTOS WHERE PRODUTO_ID = ?',
+              [produtoId]
+            );
+            const saldoGravado = conferencia && conferencia.length > 0
+              ? Number(conferencia[0].PROD_SALDO)
+              : NaN;
+            if (!Number.isFinite(saldoGravado) || Math.abs(saldoGravado - estoqueCorrigido) > 0.0001) {
+              throw new Error(`Leitura de volta não confirmou o saldo (esperado ${estoqueCorrigido}, encontrado ${conferencia && conferencia.length ? conferencia[0].PROD_SALDO : 'sem registro'}).`);
+            }
+            syncSuccess = true;
+
+            // 4. Giro de 30 dias (apenas relatório; falha aqui não invalida a sincronização).
+            try {
+              const salesHistory = await dbFirebird.query(`
+                SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS TOTAL_SAIDAS
+                FROM ITEM_VENDAS iv
+                JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
+                WHERE v.CANCELADO <> 'S'
+                  AND v.CAIXA_ID > 0
+                  AND v.VENDA_DATA_HORA >= ?
+                  AND iv.PRODUTO_ID = ?
+              `, [data30AtrasStr, produtoId]);
+              totalVendido30Dias = salesHistory && salesHistory.length > 0
+                ? Number(salesHistory[0].TOTAL_SAIDAS) || 0
+                : 0;
+            } catch (e) {
+              console.warn(`[Inventário API] Erro ao buscar giro para item ${item.codigo_barras}:`, e.message);
+            }
           }
         } catch (e) {
-          console.warn(`[Inventário API] Erro ao buscar giro para item ${item.codigo_barras}:`, e.message);
+          dbErr = e.message;
+          syncSuccess = false;
+          console.error(`[Inventário API] Erro ao sincronizar item ${item.codigo_barras}:`, dbErr);
+        }
+
+        db.prepare('UPDATE itens_inventariados SET sincronizado = ?, erro_sinc = ? WHERE id = ?')
+          .run(syncSuccess ? 1 : 0, syncSuccess ? null : dbErr, item.id);
+
+        if (!syncSuccess) {
+          falhas.push({ codigo_barras: item.codigo_barras, descricao: item.descricao, erro: dbErr });
         }
 
         const mediaDiaria = totalVendido30Dias / 30.0;
         let diasCobertura = 999;
-        if (mediaDiaria > 0) {
+        if (mediaDiaria > 0 && estoqueCorrigido !== null) {
           diasCobertura = Math.round(estoqueCorrigido / mediaDiaria);
         }
-
         let statusEstoque = 'Normal';
         if (estoqueCorrigido === 0 || (mediaDiaria > 0 && diasCobertura < 7)) {
           statusEstoque = 'Crítico';
@@ -352,7 +669,11 @@ module.exports = function (db) {
           descricao: item.descricao,
           quantidade_contada: item.quantidade_contada,
           vendas_periodo: totalVendido,
+          saldo_anterior: saldoAnterior,
           estoque_corrigido: estoqueCorrigido,
+          divergencia: (saldoAnterior === null || saldoAnterior === undefined || estoqueCorrigido === null)
+            ? null
+            : estoqueCorrigido - saldoAnterior,
           giro_30d: totalVendido30Dias,
           media_diaria: mediaDiaria,
           dias_cobertura: diasCobertura,
@@ -362,14 +683,22 @@ module.exports = function (db) {
         });
       }
 
-      if (dbFirebird) {
-        dbFirebird.detach();
+      if (falhas.length > 0) {
+        return res.status(502).json({
+          success: false,
+          sessao_id,
+          error: `${falhas.length} item(ns) não sincronizaram. A sessão continua aberta: corrija os itens abaixo e tente finalizar novamente (itens já sincronizados serão recalculados sem duplicar o ajuste).`,
+          falhas,
+          relatorio: reports
+        });
       }
 
-      // Finaliza a sessão no SQLite
       const dataFim = new Date().toISOString();
-      db.prepare("UPDATE sessoes_inventario SET status = 'finalizado', data_fim = ? WHERE id = ?")
+      const fechamento = db.prepare("UPDATE sessoes_inventario SET status = 'finalizado', data_fim = ? WHERE id = ? AND status = 'aberto'")
         .run(dataFim, sessao_id);
+      if (fechamento.changes === 0) {
+        return res.status(409).json({ success: false, error: 'Sessão já foi finalizada por outra operação.', relatorio: reports });
+      }
 
       res.json({
         success: true,
@@ -379,29 +708,35 @@ module.exports = function (db) {
       });
     } catch (err) {
       console.error('[Inventário API] Erro ao finalizar inventário:', err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ success: false, error: err.message });
+    } finally {
+      if (dbFirebird) {
+        try { dbFirebird.detach(); } catch (e) { /* conexão já encerrada */ }
+      }
+      finalizacoesEmAndamento.delete(sessao_id);
     }
   });
 
-  // 7. Editar quantidade de um item contado
-  router.put('/item/quantidade', (req, res) => {
+  // 7. Editar quantidade de um item contado (somente sessão aberta;
+  //    o horário do primeiro bip é preservado)
+  router.put('/item/quantidade', requireAdmin, (req, res) => {
     try {
       const { sessao_id, codigo_barras, quantidade } = req.body;
       if (!sessao_id || !codigo_barras || quantidade === undefined) {
         return res.status(400).json({ error: 'sessao_id, codigo_barras e quantidade são obrigatórios.' });
       }
-      const qty = parseFloat(quantidade);
-      if (isNaN(qty) || qty < 0) {
+      const qty = Number(quantidade);
+      if (!Number.isFinite(qty) || qty < 0) {
         return res.status(400).json({ error: 'Quantidade inválida.' });
       }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
 
-      const result = db.prepare("UPDATE itens_inventariados SET quantidade_contada = ? WHERE sessao_id = ? AND codigo_barras = ?")
+      const result = db.prepare('UPDATE itens_inventariados SET quantidade_contada = ? WHERE sessao_id = ? AND codigo_barras = ?')
         .run(qty, sessao_id, codigo_barras);
 
       if (result.changes === 0) {
         return res.status(404).json({ error: 'Item não encontrado nesta sessão.' });
       }
-
       res.json({ success: true });
     } catch (err) {
       console.error('[Inventário API] Erro ao editar quantidade:', err);
@@ -409,19 +744,23 @@ module.exports = function (db) {
     }
   });
 
-  // 8. Excluir item contado
-  router.delete('/item', (req, res) => {
+  // 8. Excluir item contado (somente sessão aberta)
+  router.delete('/item', requireAdmin, (req, res) => {
     try {
       const { sessao_id, codigo_barras } = req.body;
       if (!sessao_id || !codigo_barras) {
         return res.status(400).json({ error: 'sessao_id e codigo_barras são obrigatórios.' });
       }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
 
-      db.prepare("DELETE FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?")
+      const result = db.prepare('DELETE FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?')
         .run(sessao_id, codigo_barras);
-      db.prepare("DELETE FROM vendas_durante_inventario WHERE sessao_id = ? AND codigo_barras = ?")
+      db.prepare('DELETE FROM vendas_durante_inventario WHERE sessao_id = ? AND codigo_barras = ?')
         .run(sessao_id, codigo_barras);
 
+      if (result.changes === 0) {
+        return res.status(404).json({ error: 'Item não encontrado nesta sessão.' });
+      }
       res.json({ success: true });
     } catch (err) {
       console.error('[Inventário API] Erro ao excluir item:', err);
@@ -429,16 +768,17 @@ module.exports = function (db) {
     }
   });
 
-  // 9. Resetar contagens da sessão ativa (limpar tudo)
-  router.post('/resetar', (req, res) => {
+  // 9. Resetar contagens da sessão (somente sessão aberta)
+  router.post('/resetar', requireAdmin, (req, res) => {
     try {
       const { sessao_id } = req.body;
       if (!sessao_id) {
         return res.status(400).json({ error: 'sessao_id é obrigatório.' });
       }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
 
-      db.prepare("DELETE FROM itens_inventariados WHERE sessao_id = ?").run(sessao_id);
-      db.prepare("DELETE FROM vendas_durante_inventario WHERE sessao_id = ?").run(sessao_id);
+      db.prepare('DELETE FROM itens_inventariados WHERE sessao_id = ?').run(sessao_id);
+      db.prepare('DELETE FROM vendas_durante_inventario WHERE sessao_id = ?').run(sessao_id);
 
       res.json({ success: true });
     } catch (err) {
@@ -447,72 +787,75 @@ module.exports = function (db) {
     }
   });
 
-  // 10. Sincronizar catálogo do Digifarma com o cache local SQLite
-  router.post('/sincronizar-cache', async (req, res) => {
+  // 10. Sincronizar catálogo do Digifarma com o cache local (upsert que
+  //     PRESERVA as colunas fiscais/promoção populadas pelo sync do ERP;
+  //     nunca apaga o cache inteiro).
+  router.post('/sincronizar-cache', requireAdmin, async (req, res) => {
     try {
-      console.log('[Inventário API] Iniciando sincronização do catálogo do Digifarma...');
-      
       const products = await queryDigifarma(`
-        SELECT COD_BARRAS, PRODUTO_ID, PRODUTO, PROD_SALDO, PROD_PRVENDA 
-        FROM PRODUTOS 
+        SELECT COD_BARRAS, PRODUTO_ID, PRODUTO, PROD_SALDO, PROD_PRVENDA
+        FROM PRODUTOS
         WHERE PROD_ATIVO = 'S'
       `);
-      
-      console.log(`[Inventário API] Obtidos ${products.length} produtos do Digifarma. Gravando no SQLite...`);
-      
-      const deleteStmt = db.prepare("DELETE FROM digifarma_products_cache");
-      const insertStmt = db.prepare(`
-        INSERT OR REPLACE INTO digifarma_products_cache 
-        (codigo_barras, produto_id, descricao, estoque_atual, preco_venda, atualizado_em) 
+
+      if (!products || products.length === 0) {
+        return res.status(502).json({ error: 'Digifarma retornou catálogo vazio; cache local foi mantido sem alterações.' });
+      }
+
+      const upsertStmt = db.prepare(`
+        INSERT INTO digifarma_products_cache
+          (codigo_barras, produto_id, descricao, estoque_atual, preco_venda, atualizado_em)
         VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(codigo_barras) DO UPDATE SET
+          produto_id = excluded.produto_id,
+          descricao = excluded.descricao,
+          estoque_atual = excluded.estoque_atual,
+          preco_venda = excluded.preco_venda,
+          atualizado_em = excluded.atualizado_em
       `);
-      
+
       const timestamp = new Date().toISOString();
-      
-      // Executa todas as inserções numa transação rápida
+      const codigosProcessados = new Set();
       const runTransaction = db.transaction((prods) => {
-        deleteStmt.run();
         for (const p of prods) {
-          const barcode = (p.COD_BARRAS || '').trim() || String(p.PRODUTO_ID);
-          if (!barcode) continue;
-          insertStmt.run(
+          const barcode = String(p.COD_BARRAS || '').trim() || String(p.PRODUTO_ID);
+          if (!barcode || barcode === 'undefined' || barcode === 'null') continue;
+          upsertStmt.run(
             barcode,
             String(p.PRODUTO_ID),
-            (p.PRODUTO || '').trim(),
+            String(p.PRODUTO || '').trim(),
             parseFloat(p.PROD_SALDO || 0),
             parseFloat(p.PROD_PRVENDA || 0),
             timestamp
           );
+          codigosProcessados.add(barcode);
         }
       });
-      
       runTransaction(products);
-      console.log(`[Inventário API] Sincronização concluída: ${products.length} produtos armazenados.`);
-      
-      res.json({ success: true, count: products.length });
+
+      res.json({ success: true, count: codigosProcessados.size });
     } catch (err) {
       console.error('[Inventário API] Erro ao sincronizar cache local:', err);
       res.status(500).json({ error: err.message });
     }
   });
 
-  // 11. Obter lista de produtos não bipados na sessão
-  router.get('/nao-bipados', (req, res) => {
+  // 11. Produtos não bipados na sessão
+  router.get('/nao-bipados', requireAdmin, (req, res) => {
     try {
       const { sessao_id } = req.query;
       if (!sessao_id) {
         return res.status(400).json({ error: 'sessao_id é obrigatório.' });
       }
-      
-      // Busca todos os produtos do cache local que não aparecem em itens_inventariados para esta sessão
+
       const items = db.prepare(`
-        SELECT c.codigo_barras, c.descricao, c.estoque_atual, c.preco_venda 
+        SELECT c.codigo_barras, c.descricao, c.estoque_atual, c.preco_venda
         FROM digifarma_products_cache c
         LEFT JOIN itens_inventariados i ON c.codigo_barras = i.codigo_barras AND i.sessao_id = ?
         WHERE i.id IS NULL
         ORDER BY c.descricao ASC
       `).all(sessao_id);
-      
+
       res.json({ items });
     } catch (err) {
       console.error('[Inventário API] Erro ao obter não bipados:', err);
@@ -520,33 +863,36 @@ module.exports = function (db) {
     }
   });
 
-  // 12. Consultar produto por EAN na internet (Consulta Remédios + Open Food/Beauty Facts)
-  router.get('/lookup', async (req, res) => {
+  // Fetch com timeout por fonte (não deixa a tela travada esperando a internet).
+  function fetchComTimeout(url, options = {}, timeoutMs = lookupTimeoutMs) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timeout de ${timeoutMs}ms na busca externa.`)), timeoutMs);
+    });
+    return Promise.race([fetchFn(url, options), timeout]).finally(() => clearTimeout(timer));
+  }
+
+  // 12. Consultar produto por EAN na internet (com timeout por fonte)
+  router.get('/lookup', requireAdmin, async (req, res) => {
     const { ean } = req.query;
     if (!ean) {
       return res.status(400).json({ error: 'EAN é obrigatório.' });
     }
-    
-    console.log(`[Inventário API] Iniciando busca em cadeia para o EAN: ${ean}...`);
+
     try {
-      // 1. Tenta Consulta Remédios
       try {
-        console.log(`[Inventário API] Buscando no Consulta Remédios para EAN: ${ean}`);
         const targetUrl = `https://consultaremedios.com.br/busca?termo=${encodeURIComponent(ean)}`;
-        const response = await fetch(targetUrl, {
+        const response = await fetchComTimeout(targetUrl, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36'
           }
         });
-        
         if (response.ok) {
           const html = await response.text();
-          const h2Match = html.match(/<h2[^>]*class="[^"]*(?:font-medium|product|title)[^"]*"[^>]*>([\s\S]*?)<\/h2>/i) 
+          const h2Match = html.match(/<h2[^>]*class="[^"]*(?:font-medium|product|title)[^"]*"[^>]*>([\s\S]*?)<\/h2>/i)
                        || html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
-                       
           if (h2Match) {
             const productName = h2Match[1].replace(/<[^>]+>/g, '').trim();
-            console.log(`[Inventário API] EAN ${ean} encontrado no Consulta Remédios: ${productName}`);
             return res.json({ success: true, name: productName });
           }
         }
@@ -554,51 +900,29 @@ module.exports = function (db) {
         console.error('[Inventário API] Erro ao buscar no Consulta Remédios:', crErr.message);
       }
 
-      // 2. Tenta Open Food Facts (Alimentos, Bebidas, Conveniência)
-      try {
-        console.log(`[Inventário API] Buscando no Open Food Facts para EAN: ${ean}`);
-        const urlFood = `https://world.openfoodfacts.org/api/v0/product/${ean}.json`;
-        const foodRes = await fetch(urlFood, {
-          headers: { 'User-Agent': 'BelaFarmaInventoryApp/1.0 (contact@belafarma.com.br)' }
-        });
-        if (foodRes.ok) {
-          const data = await foodRes.json();
-          if (data.status === 1 && data.product && data.product.product_name) {
-            let productName = data.product.product_name;
-            if (data.product.brands) {
-              productName = `${productName} (${data.product.brands})`;
+      for (const fonte of [
+        { nome: 'Open Food Facts', url: `https://world.openfoodfacts.org/api/v0/product/${ean}.json` },
+        { nome: 'Open Beauty Facts', url: `https://world.openbeautyfacts.org/api/v0/product/${ean}.json` }
+      ]) {
+        try {
+          const fonteRes = await fetchComTimeout(fonte.url, {
+            headers: { 'User-Agent': 'BelaFarmaInventoryApp/1.0 (contact@belafarma.com.br)' }
+          });
+          if (fonteRes.ok) {
+            const data = await fonteRes.json();
+            if (data.status === 1 && data.product && data.product.product_name) {
+              let productName = data.product.product_name;
+              if (data.product.brands) {
+                productName = `${productName} (${data.product.brands})`;
+              }
+              return res.json({ success: true, name: productName });
             }
-            console.log(`[Inventário API] EAN ${ean} encontrado no Open Food Facts: ${productName}`);
-            return res.json({ success: true, name: productName });
           }
+        } catch (fonteErr) {
+          console.error(`[Inventário API] Erro ao buscar no ${fonte.nome}:`, fonteErr.message);
         }
-      } catch (offErr) {
-        console.error('[Inventário API] Erro ao buscar no Open Food Facts:', offErr.message);
       }
 
-      // 3. Tenta Open Beauty Facts (Perfumaria, Higiene, Cosméticos)
-      try {
-        console.log(`[Inventário API] Buscando no Open Beauty Facts para EAN: ${ean}`);
-        const urlBeauty = `https://world.openbeautyfacts.org/api/v0/product/${ean}.json`;
-        const beautyRes = await fetch(urlBeauty, {
-          headers: { 'User-Agent': 'BelaFarmaInventoryApp/1.0 (contact@belafarma.com.br)' }
-        });
-        if (beautyRes.ok) {
-          const data = await beautyRes.json();
-          if (data.status === 1 && data.product && data.product.product_name) {
-            let productName = data.product.product_name;
-            if (data.product.brands) {
-              productName = `${productName} (${data.product.brands})`;
-            }
-            console.log(`[Inventário API] EAN ${ean} encontrado no Open Beauty Facts: ${productName}`);
-            return res.json({ success: true, name: productName });
-          }
-        }
-      } catch (obfErr) {
-        console.error('[Inventário API] Erro ao buscar no Open Beauty Facts:', obfErr.message);
-      }
-
-      console.log(`[Inventário API] EAN ${ean} não encontrado em nenhuma fonte pública.`);
       res.json({ success: false, error: 'Produto não encontrado na internet.' });
     } catch (err) {
       console.error('[Inventário API] Erro geral no lookup:', err);
@@ -606,78 +930,114 @@ module.exports = function (db) {
     }
   });
 
-  // 13. Cadastrar produto no Digifarma (Firebird) e no cache local
-  router.post('/produtos/cadastrar', async (req, res) => {
+  // 13. Cadastrar produto desconhecido.
+  //     - Em modo de teste: simula localmente na sessão, sem gravar no
+  //       Digifarma nem no cache compartilhado.
+  //     - Real: cadastra no Digifarma, atualiza o cache preservando colunas
+  //       fiscais e ATUALIZA a linha já bipada (nunca insere uma segunda).
+  router.post('/produtos/cadastrar', requireAdmin, async (req, res) => {
     try {
       const { codigo_barras, descricao, preco, estoque, sessao_id } = req.body;
       if (!codigo_barras || !descricao || preco === undefined) {
         return res.status(400).json({ error: 'codigo_barras, descricao e preco são obrigatórios.' });
       }
-      
+
       const barcodeTrim = String(codigo_barras).trim();
       const descUpper = String(descricao).trim().toUpperCase();
-      const valPrice = parseFloat(preco);
-      const valStock = parseFloat(estoque || 0);
-      
-      if (isNaN(valPrice) || valPrice < 0) {
+      const valPrice = parseMoedaBR(preco);
+      const valStock = estoque === undefined ? 0 : Number(estoque);
+
+      if (!Number.isFinite(valPrice) || valPrice < 0) {
         return res.status(400).json({ error: 'Preço inválido.' });
       }
-      if (isNaN(valStock) || valStock < 0) {
+      if (!Number.isFinite(valStock) || valStock < 0) {
         return res.status(400).json({ error: 'Estoque inválido.' });
       }
 
-      console.log(`[Inventário API] Solicitado cadastro de produto. EAN: ${barcodeTrim}, Nome: ${descUpper}`);
+      let session = null;
+      if (sessao_id) {
+        session = sessaoAbertaOuErro(res, sessao_id);
+        if (!session) return;
+      }
 
-      // 1. Verificar se já existe no Digifarma
-      const checkExist = await queryDigifarma("SELECT PRODUTO_ID FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO = ?", [barcodeTrim, descUpper]);
+      const timestamp = new Date().toISOString();
+
+      // Atualiza (ou cria) a linha da contagem sem duplicar e preservando o
+      // primeiro bip. Quantidade informada > 0 substitui a contada (é o total
+      // conferido no modal); zero mantém a contagem já bipada.
+      const registrarNaSessao = () => {
+        if (!sessao_id) return;
+        const itemId = 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+        db.prepare(`
+          INSERT INTO itens_inventariados
+            (id, sessao_id, codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(sessao_id, codigo_barras) DO UPDATE SET
+            descricao = excluded.descricao,
+            quantidade_contada = CASE
+              WHEN excluded.quantidade_contada > 0 THEN excluded.quantidade_contada
+              ELSE itens_inventariados.quantidade_contada
+            END,
+            data_hora_ultimo_bip = excluded.data_hora_ultimo_bip
+        `).run(itemId, sessao_id, barcodeTrim, descUpper, valStock, timestamp, timestamp);
+      };
+
+      if (session && session.modo_teste === 1) {
+        registrarNaSessao();
+        return res.json({
+          success: true,
+          simulated: true,
+          product: {
+            id: null,
+            name: descUpper,
+            barcode: barcodeTrim,
+            price: valPrice,
+            stock: valStock
+          }
+        });
+      }
+
+      const checkExist = await queryDigifarma('SELECT PRODUTO_ID FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO = ?', [barcodeTrim, descUpper]);
       if (checkExist && checkExist.length > 0) {
         return res.status(400).json({ error: 'Produto com este código de barras ou nome já existe no Digifarma.' });
       }
 
-      // 2. Obter próximo ID da sequence
-      const resGen = await queryDigifarma("SELECT GEN_ID(GEN_PRODUTOS, 1) as NEW_ID FROM RDB$DATABASE");
+      const resGen = await queryDigifarma('SELECT GEN_ID(GEN_PRODUTOS, 1) as NEW_ID FROM RDB$DATABASE');
       if (!resGen || resGen.length === 0 || !resGen[0].NEW_ID) {
         throw new Error('Não foi possível obter o ID gerador do Digifarma.');
       }
       const newId = resGen[0].NEW_ID;
-      
-      // 3. Inserir no Digifarma (Firebird)
-      const insertSql = `
+
+      await queryDigifarma(`
         INSERT INTO PRODUTOS (
-          PRODUTO_ID, PRODUTO, COD_BARRAS, PROD_PRVENDA, PROD_SALDO, 
-          PROD_ATIVO, CATEGORIA_ID, TRIBUTACAO_ID, PADRAO_COMISSAO_ID, 
+          PRODUTO_ID, PRODUTO, COD_BARRAS, PROD_PRVENDA, PROD_SALDO,
+          PROD_ATIVO, CATEGORIA_ID, TRIBUTACAO_ID, PADRAO_COMISSAO_ID,
           PROD_UNIDADE, TIPO_PRECO
         ) VALUES (
-          ?, ?, ?, ?, ?, 
-          'S', 5, 1, 2, 
+          ?, ?, ?, ?, ?,
+          'S', 5, 1, 2,
           'UND', 'M'
         )
-      `;
-      await queryDigifarma(insertSql, [newId, descUpper, barcodeTrim, valPrice, valStock]);
-      console.log(`[Inventário API] Produto cadastrado no Digifarma. ID: ${newId}`);
+      `, [newId, descUpper, barcodeTrim, valPrice, valStock]);
 
-      // 4. Salvar no cache local SQLite
-      const timestamp = new Date().toISOString();
+      // Cache: upsert preservando colunas fiscais/promoção já existentes.
       db.prepare(`
-        INSERT OR REPLACE INTO digifarma_products_cache 
-        (codigo_barras, produto_id, descricao, estoque_atual, preco_venda, atualizado_em) 
+        INSERT INTO digifarma_products_cache
+          (codigo_barras, produto_id, descricao, estoque_atual, preco_venda, atualizado_em)
         VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(codigo_barras) DO UPDATE SET
+          produto_id = excluded.produto_id,
+          descricao = excluded.descricao,
+          estoque_atual = excluded.estoque_atual,
+          preco_venda = excluded.preco_venda,
+          atualizado_em = excluded.atualizado_em
       `).run(barcodeTrim, String(newId), descUpper, valStock, valPrice, timestamp);
-      console.log('[Inventário API] Cache local SQLite atualizado.');
 
-      // 5. Se houver sessao_id e estoque > 0, insere como item inventariado
-      if (sessao_id && valStock > 0) {
-        const idBip = `${sessao_id}_${barcodeTrim}`;
-        db.prepare(`
-          INSERT INTO itens_inventariados (id, sessao_id, codigo_barras, descricao, quantidade_contada, data_hora_bip)
-          VALUES (?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET quantidade_contada = quantidade_contada + EXCLUDED.quantidade_contada
-        `).run(idBip, sessao_id, barcodeTrim, descUpper, valStock, timestamp);
-        console.log(`[Inventário API] Novo produto ${barcodeTrim} adicionado à contagem ativa com estoque contada ${valStock}.`);
-      }
+      registrarNaSessao();
 
       res.json({
         success: true,
+        simulated: false,
         product: {
           id: newId,
           name: descUpper,
@@ -694,3 +1054,9 @@ module.exports = function (db) {
 
   return router;
 };
+
+module.exports.ensureInventarioSchema = ensureInventarioSchema;
+module.exports.formatarDataFirebird = formatarDataFirebird;
+module.exports.normalizarTimestampFirebird = normalizarTimestampFirebird;
+module.exports.parseMoedaBR = parseMoedaBR;
+module.exports.validarQuantidadeBip = validarQuantidadeBip;

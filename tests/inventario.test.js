@@ -1,0 +1,594 @@
+/**
+ * tests/inventario.test.js
+ *
+ * Correções do módulo de Inventário Rotativo (auditoria de 15/12/2026,
+ * pedido direto do usuário: "Corrija tudo").
+ *
+ * 100% offline: SQLite em memória + Digifarma (Firebird) mockado.
+ * Nenhum dado real é lido ou alterado.
+ */
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const backendRequire = createRequire(new URL('../backend/package.json', import.meta.url));
+const Database = backendRequire('better-sqlite3');
+const express = backendRequire('express');
+
+const criarRouterInventario = require('../backend/inventario-endpoints.js');
+const { formatarDataFirebird, parseMoedaBR, validarQuantidadeBip } = criarRouterInventario;
+
+// ---------------------------------------------------------------------------
+// Mock do Digifarma
+// ---------------------------------------------------------------------------
+function criarMockDigifarma() {
+  const mock = {
+    produtos: [], // { PRODUTO_ID, COD_BARRAS, PRODUTO, PROD_SALDO, PROD_PRVENDA, PROD_ATIVO }
+    vendas: [],   // { PRODUTO_ID, VENDA_DATA_HORA, QTD, CANCELADO, CAIXA_ID }
+    offline: false,
+    falharUpdateIds: new Set(),
+    atrasoConexaoMs: 0,
+    genId: 1000,
+    sqlVendas: [],
+    updates: []
+  };
+
+  const vendasFiltradas = (desde, produtoId) => mock.vendas.filter(v =>
+    v.CANCELADO !== 'S' && v.CAIXA_ID > 0 &&
+    v.VENDA_DATA_HORA >= desde &&
+    (produtoId === undefined || v.PRODUTO_ID === produtoId)
+  );
+
+  mock.queryDigifarma = async (sql, params = []) => {
+    if (mock.offline) throw new Error('Servidor do Digifarma Offline ou Inacessível.');
+    if (sql.includes('GEN_ID(GEN_PRODUTOS')) {
+      mock.genId += 1;
+      return [{ NEW_ID: mock.genId }];
+    }
+    if (sql.includes('INSERT INTO PRODUTOS')) {
+      const [id, nome, barcode, preco, estoque] = params;
+      mock.produtos.push({
+        PRODUTO_ID: id, COD_BARRAS: barcode, PRODUTO: nome,
+        PROD_SALDO: estoque, PROD_PRVENDA: preco, PROD_ATIVO: 'S'
+      });
+      return [];
+    }
+    if (sql.includes("PROD_ATIVO = 'S'")) {
+      return mock.produtos.filter(p => p.PROD_ATIVO === 'S');
+    }
+    if (sql.includes('GROUP BY p.COD_BARRAS')) {
+      mock.sqlVendas.push(sql);
+      const [desde, ...codigos] = params;
+      const agrupado = new Map();
+      for (const venda of vendasFiltradas(desde)) {
+        const produto = mock.produtos.find(p => p.PRODUTO_ID === venda.PRODUTO_ID);
+        if (!produto || !codigos.includes(produto.COD_BARRAS)) continue;
+        const chave = `${produto.COD_BARRAS}|${venda.VENDA_DATA_HORA}`;
+        const atual = agrupado.get(chave) || {
+          COD_BARRAS: produto.COD_BARRAS, VENDA_DATA_HORA: venda.VENDA_DATA_HORA, QTD: 0
+        };
+        atual.QTD += venda.QTD;
+        agrupado.set(chave, atual);
+      }
+      return [...agrupado.values()];
+    }
+    if (sql.includes('SELECT PRODUTO_ID FROM PRODUTOS')) {
+      return mock.produtos
+        .filter(p => p.COD_BARRAS === params[0] || p.PRODUTO === params[1])
+        .map(p => ({ PRODUTO_ID: p.PRODUTO_ID }));
+    }
+    if (sql.includes('SELECT PRODUTO FROM PRODUTOS')) {
+      return mock.produtos
+        .filter(p => p.COD_BARRAS === params[0] || p.PRODUTO_ID === params[1])
+        .map(p => ({ PRODUTO: p.PRODUTO }));
+    }
+    throw new Error(`SQL não mockado em queryDigifarma: ${sql.slice(0, 80)}`);
+  };
+
+  mock.getDigifarmaConnection = async () => {
+    if (mock.atrasoConexaoMs > 0) {
+      await new Promise(resolve => setTimeout(resolve, mock.atrasoConexaoMs));
+    }
+    if (mock.offline) throw new Error('Servidor do Digifarma Offline ou Inacessível.');
+    return {
+      detach() {},
+      async query(sql, params = []) {
+        if (mock.offline) throw new Error('Servidor do Digifarma Offline ou Inacessível.');
+        if (sql.includes('SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS')) {
+          return mock.produtos
+            .filter(p => p.COD_BARRAS === params[0])
+            .map(p => ({ PRODUTO_ID: p.PRODUTO_ID, PROD_SALDO: p.PROD_SALDO }));
+        }
+        if (sql.includes('TOTAL_VENDIDO_POS_BIP') || sql.includes('TOTAL_SAIDAS')) {
+          mock.sqlVendas.push(sql);
+          const total = vendasFiltradas(params[0], params[1])
+            .reduce((soma, v) => soma + v.QTD, 0);
+          return sql.includes('TOTAL_VENDIDO_POS_BIP')
+            ? [{ TOTAL_VENDIDO_POS_BIP: total }]
+            : [{ TOTAL_SAIDAS: total }];
+        }
+        if (sql.includes('UPDATE PRODUTOS SET PROD_SALDO')) {
+          const [saldo, produtoId] = params;
+          if (mock.falharUpdateIds.has(produtoId)) {
+            throw new Error('Falha simulada de escrita no Firebird.');
+          }
+          const produto = mock.produtos.find(p => p.PRODUTO_ID === produtoId);
+          if (produto) produto.PROD_SALDO = saldo;
+          mock.updates.push({ produtoId, saldo });
+          return [];
+        }
+        if (sql.includes('SELECT PROD_SALDO FROM PRODUTOS WHERE PRODUTO_ID')) {
+          const produto = mock.produtos.find(p => p.PRODUTO_ID === params[0]);
+          return produto ? [{ PROD_SALDO: produto.PROD_SALDO }] : [];
+        }
+        throw new Error(`SQL não mockado na conexão: ${sql.slice(0, 80)}`);
+      }
+    };
+  };
+
+  return mock;
+}
+
+// ---------------------------------------------------------------------------
+// Ambiente: banco em memória + servidor HTTP efêmero
+// ---------------------------------------------------------------------------
+function criarBancoBase() {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE digifarma_products_cache (
+      codigo_barras TEXT PRIMARY KEY,
+      produto_id TEXT,
+      descricao TEXT NOT NULL,
+      estoque_atual REAL,
+      preco_venda REAL,
+      atualizado_em TEXT,
+      ncm TEXT,
+      cest TEXT,
+      cst_pis TEXT,
+      aliquota_st REAL,
+      promocao_vista TEXT DEFAULT 'N'
+    );
+  `);
+  return db;
+}
+
+async function subirServidor(db, mock, opcoes = {}) {
+  const app = express();
+  app.use(express.json());
+  const requireAdmin = opcoes.semRequireAdmin
+    ? undefined
+    : (req, res, next) => (req.headers['x-admin'] === '1'
+      ? next()
+      : res.status(403).json({ error: 'Acesso restrito a administradores.' }));
+  app.use('/api/inventario', criarRouterInventario(db, {
+    queryDigifarma: mock.queryDigifarma,
+    getDigifarmaConnection: mock.getDigifarmaConnection,
+    requireAdmin,
+    fetch: opcoes.fetch,
+    lookupTimeoutMs: opcoes.lookupTimeoutMs
+  }));
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api/inventario`;
+  return { server, base };
+}
+
+async function requisitar(base, metodo, caminho, corpo, admin = true) {
+  const res = await fetch(base + caminho, {
+    method: metodo,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(admin ? { 'x-admin': '1' } : {})
+    },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo)
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function iniciarSessao(base, modoTeste = false) {
+  const { status, data } = await requisitar(base, 'POST', '/iniciar', { modo_teste: modoTeste });
+  assert.equal(status, 200);
+  return data.session.id;
+}
+
+function produto(mock, id, barcode, saldo, nome = `PRODUTO ${id}`) {
+  mock.produtos.push({
+    PRODUTO_ID: id, COD_BARRAS: barcode, PRODUTO: nome,
+    PROD_SALDO: saldo, PROD_PRVENDA: 10, PROD_ATIVO: 'S'
+  });
+}
+
+// ---------------------------------------------------------------------------
+describe('helpers', () => {
+  it('converte o bip para o relógio da farmácia (America/Sao_Paulo), independente do servidor', () => {
+    assert.equal(formatarDataFirebird(new Date('2026-12-15T13:00:00Z')), '2026-12-15 10:00:00');
+    assert.equal(formatarDataFirebird(new Date('2026-12-15T02:30:00Z')), '2026-12-14 23:30:00');
+  });
+
+  it('parseMoedaBR lê moeda brasileira corretamente', () => {
+    assert.equal(parseMoedaBR('1.234,56'), 1234.56);
+    assert.equal(parseMoedaBR('R$ 1.234,56'), 1234.56);
+    assert.equal(parseMoedaBR('12,90'), 12.9);
+    assert.equal(parseMoedaBR('1234.56'), 1234.56);
+    assert.equal(parseMoedaBR(7.5), 7.5);
+    assert.ok(Number.isNaN(parseMoedaBR('abc')));
+    assert.ok(Number.isNaN(parseMoedaBR('')));
+  });
+
+  it('validarQuantidadeBip rejeita zero/negativa e usa 1 como padrão', () => {
+    assert.deepEqual(validarQuantidadeBip(undefined), { ok: true, valor: 1 });
+    assert.equal(validarQuantidadeBip(0).ok, false);
+    assert.equal(validarQuantidadeBip(-3).ok, false);
+    assert.equal(validarQuantidadeBip('x').ok, false);
+    assert.deepEqual(validarQuantidadeBip(5), { ok: true, valor: 5 });
+  });
+});
+
+describe('finalização segura', () => {
+  let db, mock, server, base;
+  before(async () => {
+    db = criarBancoBase();
+    mock = criarMockDigifarma();
+    ({ server, base } = await subirServidor(db, mock));
+  });
+  after(() => server.close());
+
+  it('Digifarma offline: não fecha a sessão, não altera saldo e permite retry', async () => {
+    produto(mock, 1, '111', 20);
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '111', quantidade: 15 });
+
+    mock.offline = true;
+    const falha = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(falha.status, 503);
+    assert.equal(falha.data.success, false);
+    assert.equal(falha.data.falhas.length, 1);
+    assert.equal(db.prepare('SELECT status FROM sessoes_inventario WHERE id = ?').get(sessao).status, 'aberto');
+    assert.equal(mock.produtos[0].PROD_SALDO, 20);
+
+    mock.offline = false;
+    const retry = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(retry.status, 200);
+    assert.equal(retry.data.success, true);
+    assert.equal(mock.produtos[0].PROD_SALDO, 15);
+    assert.equal(retry.data.relatorio[0].saldo_anterior, 20);
+    assert.equal(retry.data.relatorio[0].divergencia, -5);
+    assert.equal(db.prepare('SELECT status FROM sessoes_inventario WHERE id = ?').get(sessao).status, 'finalizado');
+  });
+
+  it('produto não encontrado no Digifarma é erro (nada de "sincronizado OK" falso)', async () => {
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '999', quantidade: 4, descricao: 'Sem cadastro' });
+
+    const falha = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(falha.status, 502);
+    assert.equal(falha.data.success, false);
+    assert.match(falha.data.falhas[0].erro, /não encontrado/);
+    assert.equal(falha.data.relatorio[0].sincronizado, false);
+    assert.equal(db.prepare('SELECT status FROM sessoes_inventario WHERE id = ?').get(sessao).status, 'aberto');
+
+    // Corrige o cadastro e tenta de novo: agora sincroniza e fecha.
+    produto(mock, 9, '999', 7, 'SEM CADASTRO');
+    const retry = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(retry.status, 200);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 9).PROD_SALDO, 4);
+  });
+
+  it('falha parcial mantém sessão aberta e o retry preserva o saldo anterior original', async () => {
+    produto(mock, 2, '222', 30);
+    produto(mock, 3, '333', 40);
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '222', quantidade: 25 });
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '333', quantidade: 35 });
+
+    mock.falharUpdateIds.add(3);
+    const falha = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(falha.status, 502);
+    assert.equal(falha.data.falhas.length, 1);
+    assert.equal(db.prepare('SELECT status FROM sessoes_inventario WHERE id = ?').get(sessao).status, 'aberto');
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 2).PROD_SALDO, 25); // já sincronizou
+
+    mock.falharUpdateIds.delete(3);
+    const retry = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(retry.status, 200);
+    const rel222 = retry.data.relatorio.find(r => r.codigo_barras === '222');
+    assert.equal(rel222.saldo_anterior, 30); // original, não o já ajustado
+    assert.equal(rel222.divergencia, -5);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 3).PROD_SALDO, 35);
+  });
+
+  it('código de barras duplicado no Digifarma: erro explícito, nenhum saldo alterado', async () => {
+    produto(mock, 4, '444', 10, 'DUPLICADO A');
+    produto(mock, 5, '444', 12, 'DUPLICADO B');
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '444', quantidade: 8 });
+
+    const falha = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(falha.status, 502);
+    assert.match(falha.data.falhas[0].erro, /duplicado/);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 4).PROD_SALDO, 10);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 5).PROD_SALDO, 12);
+
+    await requisitar(base, 'DELETE', '/item', { sessao_id: sessao, codigo_barras: '444' });
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+  });
+
+  it('dupla finalização simultânea: uma conclui, a outra recebe 409', async () => {
+    produto(mock, 6, '666', 10);
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '666', quantidade: 9 });
+
+    mock.atrasoConexaoMs = 150;
+    const [a, b] = await Promise.all([
+      requisitar(base, 'POST', '/finalizar', { sessao_id: sessao }),
+      requisitar(base, 'POST', '/finalizar', { sessao_id: sessao })
+    ]);
+    mock.atrasoConexaoMs = 0;
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+
+    const depois = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(depois.status, 409);
+  });
+
+  it('sessão finalizada não aceita bip, edição, exclusão nem reset', async () => {
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '666', quantidade: 1 });
+    await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+
+    for (const [metodo, caminho, corpo] of [
+      ['POST', '/bip', { sessao_id: sessao, codigo_barras: '666', quantidade: 1 }],
+      ['PUT', '/item/quantidade', { sessao_id: sessao, codigo_barras: '666', quantidade: 2 }],
+      ['PUT', '/item/descricao', { sessao_id: sessao, codigo_barras: '666', descricao: 'X' }],
+      ['DELETE', '/item', { sessao_id: sessao, codigo_barras: '666' }],
+      ['POST', '/resetar', { sessao_id: sessao }]
+    ]) {
+      const res = await requisitar(base, metodo, caminho, corpo);
+      assert.equal(res.status, 409, `${metodo} ${caminho}`);
+    }
+  });
+});
+
+describe('contagem e compensação', () => {
+  let db, mock, server, base;
+  before(async () => {
+    db = criarBancoBase();
+    mock = criarMockDigifarma();
+    ({ server, base } = await subirServidor(db, mock));
+  });
+  after(() => server.close());
+
+  it('rebipagem preserva o primeiro bip e a venda entre bips é compensada', async () => {
+    produto(mock, 1, '111', 20);
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '111', quantidade: 10 });
+
+    // Primeiro bip foi há 2h; houve venda de 3 há 1h; depois rebipou +5.
+    const primeiroBip = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    db.prepare('UPDATE itens_inventariados SET data_hora_bip = ?, data_hora_ultimo_bip = ? WHERE sessao_id = ?')
+      .run(primeiroBip.toISOString(), primeiroBip.toISOString(), sessao);
+    mock.vendas.push({
+      PRODUTO_ID: 1,
+      VENDA_DATA_HORA: formatarDataFirebird(new Date(Date.now() - 60 * 60 * 1000)),
+      QTD: 3, CANCELADO: 'N', CAIXA_ID: 1
+    });
+    // Vendas que NÃO devem compensar: cancelada e caixa inválido.
+    mock.vendas.push({ PRODUTO_ID: 1, VENDA_DATA_HORA: formatarDataFirebird(new Date()), QTD: 100, CANCELADO: 'S', CAIXA_ID: 1 });
+    mock.vendas.push({ PRODUTO_ID: 1, VENDA_DATA_HORA: formatarDataFirebird(new Date()), QTD: 100, CANCELADO: 'N', CAIXA_ID: 0 });
+
+    const rebip = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '111', quantidade: 5 });
+    assert.equal(rebip.data.item.quantidade_contada, 15);
+    assert.equal(rebip.data.item.data_hora_bip, primeiroBip.toISOString());
+
+    // Editar a quantidade também não mexe no primeiro bip.
+    await requisitar(base, 'PUT', '/item/quantidade', { sessao_id: sessao, codigo_barras: '111', quantidade: 15 });
+    const item = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ?').get(sessao);
+    assert.equal(item.data_hora_bip, primeiroBip.toISOString());
+
+    // /status mostra a compensação real (3), da fonte Digifarma.
+    const status = await requisitar(base, 'GET', '/status');
+    assert.equal(status.data.vendas_fonte, 'digifarma');
+    assert.equal(status.data.items[0].quantidade_vendida, 3);
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(fim.data.relatorio[0].vendas_periodo, 3);
+    assert.equal(mock.produtos[0].PROD_SALDO, 12); // 15 contados - 3 vendidos
+    assert.ok(mock.sqlVendas.every(sql => sql.includes('CAIXA_ID > 0')));
+  });
+
+  it('bip rejeita quantidade zero/negativa e bips simultâneos não duplicam a linha', async () => {
+    produto(mock, 2, '222', 50);
+    const sessao = await iniciarSessao(base);
+
+    for (const quantidade of [0, -3, 'x']) {
+      const res = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '222', quantidade });
+      assert.equal(res.status, 400, `quantidade=${quantidade}`);
+    }
+
+    await Promise.all(Array.from({ length: 5 }, () =>
+      requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '222', quantidade: 2 })
+    ));
+    const linhas = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ?').all(sessao);
+    assert.equal(linhas.length, 1);
+    assert.equal(linhas[0].quantidade_contada, 10);
+
+    await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+  });
+
+  it('cadastrar produto desconhecido atualiza a linha do bip, sem duplicar', async () => {
+    const sessao = await iniciarSessao(base);
+    const bip = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '789', quantidade: 2 });
+    assert.equal(bip.data.item.isUnknown, true);
+
+    const cadastro = await requisitar(base, 'POST', '/produtos/cadastrar', {
+      sessao_id: sessao, codigo_barras: '789', descricao: 'Produto Novo',
+      preco: '1.234,56', estoque: 10
+    });
+    assert.equal(cadastro.status, 200);
+    assert.equal(cadastro.data.product.price, 1234.56);
+
+    const linhas = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? AND codigo_barras = ?').all(sessao, '789');
+    assert.equal(linhas.length, 1);
+    assert.equal(linhas[0].quantidade_contada, 10);
+    assert.equal(linhas[0].descricao, 'PRODUTO NOVO');
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    const produtoNovo = mock.produtos.find(p => p.COD_BARRAS === '789');
+    assert.equal(mock.updates.filter(u => u.produtoId === produtoNovo.PRODUTO_ID).length, 1);
+    assert.equal(mock.produtos.find(p => p.COD_BARRAS === '789').PROD_SALDO, 10);
+  });
+});
+
+describe('modo de teste e cache', () => {
+  let db, mock, server, base;
+  before(async () => {
+    db = criarBancoBase();
+    mock = criarMockDigifarma();
+    ({ server, base } = await subirServidor(db, mock));
+  });
+  after(() => server.close());
+
+  it('modo de teste não cadastra produto no Digifarma nem no cache', async () => {
+    const sessao = await iniciarSessao(base, true);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '555', quantidade: 3 });
+
+    const cadastro = await requisitar(base, 'POST', '/produtos/cadastrar', {
+      sessao_id: sessao, codigo_barras: '555', descricao: 'Simulado', preco: 9.9, estoque: 3
+    });
+    assert.equal(cadastro.status, 200);
+    assert.equal(cadastro.data.simulated, true);
+    assert.equal(mock.produtos.length, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM digifarma_products_cache').get().n, 0);
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(mock.produtos.length, 0);
+    assert.equal(mock.updates.length, 0);
+  });
+
+  it('sincronizar-cache preserva colunas fiscais e não apaga o cache', async () => {
+    produto(mock, 1, '111', 20);
+    db.prepare(`
+      INSERT INTO digifarma_products_cache
+        (codigo_barras, produto_id, descricao, estoque_atual, preco_venda, atualizado_em, ncm, cest, cst_pis, aliquota_st, promocao_vista)
+      VALUES ('111', '1', 'ANTIGO', 5, 8, '2026-01-01', '30049099', '1300400', '01', 18.5, 'S')
+    `).run();
+    db.prepare(`
+      INSERT INTO digifarma_products_cache (codigo_barras, produto_id, descricao, ncm)
+      VALUES ('000', '99', 'FORA DO CATALOGO ATIVO', '12345678')
+    `).run();
+
+    const res = await requisitar(base, 'POST', '/sincronizar-cache', {});
+    assert.equal(res.status, 200);
+    assert.equal(res.data.count, 1);
+
+    const linha = db.prepare('SELECT * FROM digifarma_products_cache WHERE codigo_barras = ?').get('111');
+    assert.equal(linha.estoque_atual, 20);
+    assert.equal(linha.ncm, '30049099');
+    assert.equal(linha.cest, '1300400');
+    assert.equal(linha.cst_pis, '01');
+    assert.equal(linha.aliquota_st, 18.5);
+    assert.equal(linha.promocao_vista, 'S');
+    // Produto ausente do retorno não é apagado (sem DELETE geral).
+    assert.ok(db.prepare('SELECT * FROM digifarma_products_cache WHERE codigo_barras = ?').get('000'));
+  });
+
+  it('catálogo vazio do Digifarma não apaga o cache local', async () => {
+    mock.produtos = [];
+    const res = await requisitar(base, 'POST', '/sincronizar-cache', {});
+    assert.equal(res.status, 502);
+    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM digifarma_products_cache').get().n > 0);
+  });
+});
+
+describe('permissões e migração', () => {
+  it('rotas exigem admin; sem requireAdmin injetado, nega (fail-closed)', async () => {
+    const db = criarBancoBase();
+    const mock = criarMockDigifarma();
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      for (const [metodo, caminho, corpo] of [
+        ['GET', '/status', undefined],
+        ['POST', '/iniciar', {}],
+        ['POST', '/bip', { sessao_id: 'x', codigo_barras: '1' }],
+        ['POST', '/finalizar', { sessao_id: 'x' }],
+        ['POST', '/resetar', { sessao_id: 'x' }],
+        ['POST', '/sincronizar-cache', {}],
+        ['POST', '/produtos/cadastrar', { codigo_barras: '1', descricao: 'X', preco: 1 }]
+      ]) {
+        const res = await requisitar(base, metodo, caminho, corpo, false);
+        assert.equal(res.status, 403, `${metodo} ${caminho}`);
+      }
+    } finally {
+      server.close();
+    }
+
+    const db2 = criarBancoBase();
+    const semAdmin = await subirServidor(db2, mock, { semRequireAdmin: true });
+    try {
+      const res = await requisitar(semAdmin.base, 'POST', '/iniciar', {});
+      assert.equal(res.status, 403);
+    } finally {
+      semAdmin.server.close();
+    }
+  });
+
+  it('migração deduplica itens antigos somando contagens e cria índice único', async () => {
+    const db = criarBancoBase();
+    // Schema antigo, sem as colunas novas e com duplicidade real.
+    db.exec(`
+      CREATE TABLE sessoes_inventario (id TEXT PRIMARY KEY, data_inicio TEXT NOT NULL, data_fim TEXT, status TEXT NOT NULL);
+      CREATE TABLE itens_inventariados (
+        id TEXT PRIMARY KEY, sessao_id TEXT NOT NULL, codigo_barras TEXT NOT NULL,
+        descricao TEXT NOT NULL, quantidade_contada INTEGER DEFAULT 1, data_hora_bip TEXT NOT NULL
+      );
+      CREATE TABLE vendas_durante_inventario (
+        id TEXT PRIMARY KEY, sessao_id TEXT NOT NULL, codigo_barras TEXT NOT NULL,
+        quantidade_vendida REAL NOT NULL, data_hora_venda TEXT NOT NULL
+      );
+      INSERT INTO sessoes_inventario VALUES ('inv_old', '2026-12-14T10:00:00Z', NULL, 'aberto');
+      INSERT INTO itens_inventariados VALUES ('a', 'inv_old', '111', 'Produto Desconhecido', 2, '2026-12-14T10:05:00Z');
+      INSERT INTO itens_inventariados VALUES ('b', 'inv_old', '111', 'PRODUTO CERTO', 3, '2026-12-14T10:10:00Z');
+    `);
+
+    const mock = criarMockDigifarma();
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      const linhas = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ?').all('inv_old');
+      assert.equal(linhas.length, 1);
+      assert.equal(linhas[0].quantidade_contada, 5);
+      assert.equal(linhas[0].data_hora_bip, '2026-12-14T10:05:00Z'); // primeiro bip
+      assert.equal(linhas[0].descricao, 'PRODUTO CERTO');
+      const indices = db.prepare("PRAGMA index_list('itens_inventariados')").all();
+      assert.ok(indices.some(i => i.unique === 1));
+
+      const status = await requisitar(base, 'GET', '/status');
+      assert.equal(status.data.active, true);
+      assert.equal(status.data.items[0].quantidade_contada, 5);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('lookup externo tem timeout por fonte e não trava a tela', async () => {
+    const db = criarBancoBase();
+    const mock = criarMockDigifarma();
+    const fetchTravado = () => new Promise(() => {}); // nunca responde
+    const { server, base } = await subirServidor(db, mock, {
+      fetch: fetchTravado,
+      lookupTimeoutMs: 50
+    });
+    try {
+      const inicio = Date.now();
+      const res = await requisitar(base, 'GET', '/lookup?ean=789');
+      assert.equal(res.data.success, false);
+      assert.ok(Date.now() - inicio < 2000, 'lookup deveria desistir rápido pelo timeout');
+    } finally {
+      server.close();
+    }
+  });
+});

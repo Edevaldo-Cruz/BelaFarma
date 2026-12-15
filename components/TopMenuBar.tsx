@@ -364,7 +364,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         { id: 'medication-search', label: 'Consultar Medicamentos', icon: Search },
         { id: 'anvisa-alerts', label: 'Alertas ANVISA', icon: ShieldAlert },
         { id: 'controlled-medications', label: 'Controle Especial & SNGPC', icon: ShieldCheck },
-        { id: 'inventario', label: 'Inventário Rotativo', icon: ClipboardList },
+        { id: 'inventario', label: 'Inventário Rotativo', icon: ClipboardList, adminOnly: true },
         { id: 'perdas-avarias', label: 'Perdas e Avarias', icon: Trash2 },
         { id: 'temperature-map', label: 'Mapa de Temperatura', icon: Thermometer },
         { id: 'labels', label: 'Etiquetas A4', icon: Printer },

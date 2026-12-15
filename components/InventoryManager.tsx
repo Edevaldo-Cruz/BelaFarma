@@ -12,6 +12,7 @@ interface InventoryItem {
   quantidade_contada: number;
   quantidade_vendida: number;
   data_hora_bip: string;
+  data_hora_ultimo_bip?: string;
 }
 
 interface ReportItem {
@@ -19,7 +20,9 @@ interface ReportItem {
   descricao: string;
   quantidade_contada: number;
   vendas_periodo: number;
-  estoque_corrigido: number;
+  saldo_anterior?: number | null;
+  estoque_corrigido: number | null;
+  divergencia?: number | null;
   giro_30d: number;
   media_diaria: number;
   dias_cobertura: number;
@@ -33,7 +36,19 @@ interface InventorySession {
   data_inicio: string;
   data_fim?: string;
   status: 'aberto' | 'finalizado';
+  modo_teste?: number;
 }
+
+// Parser de moeda brasileira: "1.234,56" -> 1234.56 (antes virava 1.234).
+const parseMoedaBR = (valor: string): number => {
+  let texto = valor.trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
+  if (!texto) return NaN;
+  if (texto.includes(',')) {
+    texto = texto.replace(/\./g, '').replace(',', '.');
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(texto)) return NaN;
+  return parseFloat(texto);
+};
 
 interface InventoryManagerProps {
   user: User;
@@ -126,6 +141,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const [isSyncingCache, setIsSyncingCache] = useState(false);
   const [qtyMultiplier, setQtyMultiplier] = useState(1);
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
+  const [itemParaExcluir, setItemParaExcluir] = useState<InventoryItem | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   
   // Edição inline
@@ -146,6 +162,25 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   useEffect(() => {
     fetchSessionStatus();
   }, []);
+
+  // Atualiza a compensação de vendas a cada 30s durante a contagem
+  // (a fonte são as vendas reais do Digifarma, via /status).
+  useEffect(() => {
+    if (!session || session.status !== 'aberto') return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch('/api/inventario/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.active && data.session && data.session.id === session.id) {
+          setItems(data.items);
+        }
+      } catch (err) {
+        // Silencioso: a próxima atualização tenta de novo.
+      }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [session?.id, session?.status]);
 
   // Desbloqueia o contexto de áudio do navegador na primeira interação do usuário (Autoplay policy)
   useEffect(() => {
@@ -179,7 +214,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
 
   // Força o foco contínuo no input de código de barras
   useEffect(() => {
-    if (session && session.status === 'aberto' && !isUnknownProductOpen && !isConfirmFinalizeOpen && !isConfirmResetOpen && !editingBarcode && !isSubmittingBip) {
+    if (session && session.status === 'aberto' && !isUnknownProductOpen && !isConfirmFinalizeOpen && !isConfirmResetOpen && !itemParaExcluir && !editingBarcode && !isSubmittingBip) {
       const focusInput = () => {
         barcodeInputRef.current?.focus();
       };
@@ -190,7 +225,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
       document.addEventListener('click', focusInput);
       return () => document.removeEventListener('click', focusInput);
     }
-  }, [session, isUnknownProductOpen, isConfirmFinalizeOpen, isConfirmResetOpen, editingBarcode, isSubmittingBip]);
+  }, [session, isUnknownProductOpen, isConfirmFinalizeOpen, isConfirmResetOpen, itemParaExcluir, editingBarcode, isSubmittingBip]);
 
   const fetchSessionStatus = async () => {
     setIsLoading(true);
@@ -384,10 +419,10 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
     
     // Header
     let csvContent = '\uFEFF'; // UTF-8 BOM
-    csvContent += 'Descrição;Código Barras;Quantidade Contada;Vendas Período;Estoque Corrigido;Giro 30d;Status Estoque;Sincronizado\r\n';
+    csvContent += 'Descrição;Código Barras;Quantidade Contada;Vendas Período;Saldo Anterior;Estoque Corrigido;Divergência;Giro 30d;Status Estoque;Sincronizado\r\n';
     
     report.forEach(item => {
-      csvContent += `"${item.descricao || ''}";"${item.codigo_barras || ''}";"${String(item.quantidade_contada || 0).replace('.', ',')}";"${String(item.vendas_periodo || 0).replace('.', ',')}";"${String(item.estoque_corrigido || 0).replace('.', ',')}";"${String(item.giro_30d || 0).replace('.', ',')}";"${item.status_estoque || ''}";"${item.sincronizado ? 'OK' : 'Erro'}"\r\n`;
+      csvContent += `"${item.descricao || ''}";"${item.codigo_barras || ''}";"${String(item.quantidade_contada || 0).replace('.', ',')}";"${String(item.vendas_periodo || 0).replace('.', ',')}";"${item.saldo_anterior === null || item.saldo_anterior === undefined ? '' : String(item.saldo_anterior).replace('.', ',')}";"${item.estoque_corrigido === null || item.estoque_corrigido === undefined ? '' : String(item.estoque_corrigido).replace('.', ',')}";"${item.divergencia === null || item.divergencia === undefined ? '' : String(item.divergencia).replace('.', ',')}";"${String(item.giro_30d || 0).replace('.', ',')}";"${item.status_estoque || ''}";"${item.sincronizado ? 'OK' : 'Erro'}"\r\n`;
     });
     
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -452,19 +487,22 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             const index = prevItems.findIndex(i => i.codigo_barras === item.codigo_barras);
             if (index > -1) {
               const updated = [...prevItems];
-              updated[index] = { 
-                ...updated[index], 
-                quantidade_contada: item.quantidade_contada, 
-                data_hora_bip: item.data_hora_bip 
+              updated[index] = {
+                ...updated[index],
+                descricao: item.descricao,
+                quantidade_contada: item.quantidade_contada,
+                data_hora_bip: item.data_hora_bip,
+                data_hora_ultimo_bip: item.data_hora_ultimo_bip
               };
-              return updated.sort((a, b) => new Date(b.data_hora_bip).getTime() - new Date(a.data_hora_bip).getTime());
+              return updated.sort((a, b) => new Date(b.data_hora_ultimo_bip || b.data_hora_bip).getTime() - new Date(a.data_hora_ultimo_bip || a.data_hora_bip).getTime());
             } else {
               return [{
                 codigo_barras: item.codigo_barras,
                 descricao: item.descricao,
-                quantidade_contada: qtyMultiplier,
+                quantidade_contada: item.quantidade_contada,
                 quantidade_vendida: 0,
-                data_hora_bip: item.data_hora_bip
+                data_hora_bip: item.data_hora_bip,
+                data_hora_ultimo_bip: item.data_hora_ultimo_bip
               }, ...prevItems];
             }
           });
@@ -492,7 +530,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
 
     setIsSavingNewProduct(true);
     try {
-      const price = parseFloat(newProductPrice.replace(',', '.'));
+      const price = parseMoedaBR(newProductPrice);
       const qty = parseFloat(newProductQty);
 
       const res = await fetch('/api/inventario/produtos/cadastrar', {
@@ -517,25 +555,30 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           const nowStr = new Date().toISOString();
           if (index > -1) {
             const updated = [...prevItems];
-            updated[index] = { 
-              ...updated[index], 
-              descricao: product.name, 
-              quantidade_contada: product.stock, 
-              data_hora_bip: nowStr 
+            updated[index] = {
+              ...updated[index],
+              descricao: product.name,
+              quantidade_contada: product.stock > 0 ? product.stock : updated[index].quantidade_contada,
+              data_hora_ultimo_bip: nowStr
             };
-            return updated.sort((a, b) => new Date(b.data_hora_bip).getTime() - new Date(a.data_hora_bip).getTime());
+            return updated.sort((a, b) => new Date(b.data_hora_ultimo_bip || b.data_hora_bip).getTime() - new Date(a.data_hora_ultimo_bip || a.data_hora_bip).getTime());
           } else {
             return [{
               codigo_barras: unknownBarcode,
               descricao: product.name,
               quantidade_contada: product.stock,
               quantidade_vendida: 0,
-              data_hora_bip: nowStr
+              data_hora_bip: nowStr,
+              data_hora_ultimo_bip: nowStr
             }, ...prevItems];
           }
         });
 
-        addToast(`✔ Produto "${product.name}" cadastrado e contagem registrada!`, 'success');
+        if (data.simulated) {
+          addToast(`✔ Produto "${product.name}" registrado só na simulação (nada foi gravado no Digifarma).`, 'warning');
+        } else {
+          addToast(`✔ Produto "${product.name}" cadastrado e contagem registrada!`, 'success');
+        }
         setIsUnknownProductOpen(false);
         // Som agradável de sucesso ao cadastrar com sucesso
         playSound('success');
@@ -572,16 +615,24 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         setFinishedSessionId(data.sessao_id || session.id);
         setActiveTab('adjustments');
         fetchUnscannedItems(data.sessao_id || session.id);
-        
+
         setSession(null);
         setItems([]);
         if (isTest) {
           addToast('🎉 Inventário simulado finalizado! (Nenhuma alteração feita no Digifarma)', 'success');
         } else {
-          addToast('🎉 Inventário finalizado e estoques sincronizados no Digifarma!', 'success');
+          addToast('🎉 Inventário finalizado e estoques sincronizados e conferidos no Digifarma!', 'success');
         }
       } else {
+        // Falha total ou parcial: a sessão continua aberta para nova
+        // tentativa. Mostra o erro de verdade e os itens que falharam.
+        const falhas = Array.isArray(data.falhas) ? data.falhas : [];
         addToast(`❌ ${data.error || 'Erro ao finalizar inventário.'}`, 'error');
+        if (falhas.length > 0) {
+          const resumo = falhas.slice(0, 3).map((f: any) => `${f.descricao}: ${f.erro}`).join(' | ');
+          addToast(`Itens não sincronizados: ${resumo}${falhas.length > 3 ? ` (+${falhas.length - 3} outros)` : ''}`, 'error');
+        }
+        fetchSessionStatus();
       }
     } catch (err) {
       console.error(err);
@@ -667,14 +718,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-zinc-800/50 text-slate-600 dark:text-zinc-300 text-xs font-bold uppercase border-b border-slate-200 dark:border-zinc-800">
-                      <th className="p-4">Produto</th>
-                      <th className="p-4 text-center">Contado</th>
-                      <th className="p-4 text-center">Vendas PDV</th>
-                      <th className="p-4 text-center">Final Corrigido</th>
-                      <th className="p-4 text-center">Giro (30d)</th>
-                      <th className="p-4 text-center">Dias Cobertura</th>
-                      <th className="p-4 text-center">Status Giro</th>
-                      <th className="p-4 text-center">Sincronização</th>
+                      <th className="p-4 whitespace-nowrap">Produto</th>
+                      <th className="p-4 text-center whitespace-nowrap">Contado</th>
+                      <th className="p-4 text-center whitespace-nowrap">Vendas PDV</th>
+                      <th className="p-4 text-center whitespace-nowrap">Saldo Anterior</th>
+                      <th className="p-4 text-center whitespace-nowrap">Final Corrigido</th>
+                      <th className="p-4 text-center whitespace-nowrap">Divergência</th>
+                      <th className="p-4 text-center whitespace-nowrap">Giro (30d)</th>
+                      <th className="p-4 text-center whitespace-nowrap">Dias Cobertura</th>
+                      <th className="p-4 text-center whitespace-nowrap">Status Giro</th>
+                      <th className="p-4 text-center whitespace-nowrap">Sincronização</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80 text-sm text-slate-700 dark:text-zinc-200 font-medium">
@@ -686,8 +739,12 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                         </td>
                         <td className="p-4 text-center font-bold">{item.quantidade_contada}</td>
                         <td className="p-4 text-center text-amber-600 font-bold">-{item.vendas_periodo}</td>
+                        <td className="p-4 text-center">{item.saldo_anterior === null || item.saldo_anterior === undefined ? '—' : item.saldo_anterior}</td>
                         <td className="p-4 text-center text-green-600 dark:text-green-400 font-bold text-base bg-green-50/20 dark:bg-green-500/5">
-                          {item.estoque_corrigido}
+                          {item.estoque_corrigido === null || item.estoque_corrigido === undefined ? '—' : item.estoque_corrigido}
+                        </td>
+                        <td className={`p-4 text-center font-bold ${item.divergencia === null || item.divergencia === undefined || item.divergencia === 0 ? '' : item.divergencia > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-500'}`}>
+                          {item.divergencia === null || item.divergencia === undefined ? '—' : item.divergencia > 0 ? `+${item.divergencia}` : item.divergencia}
                         </td>
                         <td className="p-4 text-center">{item.giro_30d}</td>
                         <td className="p-4 text-center">
@@ -993,11 +1050,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/30 dark:bg-zinc-800/20 text-slate-500 dark:text-zinc-400 text-xs font-bold uppercase border-b border-slate-100 dark:border-zinc-800/80">
-                  <th className="p-4">Código / Produto</th>
-                  <th className="p-4 text-center">Contagem</th>
-                  <th className="p-4 text-center">Compensação Vendas (PDV)</th>
-                  <th className="p-4 text-center">Último Bip</th>
-                  <th className="p-4 text-center">Ações</th>
+                  <th className="p-4 whitespace-nowrap">Código / Produto</th>
+                  <th className="p-4 text-center whitespace-nowrap">Contagem</th>
+                  <th className="p-4 text-center whitespace-nowrap" title="Vendas reais no Digifarma desde o primeiro bip de cada item (atualiza a cada 30s)">Compensação Vendas (PDV)</th>
+                  <th className="p-4 text-center whitespace-nowrap">Último Bip</th>
+                  <th className="p-4 text-center whitespace-nowrap">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80 text-sm text-slate-700 dark:text-zinc-200 font-medium">
@@ -1048,7 +1105,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                       </span>
                     </td>
                     <td className="p-4 text-center text-xs text-slate-400 font-mono">
-                      {new Date(item.data_hora_bip).toLocaleTimeString('pt-BR')}
+                      {new Date(item.data_hora_ultimo_bip || item.data_hora_bip).toLocaleTimeString('pt-BR')}
                     </td>
                     <td className="p-4 text-center">
                       <div className="flex items-center justify-center gap-2">
@@ -1082,11 +1139,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-pencil"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Deseja remover "${item.descricao}" do inventário?`)) {
-                                  handleDeleteItem(item.codigo_barras);
-                                }
-                              }}
+                              onClick={() => setItemParaExcluir(item)}
                               className="p-1.5 hover:bg-slate-100 dark:hover:bg-zinc-800 text-red-500 rounded-lg transition-colors"
                               title="Excluir produto da lista"
                             >
@@ -1122,6 +1175,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             
             <div className="text-sm text-slate-500 dark:text-zinc-400">
               <p>O código de barras <strong className="font-mono text-slate-700 dark:text-white">{unknownBarcode}</strong> não foi encontrado no Digifarma.</p>
+              {session.modo_teste === 1 && (
+                <p className="mt-1 text-xs text-amber-600 dark:text-amber-400 font-bold">
+                  Modo de Teste: o produto será registrado só nesta simulação, sem gravar no Digifarma.
+                </p>
+              )}
               
               {isLookingUpEan ? (
                 <div className="flex items-center gap-2 text-red-500 mt-2 font-bold text-xs animate-pulse">
@@ -1195,7 +1253,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                   </>
                 ) : (
                   <>
-                    <Save className="w-4 h-4" /> Cadastrar no Digifarma
+                    <Save className="w-4 h-4" /> {session.modo_teste === 1 ? 'Registrar na Simulação' : 'Cadastrar no Digifarma'}
                   </>
                 )}
               </button>
@@ -1223,7 +1281,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             <div className="text-sm text-slate-500 dark:text-zinc-400 flex flex-col gap-2">
               <p>Você está finalizando a contagem com a **loja aberta**.</p>
               <p className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl text-amber-700 dark:text-amber-300 font-medium">
-                <strong>Regra de Compensação:</strong> Quaisquer vendas efetuadas no PDV dos itens contados após o bip correspondente serão subtraídas da contagem final para evitar furos de estoque.
+                <strong>Regra de Compensação:</strong> Quaisquer vendas efetuadas no PDV dos itens contados após o primeiro bip de cada item serão subtraídas da contagem final para evitar furos de estoque.
               </p>
               {session.modo_teste === 1 ? (
                 <p className="font-bold text-amber-600">
@@ -1249,6 +1307,47 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
               >
                 {isFinalizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 Confirmar e Ajustar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Confirmar exclusão de item */}
+      {itemParaExcluir && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 max-w-md w-full rounded-3xl p-6 shadow-xl flex flex-col gap-4">
+            <div className="flex justify-between items-center border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <h3 className="text-base font-bold text-slate-800 dark:text-white flex items-center gap-1.5 text-red-500">
+                <AlertTriangle className="w-5 h-5" /> Remover item da contagem
+              </h3>
+              <button
+                onClick={() => setItemParaExcluir(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+                title="Fechar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-500 dark:text-zinc-400">
+              Deseja remover <strong className="text-slate-700 dark:text-white">{itemParaExcluir.descricao}</strong> ({itemParaExcluir.codigo_barras}) do inventário? A contagem deste item será apagada.
+            </p>
+            <div className="flex gap-3 justify-end mt-2">
+              <button
+                onClick={() => setItemParaExcluir(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 rounded-xl font-bold transition-all text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={async () => {
+                  const codigo = itemParaExcluir.codigo_barras;
+                  setItemParaExcluir(null);
+                  await handleDeleteItem(codigo);
+                }}
+                className="px-5 py-2 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all text-sm flex items-center gap-1.5 shadow-sm"
+              >
+                <X className="w-4 h-4" /> Remover
               </button>
             </div>
           </div>
