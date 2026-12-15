@@ -1619,6 +1619,63 @@ A PR #3 já tinha criado `sincronizarXmlsNfeEntradaMesComDigifarma` em `backend/
 
 ---
 
+### Entrada 31 — Inventário rotativo: análise, correção dos 12 itens e testes novos (pedido direto do Edevaldo, sem Issue) — PR #47, MERGADA — 15/12/2026
+
+Registro histórico: esta Entrada ficou pendente porque os cartões de aprovação das escritas no GitHub expiraram duas vezes (abertura da PR e, depois, label/registro); o Edevaldo autorizou o registro em 15/12 às 12:04, já depois do merge. A label `ready-for-review` não chegou a ser aplicada e perdeu o sentido com o merge.
+
+### O pedido e a análise
+
+- Em 15/12/2026 o Edevaldo pediu: analisar o módulo de inventário, rodar os testes e ver se tinha algum erro, porque precisava usá-lo.
+- Veredito da análise (main `93d6894e`, seguindo as regras de auditoria novas do `AGENTS.md`): **não usar para valer ainda**. A contagem funcionava, mas a finalização podia gravar estoque errado no Digifarma dizendo que deu certo. O módulo **não tinha nenhum teste** no repositório (nenhum `tests/*invent*`, nenhum script no `package.json`); os bugs abaixo foram confirmados empiricamente com harness offline (SQLite em memória + Digifarma mockado), sem tocar produção nem dados reais.
+- **4 erros críticos:** (1) finalizar com o Digifarma offline marcava a sessão como `finalizado` e retornava sucesso mesmo sem sincronizar nenhum item, com toast "estoques sincronizados no Digifarma!" na tela e sem retry (segunda tentativa retornava 404); falha parcial também fechava a sessão com metade gravada. (2) "Sincronizado OK" falso: após o `UPDATE PRODUTOS SET PROD_SALDO ... WHERE COD_BARRAS = ?`, o código marcava sucesso sem conferir linhas afetadas — produto desconhecido que ficou na lista ou sem EAN atualizava 0 linhas e o relatório mostrava OK. (3) Cadastrar produto desconhecido duplicava a contagem: o bip inseria uma linha e o cadastro inseria outra do mesmo código; na finalização eram dois UPDATEs de saldo e o resultado final dependia da ordem das linhas. (4) Compensação de vendas pelo **último** bip: cada rebipagem sobrescrevia `data_hora_bip`, então venda entre o primeiro e o segundo bip não era descontada e o estoque final ficava maior que o físico; editar a quantidade na mão também não atualizava o horário, e havia risco de fuso na conversão para o relógio do Firebird (container em UTC erraria 3h).
+- **3 altos:** (5) sem restrição de admin — qualquer usuário logado abria o inventário, finalizava (alterando estoque no Digifarma), cadastrava produto e resetava a contagem (backend sem `requireAdmin`, tela sem checagem de perfil). (6) Modo de Teste cadastrava produto de verdade: `/produtos/cadastrar` não checava `modo_teste` e inseria produto real no Digifarma, com preço e estoque. (7) Botão "Sincronizar Banco Local" apagava o cache compartilhado: `/sincronizar-cache` fazia `DELETE` em toda a `digifarma_products_cache` e reinseria só 6 colunas, apagando NCM, CEST, CST, alíquotas e flags de promoção que o sync do ERP populou, com efeito colateral em PDV/fiscal até o próximo sync do ERP.
+- **Médios/cosméticos:** bip aceitava quantidade negativa e zero virava +1, sem índice único `(sessao_id, codigo_barras)`; relatório sem saldo anterior nem divergência, e a coluna "Compensação Vendas" da tela vinha de um webhook (`/webhook-venda`) que ninguém chama, tendendo a mostrar 0 e divergindo do relatório final; editar/excluir/resetar não conferiam se a sessão estava aberta (editava até sessão finalizada) e finalizar em duas abas podia rodar em dobro; `confirm()` nativo na exclusão, busca de EAN na internet sem timeout e preço "1.234,56" lido como 1,234; consulta de vendas no Firebird sem filtro `CAIXA_ID > 0` e, com dois produtos de mesmo `COD_BARRAS` no Digifarma, o UPDATE alterava os dois e a soma de vendas dobrava.
+- Pontos bons registrados na análise: sessão persiste (dá para fechar a tela e voltar), modal de confirmação antes de finalizar, toasts, relatório de giro/cobertura, exportação CSV e o conceito de compensação puxando vendas do Firebird é correto.
+
+### O que foi feito
+
+- O Edevaldo mandou **"Corrija tudo"** (críticos, altos e médios/cosméticos). Os 12 itens foram corrigidos na branch `muse/inventario-correcoes`, commit único `ec6d238f`, **PR #47** (sem Issue, pedido direto do usuário), **mergeada por você em 15/12 às 10:06**, com `dist` atualizado no commit `b8847129`.
+- **Finalização segura:** a sessão só fecha se **todos** os itens sincronizarem; falha total ou parcial mantém a sessão aberta para retry, retorna erro honesto com a lista de itens que falharam e a tela avisa o erro de verdade, sem sucesso falso (a fórmula de saldo é absoluta, então repetir a finalização é idempotente).
+- **Sem "OK" falso:** o produto é localizado antes, gravado por `PRODUTO_ID` e conferido por leitura de volta; não encontrado (0 linhas) vira erro no relatório e item não sincronizado.
+- **Cadastro sem duplicar:** o cadastro de desconhecido atualiza a linha do bip (upsert) em vez de inserir outra; índice único `(sessao_id, codigo_barras)` com migração que deduplica dados antigos somando contagens e mantendo o primeiro bip.
+- **Compensação pelo primeiro bip:** `data_hora_bip` nunca é sobrescrito (último bip em coluna nova), com fuso `America/Sao_Paulo` explícito na conversão para o relógio do Firebird.
+- **Admin-only:** `requireAdmin` em todas as rotas `/api/inventario/*` (fail-closed sem o middleware) + menu/tela restritos a admin. Consequência registrada: operador não-admin não conta mais inventário.
+- **Modo de Teste:** cadastro simula só na sessão, sem gravar no Digifarma nem no cache; a tela avisa.
+- **Sync de cache sem destruir:** upsert sem `DELETE` geral, preservando NCM/CEST/CST/alíquotas/promo; catálogo vazio retorna erro sem apagar nada. Produtos obsoletos permanecem até o sync do ERP (registrado como consequência).
+- **Quantidade validada:** bip rejeita zero/negativa/inválida; upsert atômico para bips simultâneos.
+- **Relatório auditável:** saldo anterior + divergência na tela e no CSV; a compensação vem das vendas reais do Digifarma via `/status`, atualizando a cada 30s (webhook mantido só por compatibilidade, admin-only; tabela local vira fallback offline).
+- **Sessão fechada protegida:** mutações retornam 409 em sessão finalizada; trava em memória contra finalização simultânea + fechamento guardado por status.
+- **Cosméticos:** `confirm()` virou modal no padrão do projeto; lookup de EAN com timeout de 5s por fonte; parser de moeda brasileira na tela e no backend ("1.234,56" → 1234.56).
+- **Firebird:** vendas com filtro `CAIXA_ID > 0`; `COD_BARRAS` duplicado no Digifarma gera erro explícito sem alterar nenhum saldo.
+
+### Arquivos (8)
+
+- Modificados: `backend/inventario-endpoints.js`, `backend/server.js` (1 linha: injeta `security.requireAdmin`), `components/InventoryManager.tsx`, `components/Sidebar.tsx`, `components/TopMenuBar.tsx`, `App.tsx`, `package.json` (script `test:inventario`).
+- Novo: `tests/inventario.test.js` (offline, SQLite em memória + Digifarma mockado).
+
+### Validação executada
+
+- Nova suíte `npm run test:inventario`: **18/18 passando** (finalizar offline mantém sessão aberta e permite retry; 0 linhas afetadas = erro; cadastro de desconhecido não duplica; compensação com rebipagem; modo teste não cadastra; sincronizar-cache preserva colunas; validação de quantidade; sessão finalizada não edita; dupla finalização).
+- Suítes relacionadas: ruptura + pdv-promoções + pix-direto **62/62**; cashClosing **47/47**.
+- Suíte completa: **721 passando e 12 falhando** — as mesmas 12 pré-existentes de `e2e_vitrine`/`security_phase1`, sem relação com esta alteração (703 + 18 novos).
+- `npm run build`: **sem erros**. `npx tsc --noEmit`: somente os erros pré-existentes em `cloudflare-bridge.js`, nenhum nos arquivos alterados. Sem `alert()`/`confirm()`, sem lockfile, `dist/` ou artefato no commit; dependências só na cópia local de staging. Testes 100% offline, nenhum dado real tocado.
+
+### Pendências / decisões para você
+
+- Smoke test real com o Digifarma antes do primeiro inventário para valer: inventário pequeno com venda no PDV durante a contagem, conferindo saldo final e divergência no relatório.
+- Finalizar com o Digifarma inacessível (sessão deve continuar aberta, com erro honesto na tela) e depois religar e finalizar de novo.
+- Conferir o formato de `VENDA_DATA_HORA` retornado pelo `node-firebird` em produção (o código normaliza string e `Date`, mas vale confirmar no ambiente real).
+- Usuário não-admin: sem menu de inventário e com 403 na API.
+- Modo de Teste com produto desconhecido: nada gravado no Digifarma.
+- Código de barras duplicado no Digifarma: erro explícito, sem alterar saldos.
+
+### Fila
+
+- PR #47 mergeada em 15/12 às 10:06; fila vazia na última verificação (0 `caju-todo`, 0 `needs-fix`, 0 PRs abertas).
+
+---
+
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
