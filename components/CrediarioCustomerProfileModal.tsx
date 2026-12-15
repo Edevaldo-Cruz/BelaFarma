@@ -1249,6 +1249,7 @@ export const CrediarioCustomerProfileModal: React.FC<CustomerProfileModalProps> 
                     >
                       <option value="DINHEIRO">Dinheiro</option>
                       <option value="PIX">PIX</option>
+                      <option value="PIX_DIRETO">PIX Direto na Conta</option>
                       <option value="DEBITO">Cartão Débito</option>
                       <option value="CREDITO">Cartão Crédito</option>
                     </select>

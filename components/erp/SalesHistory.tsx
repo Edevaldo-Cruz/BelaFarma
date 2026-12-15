@@ -353,6 +353,13 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ user }) => {
         </span>
       );
     }
+    if (m === 'PIX_DIRETO') {
+      return (
+        <span key={method} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/25">
+          <QrCode className="w-3 h-3" /> PIX Direto
+        </span>
+      );
+    }
     if (m === 'PIX') {
       return (
         <span key={method} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/25">

@@ -822,9 +822,12 @@ function mapPaymentMethodToDigifarmaRecebimento(paymentMethod = 'DINHEIRO', amou
     .replace(/[\u0300-\u036f]/g, '');
 
   if (m.includes('PIX')) {
+    // PIX Direto na Conta (Issue #45): mesmo TIPO_PAGAMENTO_ID do Pix,
+    // diferenciado pela BANDEIRA 'PIX DIRETO' no Digifarma.
+    const isPixDireto = m.includes('DIRETO');
     return {
       tipoPagamentoId: 8,
-      bandeira: '',
+      bandeira: isPixDireto ? 'PIX DIRETO' : '',
       admCartaoId: null,
       dinheiro: 0,
       cartao: 0,
@@ -836,7 +839,7 @@ function mapPaymentMethodToDigifarmaRecebimento(paymentMethod = 'DINHEIRO', amou
       caixaCartaoDelta: 0,
       caixaChequeDelta: 0,
       caixaOutrosDelta: 0,
-      displayLabel: 'PIX'
+      displayLabel: isPixDireto ? 'PIX Direto na Conta' : 'PIX'
     };
   }
   if (m.includes('DEBITO')) {

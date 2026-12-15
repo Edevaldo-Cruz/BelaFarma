@@ -42,6 +42,8 @@ function classifyDigifarmaPaymentType(tipoPagamentoId, bandeira) {
   const band = String(bandeira || '').toUpperCase();
 
   if (tipo === 1) return 'dinheiro';
+  // PIX Direto na Conta: TIPO_PAGAMENTO_ID 8 com BANDEIRA 'PIX DIRETO' (Issue #45)
+  if (band.includes('DIRETO') && (tipo === 8 || tipo === 15 || band.includes('PIX'))) return 'pixDirect';
   if (tipo === 8 || tipo === 15 || band.includes('PIX')) return 'pix';
   if (tipo === 4) {
     if (band.includes('DEBITO') || band.includes('DÉBITO')) return 'debit';
@@ -59,6 +61,8 @@ function classifyCrediarioReceiptMethod(paymentMethod) {
   if (pm === 'DINHEIRO') return 'cash';
   if (pm.includes('DEBITO') || pm.includes('DÉBITO')) return 'debit';
   if (pm.includes('CREDITO') || pm.includes('CRÉDITO') || pm.includes('CARTAO') || pm.includes('CARTÃO')) return 'credit';
+  // PIX Direto na Conta (Issue #45) antes do PIX genérico da maquininha
+  if (pm.includes('DIRETO')) return 'pixDirect';
   if (pm.includes('PIX')) return 'pix';
   return 'outros';
 }
@@ -73,6 +77,7 @@ function aggregateDigifarmaPayments(rows = []) {
     debit: 0,
     credit: 0,
     pix: 0,
+    pixDirect: 0,
     crediario: 0,
     outros: 0,
     qtdVendas: 0
@@ -168,6 +173,7 @@ function resolveMapDigifarmaPaymentFn(customFn, localDb) {
     if (id === 1) method = 'DINHEIRO';
     else if (id === 4) method = (desc.includes('DEBITO') || desc.includes('DÉBITO')) ? 'CARTAO_DEBITO' : 'CARTAO_CREDITO';
     else if (id === 5) method = 'CREDIARIO';
+    else if ((id === 8 || id === 15 || id === 14 || desc.includes('PIX')) && desc.includes('DIRETO')) method = 'PIX_DIRETO';
     else if (id === 8 || id === 15 || id === 14 || desc.includes('PIX')) method = 'PIX';
     return { method, amount: valor, card_brand: desc || undefined };
   };
@@ -182,6 +188,7 @@ function collectUnsyncedBelinhaSales(db, businessDayInfo, excludeDigifarmaIds = 
     debit: 0,
     credit: 0,
     pix: 0,
+    pixDirect: 0,
     crediario: 0,
     outros: 0,
     qtdVendas: 0,
@@ -288,6 +295,8 @@ function collectUnsyncedBelinhaSales(db, businessDayInfo, excludeDigifarmaIds = 
           result.debit = round2(result.debit + p.amt);
         } else if (m === 'CARTAO_CREDITO' || m.includes('CREDITO') || m.includes('CRÉDITO') || m.includes('CARTAO') || m.includes('CARTÃO')) {
           result.credit = round2(result.credit + p.amt);
+        } else if (m === 'PIX_DIRETO' || m.includes('DIRETO')) {
+          result.pixDirect = round2(result.pixDirect + p.amt);
         } else if (m.includes('PIX')) {
           result.pix = round2(result.pix + p.amt);
         } else if (m.includes('CREDIARIO') || m.includes('CONVENIO') || m.includes('CONVÊNIO')) {
@@ -324,6 +333,7 @@ async function collectCrediarioReceipts({ db, queryDigifarmaFn, businessDayInfo,
     debit: 0,
     credit: 0,
     pix: 0,
+    pixDirect: 0,
     outros: 0,
     total: 0,
     items: []
@@ -417,6 +427,7 @@ async function collectCrediarioReceipts({ db, queryDigifarmaFn, businessDayInfo,
           if (dfBucket === 'dinheiro') return 'cash';
           if (dfBucket === 'debit') return 'debit';
           if (dfBucket === 'credit') return 'credit';
+          if (dfBucket === 'pixDirect') return 'pixDirect';
           if (dfBucket === 'pix') return 'pix';
           return 'outros';
         };
@@ -502,7 +513,7 @@ async function collectCrediarioReceipts({ db, queryDigifarmaFn, businessDayInfo,
   }
 
   receipts.total = round2(
-    receipts.cash + receipts.debit + receipts.credit + receipts.pix + receipts.outros
+    receipts.cash + receipts.debit + receipts.credit + receipts.pix + receipts.pixDirect + receipts.outros
   );
 
   return receipts;
@@ -535,6 +546,7 @@ async function getLiveClosingData({
   let digiCredit = 0;
   let digiDebit = 0;
   let digiPix = 0;
+  let digiPixDirect = 0;
   let digiCrediario = 0;
   let digiOutros = 0;
   let digiCrediarioList = [];
@@ -576,6 +588,7 @@ async function getLiveClosingData({
     const agg = aggregateDigifarmaPayments(pagResult || []);
     digiDinheiro = agg.dinheiro;
     digiPix = agg.pix;
+    digiPixDirect = agg.pixDirect || 0;
     digiDebit = agg.debit;
     digiCredit = agg.credit;
     digiCrediario = agg.crediario;
@@ -641,6 +654,7 @@ async function getLiveClosingData({
   let credit = 0;
   let debit = 0;
   let pix = 0;
+  let pixDirect = 0;
   let crediario = 0;
   let outros = 0;
   let qtdVendas = 0;
@@ -666,6 +680,7 @@ async function getLiveClosingData({
     credit = digiCredit;
     debit = digiDebit;
     pix = digiPix;
+    pixDirect = digiPixDirect;
     crediario = digiCrediario;
     outros = digiOutros;
     qtdVendas = digiVendas;
@@ -676,6 +691,7 @@ async function getLiveClosingData({
     credit = round2(credit + belinhaPending.credit);
     debit = round2(debit + belinhaPending.debit);
     pix = round2(pix + belinhaPending.pix);
+    pixDirect = round2(pixDirect + (belinhaPending.pixDirect || 0));
     crediario = round2(crediario + belinhaPending.crediario);
     outros = round2(outros + belinhaPending.outros);
     qtdVendas += belinhaPending.qtdVendas;
@@ -722,6 +738,7 @@ async function getLiveClosingData({
               if (m === 'DINHEIRO') dinheiro = round2(dinheiro + amt);
               else if (m === 'CARTAO_DEBITO') debit = round2(debit + amt);
               else if (m === 'CARTAO_CREDITO') credit = round2(credit + amt);
+              else if (m === 'PIX_DIRETO') pixDirect = round2(pixDirect + amt);
               else if (m === 'PIX') pix = round2(pix + amt);
               else if (m === 'CREDIARIO') crediario = round2(crediario + amt);
               else outros = round2(outros + amt);
@@ -745,6 +762,7 @@ async function getLiveClosingData({
     credit = round2(credit + belinhaLocal.credit);
     debit = round2(debit + belinhaLocal.debit);
     pix = round2(pix + belinhaLocal.pix);
+    pixDirect = round2(pixDirect + (belinhaLocal.pixDirect || 0));
     crediario = round2(crediario + belinhaLocal.crediario);
     outros = round2(outros + belinhaLocal.outros);
     qtdVendas += belinhaLocal.qtdVendas;
@@ -752,7 +770,7 @@ async function getLiveClosingData({
     crediarioList = mergeCrediarioItems(crediarioList, belinhaLocal.crediarioItems);
   }
 
-  const totalSales = round2(dinheiro + credit + debit + pix + crediario + outros);
+  const totalSales = round2(dinheiro + credit + debit + pix + pixDirect + crediario + outros);
 
   const crediarioReceipts = await collectCrediarioReceipts({
     db: localDb,
@@ -767,6 +785,7 @@ async function getLiveClosingData({
     credit,
     debit,
     pix,
+    pixDirect,
     crediario,
     crediarioList,
     crediarioReceipts,

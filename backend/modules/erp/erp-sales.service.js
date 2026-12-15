@@ -35,6 +35,9 @@ function mapDigifarmaPayment(fp) {
     }
   } else if (id === 5) {
     method = 'CREDIARIO';
+  } else if ((id === 8 || id === 15 || id === 14) && desc.includes('DIRETO')) {
+    // PIX Direto na Conta (Issue #45): BANDEIRA 'PIX DIRETO' no Digifarma
+    method = 'PIX_DIRETO';
   } else if (id === 8 || id === 15 || id === 14) {
     method = 'PIX';
   } else {
@@ -361,7 +364,8 @@ function obterResumoCaixaDoDia(dataRef) {
       pagamentosMap.CARTAO_DEBITO += val;
     } else if (m === 'CARTAO_CREDITO' || m.includes('CREDITO') || m.includes('CRÉDITO')) {
       pagamentosMap.CARTAO_CREDITO += val;
-    } else if (m === 'PIX') {
+    } else if (m === 'PIX' || m === 'PIX_DIRETO') {
+      // Histórico agrupa PIX Direto na Conta junto do PIX (Issue #45)
       pagamentosMap.PIX += val;
     } else if (m === 'CREDIARIO' || m === 'CREDIÁRIO' || m.includes('CONVENIO') || m.includes('CONVÊNIO')) {
       pagamentosMap.CREDIARIO += val;
@@ -399,7 +403,7 @@ function obterResumoCaixaDoDia(dataRef) {
             if (m === 'DINHEIRO') pagamentosMap.DINHEIRO += val;
             else if (m === 'CARTAO_DEBITO') pagamentosMap.CARTAO_DEBITO += val;
             else if (m === 'CARTAO_CREDITO') pagamentosMap.CARTAO_CREDITO += val;
-            else if (m === 'PIX') pagamentosMap.PIX += val;
+            else if (m === 'PIX' || m === 'PIX_DIRETO') pagamentosMap.PIX += val;
             else if (m === 'CREDIARIO') pagamentosMap.CREDIARIO += val;
             else pagamentosMap.OUTROS += val;
           }
@@ -475,7 +479,7 @@ function obterVendasBelinhaLive(businessDayStart) {
         AND s.status = 'CONCLUIDA'
     `).all(datePart, datePart, timePart);
 
-    let dinheiro = 0, credit = 0, debit = 0, pix = 0, crediario = 0, outros = 0;
+    let dinheiro = 0, credit = 0, debit = 0, pix = 0, pixDirect = 0, crediario = 0, outros = 0;
     const crediarioList = [];
     const uniqueSales = new Set();
 
@@ -490,6 +494,8 @@ function obterVendasBelinhaLive(businessDayStart) {
         debit += val;
       } else if (m === 'CARTAO_CREDITO') {
         credit += val;
+      } else if (m === 'PIX_DIRETO') {
+        pixDirect += val;
       } else if (m === 'PIX') {
         pix += val;
       } else if (m === 'CREDIARIO') {
@@ -511,10 +517,11 @@ function obterVendasBelinhaLive(businessDayStart) {
       credit: Math.round(credit * 100) / 100,
       debit: Math.round(debit * 100) / 100,
       pix: Math.round(pix * 100) / 100,
+      pixDirect: Math.round(pixDirect * 100) / 100,
       crediario: Math.round(crediario * 100) / 100,
       crediarioList,
       outros: Math.round(outros * 100) / 100,
-      totalSales: Math.round((dinheiro + credit + debit + pix + crediario + outros) * 100) / 100
+      totalSales: Math.round((dinheiro + credit + debit + pix + pixDirect + crediario + outros) * 100) / 100
     };
   } catch (err) {
     console.warn('[Belinha ERP Sales] Erro ao obter vendas live do Belinha:', err.message);
@@ -524,6 +531,7 @@ function obterVendasBelinhaLive(businessDayStart) {
       credit: 0,
       debit: 0,
       pix: 0,
+      pixDirect: 0,
       crediario: 0,
       crediarioList: [],
       outros: 0,
@@ -811,6 +819,7 @@ function obterRelatorioAnaliticoEntregas({ dataInicio, dataFim } = {}) {
 }
 
 module.exports = {
+  mapDigifarmaPayment,
   listarVendas,
   obterVendaDetalhada,
   obterResumoCaixaDoDia,
