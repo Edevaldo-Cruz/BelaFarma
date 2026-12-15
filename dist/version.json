@@ -1,9 +1,29 @@
 {
   "version": "1.2.6",
-  "commitHash": "1f9d507",
-  "commitMessage": "build(frontend): atualiza dist com PR #44 (desconto em R$ no PDV F6)",
-  "buildTime": "14/12/2026, 21:04:56",
+  "commitHash": "93d6894",
+  "commitMessage": "docs(agents): adiciona regras obrigatorias de auditoria de algoritmo, testes e analise de consequencias",
+  "buildTime": "15/12/2026, 10:05:05",
   "recentCommits": [
+    {
+      "hash": "93d6894",
+      "date": "14/12/2026",
+      "message": "docs(agents): adiciona regras obrigatorias de auditoria de algoritmo, testes e analise de consequencias"
+    },
+    {
+      "hash": "ddfae40",
+      "date": "14/12/2026",
+      "message": "build(frontend): atualiza dist com PR #46 (PIX Direto na Conta no PDV, Crediario, Caderninho e Fechamento)"
+    },
+    {
+      "hash": "0c7897f",
+      "date": "14/12/2026",
+      "message": "Merge pull request #46 from Edevaldo-Cruz/muse/pagamentos-pix-direto"
+    },
+    {
+      "hash": "bf7f3a7",
+      "date": "14/12/2026",
+      "message": "feat(pagamentos): nova categoria PIX Direto na Conta no PDV, Crediario, Caderninho e Fechamento (Closes #45)"
+    },
     {
       "hash": "1f9d507",
       "date": "14/12/2026",
@@ -83,26 +103,6 @@
       "hash": "21c3a99",
       "date": "10/12/2026",
       "message": "feat(ifood): painel de Integração Direta, fila de revisão e logs em iFoodControl.tsx (Closes #35)"
-    },
-    {
-      "hash": "f295010",
-      "date": "10/12/2026",
-      "message": "build(frontend): atualiza dist com PR #32 (Fase 5 busca unificada, guias por distribuidora e triagem no BelaPed)"
-    },
-    {
-      "hash": "226c863",
-      "date": "10/12/2026",
-      "message": "Merge pull request #32 from Edevaldo-Cruz/muse/fase5-busca-ja-foi-pedido"
-    },
-    {
-      "hash": "0826f0e",
-      "date": "10/12/2026",
-      "message": "Merge pull request #34 from Edevaldo-Cruz/muse/ifood-fase4-novos-produtos"
-    },
-    {
-      "hash": "84d1a67",
-      "date": "10/12/2026",
-      "message": "iFood Direto (Issue #25, Fase 4): descoberta de produtos novos por EAN, limpeza de títulos e fila de revisão (Closes #25)"
     }
   ]
 }
