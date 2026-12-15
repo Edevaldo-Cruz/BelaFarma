@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { createCajuReadonlyService } = require('./services/caju-readonly.service');
+const { createCajuDiretorService } = require('./services/caju-diretor.service');
 
 /**
  * Comparação em tempo constante para evitar timing attacks
@@ -53,6 +54,7 @@ function criarMiddlewareAuthCaju(getToken = () => process.env.CAJU_READONLY_TOKE
 function createCajuReadonlyRouter(db, deps = {}) {
   const router = express.Router();
   const service = deps.service || createCajuReadonlyService(db, deps);
+  const diretorService = deps.diretorService || createCajuDiretorService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -63,13 +65,20 @@ function createCajuReadonlyRouter(db, deps = {}) {
       sucesso: true,
       modo: 'READ_ONLY',
       timestamp: new Date().toISOString(),
+      geradoEm: new Date().toISOString(),
+      fonte: 'belafarma_api_caju',
       endpoints: [
         'GET /api/caju/health',
         'GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false',
         'GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS',
         'GET /api/caju/pedidos-recentes?dias=14',
         'GET /api/caju/portais-regras',
-        'GET /api/caju/economia-retroativa?dias=90&distribuidora=TODAS'
+        'GET /api/caju/economia-retroativa?dias=90&distribuidora=TODAS',
+        'GET /api/caju/fechamento?data=YYYY-MM-DD',
+        'GET /api/caju/fechamentos?dias=7',
+        'GET /api/caju/vendas-resumo?dataInicio=YYYY-MM-DD&dataFim=YYYY-MM-DD',
+        'GET /api/caju/crediario-resumo',
+        'GET /api/caju/estoque-resumo'
       ]
     });
   });
@@ -146,6 +155,67 @@ function createCajuReadonlyRouter(db, deps = {}) {
       return res.json({ sucesso: true, ...dados });
     } catch (err) {
       console.error('[CajuReadOnly] Erro em /economia-retroativa:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 7) Fechamento de caixa de um dia específico (padrão: ontem em BRT)
+  router.get('/fechamento', async (req, res) => {
+    try {
+      const dados = await diretorService.obterFechamento({ data: req.query.data });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuReadOnly] Erro em /fechamento:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 8) Lista de fechamentos de caixa dos últimos N dias (mais recente primeiro)
+  router.get('/fechamentos', async (req, res) => {
+    try {
+      const dados = await diretorService.listarFechamentos({ dias: req.query.dias });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuReadOnly] Erro em /fechamentos:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 9) Resumo de vendas por período
+  router.get('/vendas-resumo', async (req, res) => {
+    try {
+      const dados = await diretorService.obterVendasResumo({
+        dataInicio: req.query.dataInicio,
+        dataFim: req.query.dataFim
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuReadOnly] Erro em /vendas-resumo:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 10) Resumo agregado do crediário (zero dados pessoais)
+  router.get('/crediario-resumo', (req, res) => {
+    try {
+      const dados = diretorService.obterCrediarioResumo();
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /crediario-resumo:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 11) Resumo agregado do estoque
+  router.get('/estoque-resumo', async (req, res) => {
+    try {
+      const dados = await diretorService.obterEstoqueResumo();
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /estoque-resumo:', err.message);
       return res.status(500).json({ sucesso: false, erro: err.message });
     }
   });

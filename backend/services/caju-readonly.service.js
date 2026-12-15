@@ -395,6 +395,19 @@ function createCajuReadonlyService(db, deps = {}) {
     }
 
     let nfsDigifarma = [];
+    const agoraIso = new Date().toISOString();
+    const dataCorteNf = (() => {
+      const brtHoje = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date());
+      const [y, m, dia] = brtHoje.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, dia - d));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    })();
+    let fonteNfs = 'digifarma_cab_notas';
     try {
       const nfs = await queryDigifarma(`
         SELECT c.CAB_NOTA_ID, c.DATA_EMISSAO, c.NOTA_FISCAL, c.VALOR_TOTAL, f.FORNECEDOR
@@ -402,22 +415,25 @@ function createCajuReadonlyService(db, deps = {}) {
         LEFT JOIN FORNECEDORES f ON c.FORNECEDOR_ID = f.FORNECEDOR_ID
         WHERE c.ENTRADA_SAIDA = 'E'
           AND (c.CANCELAMENTO IS NULL OR c.CANCELAMENTO <> 'S')
-          AND c.DATA_EMISSAO >= CURRENT_DATE - ?
+          AND c.DATA_EMISSAO >= CAST(? AS DATE)
         ORDER BY c.DATA_EMISSAO DESC
-      `, [d], 35000);
+      `, [dataCorteNf], 35000);
 
       nfsDigifarma = (nfs || []).map(n => ({
         notaId: n.CAB_NOTA_ID,
         notaFiscal: String(n.NOTA_FISCAL || '').trim(),
         dataEmissao: n.DATA_EMISSAO ? new Date(n.DATA_EMISSAO).toISOString().slice(0, 10) : '',
-        valorTotal: Number(n.VALOR_TOTAL || 0),
+        valorTotal: Number(Number(n.VALOR_TOTAL || 0).toFixed(2)),
         fornecedor: String(n.FORNECEDOR || '').trim()
       }));
     } catch (err) {
+      fonteNfs = 'digifarma_indisponivel';
       nfsDigifarma = { erro: err.message };
     }
 
     return {
+      geradoEm: agoraIso,
+      fonte: `belaped_sqlite+${fonteNfs}`,
       dias: d,
       belapedPedidos,
       pedidosBelinha,
