@@ -132,6 +132,11 @@ interface ProductSearchResult {
   is_controlado?: boolean;
   registro_ms?: string;
   tiered_rules?: any[];
+  // Busca com equivalentes (Issue #49)
+  med_class?: 'REFERENCIA' | 'GENERICO' | 'SIMILAR' | 'OUTRO';
+  med_class_label?: string;
+  principio_ativo?: string | null;
+  match_type?: string;
 }
 
 function resolveProductUnitPrice(
@@ -409,6 +414,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ProductSearchResult[]>([]);
   const [isSearchingProducts, setIsSearchingProducts] = useState(false);
+
+  // Busca com equivalentes Referência/Genérico/Similar (Issue #49):
+  // motor local zero IA; IA só pelo botão manual quando o local não resolve.
+  const [searchPrincipioAtivo, setSearchPrincipioAtivo] = useState<string | null>(null);
+  const [searchCanDiscoverAi, setSearchCanDiscoverAi] = useState(false);
+  const [searchHasSearched, setSearchHasSearched] = useState(false);
+  const [searchFilter, setSearchFilter] = useState<'TODOS' | 'ESTOQUE' | 'REFERENCIA' | 'GENERICO' | 'SIMILAR'>('TODOS');
+  const [markedShortages, setMarkedShortages] = useState<Record<string, boolean>>({});
+  const [markingShortageKey, setMarkingShortageKey] = useState<string | null>(null);
+  const [isDiscoveringAi, setIsDiscoveringAi] = useState(false);
+
+  const filteredSearchResults = useMemo(() => {
+    if (searchFilter === 'TODOS') return searchResults;
+    if (searchFilter === 'ESTOQUE') return searchResults.filter(p => Number(p.stock_qty) > 0);
+    return searchResults.filter(p => p.med_class === searchFilter);
+  }, [searchResults, searchFilter]);
 
   // Modal única de desconto geral [F6] — valor em R$ é o modo padrão.
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
@@ -1872,7 +1893,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     autocompleteDebounceRef.current = setTimeout(async () => {
       try {
         setIsAutocompleteLoading(true);
-        const res = await fetch(`/api/erp/products?q=${encodeURIComponent(raw)}&limit=6&_t=${Date.now()}`, {
+        // Barra principal também usa o motor local com equivalentes e
+        // tolerância a erro de digitação (zero IA). Issue #49.
+        const res = await fetch(`/api/erp/products/search-equivalents?q=${encodeURIComponent(raw)}&limit=8&_t=${Date.now()}`, {
           headers: { 'Cache-Control': 'no-cache' }
         });
         if (res.status === 401) {
@@ -2810,12 +2833,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     }
   };
 
-  // Busca de produtos por nome no modal [F1]
+  // Busca de produtos por nome no modal [F1] — com equivalentes
+  // Referência/Genérico/Similar e tolerância a erro de digitação,
+  // 100% local no servidor (zero IA). Issue #49.
+  const applySearchEquivalentsResult = (json: any) => {
+    setSearchResults(Array.isArray(json?.data) ? json.data : []);
+    setSearchPrincipioAtivo(json?.principio_ativo || null);
+    setSearchCanDiscoverAi(Boolean(json?.can_discover_ai));
+    setSearchHasSearched(true);
+    setSearchFilter('TODOS');
+  };
+
   const handleSearchByName = async () => {
     if (!searchQuery.trim()) return;
     setIsSearchingProducts(true);
     try {
-      const res = await fetch(`/api/erp/products?q=${encodeURIComponent(searchQuery.trim())}&limit=30`);
+      const res = await fetch(`/api/erp/products/search-equivalents?q=${encodeURIComponent(searchQuery.trim())}&limit=60`);
       if (res.status === 401) {
         handleSessionExpired();
         return;
@@ -2825,11 +2858,85 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         return;
       }
       const json = await res.json();
-      setSearchResults(json.data || []);
+      applySearchEquivalentsResult(json);
     } catch (e) {
       addToast('Erro ao buscar produtos.', 'error');
     } finally {
       setIsSearchingProducts(false);
+    }
+  };
+
+  // Marcar falta em 1 clique (produto sem estoque ou termo buscado),
+  // sem duplicar falta aberta igual no mesmo dia. Sem alert/confirm.
+  const handleMarkShortage = async (productName: string, key: string) => {
+    const name = String(productName || '').trim();
+    if (!name || markedShortages[key] || markingShortageKey) return;
+    setMarkingShortageKey(key);
+    try {
+      const res = await fetch('/api/erp/shortages/mark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productName: name,
+          type: 'Medicamento',
+          notes: `Falta marcada na busca do PDV (F1/barra) — termo: "${searchQuery.trim() || name}"`,
+          userName: currentSeller?.name || currentUser?.name || 'PDV'
+        })
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        addToast(json.error || 'Não foi possível marcar a falta.', 'error');
+        return;
+      }
+      setMarkedShortages(prev => ({ ...prev, [key]: true }));
+      addToast(
+        json.duplicate
+          ? `Falta de "${name}" já estava marcada hoje.`
+          : `Falta marcada: ${name}`,
+        json.duplicate ? 'info' : 'success',
+        3000
+      );
+    } catch (e) {
+      addToast('Não foi possível marcar a falta.', 'error');
+    } finally {
+      setMarkingShortageKey(null);
+    }
+  };
+
+  // Fallback de IA SOMENTE manual: só aparece quando a busca local não
+  // achou princípio ativo/equivalentes; o servidor salva o mapeamento em
+  // cache local para nunca repetir a chamada para o mesmo termo.
+  const handleDiscoverPrincipioAi = async () => {
+    const term = searchQuery.trim();
+    if (!term || isDiscoveringAi) return;
+    setIsDiscoveringAi(true);
+    try {
+      const res = await fetch('/api/erp/products/search-equivalents/discover-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ q: term, limit: 60 })
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        addToast(json.error || 'Não foi possível descobrir o princípio ativo.', 'error', 4500);
+        return;
+      }
+      applySearchEquivalentsResult(json);
+      if (json.discovered_principio_ativo) {
+        addToast(`Princípio ativo: ${json.discovered_principio_ativo}`, 'success', 3500);
+      }
+    } catch (e) {
+      addToast('Não foi possível descobrir o princípio ativo.', 'error');
+    } finally {
+      setIsDiscoveringAi(false);
     }
   };
 
@@ -4143,12 +4250,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <div
                     key={prod.code}
                     onClick={() => {
+                      if (Number(prod.stock_qty) <= 0) return;
                       addItemToCart(prod, 1);
                       setBarcodeInput('');
                       setAutocompleteResults([]);
                       focusBarcodeInput();
                     }}
-                    className="p-2.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between transition-colors group"
+                    className={`p-2.5 hover:bg-blue-50 flex items-center justify-between transition-colors group ${Number(prod.stock_qty) > 0 ? 'cursor-pointer' : ''}`}
                   >
                     <div>
                       <div className="flex items-center space-x-2">
@@ -4156,8 +4264,16 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         {prod.curve === 'A' && (
                           <span className="bg-emerald-100 text-emerald-800 text-[9px] font-black px-1.5 py-0.5 rounded border border-emerald-300 shrink-0">★ TOP VENDA</span>
                         )}
-                        {prod.generic && (
-                          <span className="bg-amber-100 text-amber-900 text-[9px] font-black px-1.5 py-0.5 rounded border border-amber-300 shrink-0">GENÉRICO</span>
+                        {prod.med_class && prod.med_class !== 'OUTRO' && (
+                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border shrink-0 ${
+                            prod.med_class === 'REFERENCIA'
+                              ? 'bg-violet-100 text-violet-900 border-violet-300'
+                              : prod.med_class === 'GENERICO'
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-sky-100 text-sky-900 border-sky-300'
+                          }`}>
+                            {(prod.med_class_label || prod.med_class).toUpperCase()}
+                          </span>
                         )}
                         {(prod.is_controlado || prod.recipe_type) && (
                           <span className="bg-rose-100 text-rose-800 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-300 shrink-0">RECEITA</span>
@@ -4190,12 +4306,28 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               R$ {resolved.unitPrice.toFixed(2)}
                             </div>
                             <span className="text-[9px] text-slate-500 uppercase font-bold">
-                              {resolved.isCrediarioRule ? 'Preço Crediário • Incluir' : 'Clique para Incluir'}
+                              {Number(prod.stock_qty) <= 0
+                                ? 'Sem estoque'
+                                : resolved.isCrediarioRule ? 'Preço Crediário • Incluir' : 'Clique para Incluir'}
                             </span>
                           </>
                         );
                       })()}
                       </div>
+                      {Number(prod.stock_qty) <= 0 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(markedShortages[`code:${prod.code}`]) || markingShortageKey === `code:${prod.code}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMarkShortage(prod.name, `code:${prod.code}`);
+                          }}
+                          className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-[11px] font-black whitespace-nowrap transition-colors cursor-pointer"
+                          title={`Marcar falta de ${prod.name}`}
+                        >
+                          {markedShortages[`code:${prod.code}`] ? 'Falta marcada ✓' : 'Marcar Falta'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -5443,39 +5575,124 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               </div>
             </div>
 
+            {/* Princípio ativo + filtros rápidos + ações de 1 clique (Issue #49) */}
+            {searchHasSearched && (
+              <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900 flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+                {searchPrincipioAtivo && (
+                  <span className="text-xs font-black text-teal-300 shrink-0">
+                    Princípio Ativo: {searchPrincipioAtivo}
+                  </span>
+                )}
+                {([
+                  ['TODOS', `Todos (${searchResults.length})`],
+                  ['ESTOQUE', `Em Estoque (${searchResults.filter(p => Number(p.stock_qty) > 0).length})`],
+                  ['REFERENCIA', `Referência (${searchResults.filter(p => p.med_class === 'REFERENCIA').length})`],
+                  ['GENERICO', `Genérico (${searchResults.filter(p => p.med_class === 'GENERICO').length})`],
+                  ['SIMILAR', `Similar (${searchResults.filter(p => p.med_class === 'SIMILAR').length})`]
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setSearchFilter(value)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer shrink-0 ${
+                      searchFilter === value
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                    }`}
+                    title={`Filtrar: ${label}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <span className="flex-1" />
+                {searchCanDiscoverAi && (
+                  <button
+                    type="button"
+                    onClick={handleDiscoverPrincipioAi}
+                    disabled={isDiscoveringAi}
+                    className="px-2.5 py-1 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white rounded-lg text-[11px] font-black flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    title="Consultar IA uma única vez e salvar o princípio ativo no cache local"
+                  >
+                    {isDiscoveringAi ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    Descobrir princípio ativo (IA)
+                  </button>
+                )}
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkShortage(searchQuery.trim(), `termo:${searchQuery.trim().toUpperCase()}`)}
+                    disabled={Boolean(markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]) || markingShortageKey === `termo:${searchQuery.trim().toUpperCase()}`}
+                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white rounded-lg text-[11px] font-black transition-colors cursor-pointer shrink-0"
+                    title={`Marcar falta de "${searchQuery.trim()}"`}
+                  >
+                    {markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]
+                      ? 'Falta marcada ✓'
+                      : `Marcar falta de '${searchQuery.trim()}'`}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Tabela de Produtos */}
             <div className="p-4 flex-1 overflow-y-auto space-y-4">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-800 text-slate-400 border-b border-slate-700 font-mono">
-                      <th className="py-2.5 px-3">Código / EAN</th>
-                      <th className="py-2.5 px-3">Nome / Descrição</th>
-                      <th className="py-2.5 px-3 text-center">Estoque</th>
-                      <th className="py-2.5 px-3 text-right">Preço</th>
-                      <th className="py-2.5 px-3 text-center">Ação</th>
+                      <th className="py-2 px-3 whitespace-nowrap">Código / EAN</th>
+                      <th className="py-2 px-3 whitespace-nowrap">Nome / Descrição</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">Estoque</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">Preço</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800 font-mono">
-                    {searchResults.length === 0 ? (
+                    {filteredSearchResults.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-8 text-center text-slate-400 font-sans">
-                          {searchQuery.trim() ? (
+                          {searchResults.length > 0 ? (
+                            'Nenhum produto neste filtro.'
+                          ) : searchHasSearched && searchQuery.trim() ? (
                             <div className="max-w-md mx-auto space-y-3">
                               <p className="text-sm font-medium text-slate-300">
                                 Nenhum produto encontrado com "{searchQuery}".
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsSearchOpen(false);
-                                  handleOpenUnregisteredModal('', 1, searchQuery.trim());
-                                }}
-                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
-                              >
-                                <Plus className="w-4 h-4" />
-                                Cadastrar "{searchQuery}" sem código de barras
-                              </button>
+                              <div className="flex flex-wrap items-center justify-center gap-2">
+                                {searchCanDiscoverAi && (
+                                  <button
+                                    type="button"
+                                    onClick={handleDiscoverPrincipioAi}
+                                    disabled={isDiscoveringAi}
+                                    className="px-4 py-2 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                    title="Consultar IA uma única vez e salvar o princípio ativo no cache local"
+                                  >
+                                    {isDiscoveringAi ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                                    Descobrir princípio ativo (IA)
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkShortage(searchQuery.trim(), `termo:${searchQuery.trim().toUpperCase()}`)}
+                                  disabled={Boolean(markedShortages[`termo:${searchQuery.trim().toUpperCase()}`])}
+                                  className="px-4 py-2 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                  title={`Marcar falta de "${searchQuery.trim()}"`}
+                                >
+                                  {markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]
+                                    ? 'Falta marcada ✓'
+                                    : `Marcar falta de '${searchQuery.trim()}'`}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsSearchOpen(false);
+                                    handleOpenUnregisteredModal('', 1, searchQuery.trim());
+                                  }}
+                                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                  Cadastrar "{searchQuery}" sem código de barras
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             'Digite o termo de busca acima e clique em Buscar.'
@@ -5483,17 +5700,42 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         </td>
                       </tr>
                     ) : (
-                      searchResults.map((prod) => (
-                        <tr key={prod.code} className="hover:bg-slate-800/50 transition-colors">
-                          <td className="py-2.5 px-3 text-slate-400">{prod.barcode || prod.code}</td>
-                          <td className="py-2.5 px-3 font-sans">
+                      filteredSearchResults.map((prod) => (
+                        <tr
+                          key={prod.code}
+                          tabIndex={Number(prod.stock_qty) > 0 ? 0 : -1}
+                          onClick={() => {
+                            if (Number(prod.stock_qty) <= 0) return;
+                            addItemToCart(prod, 1);
+                            setIsSearchOpen(false);
+                            focusBarcodeInput();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' || Number(prod.stock_qty) <= 0) return;
+                            addItemToCart(prod, 1);
+                            setIsSearchOpen(false);
+                            focusBarcodeInput();
+                          }}
+                          className={`hover:bg-slate-800/50 transition-colors ${Number(prod.stock_qty) > 0 ? 'cursor-pointer' : ''}`}
+                          title={Number(prod.stock_qty) > 0 ? `Adicionar ${prod.name} ao cupom` : `${prod.name} sem estoque`}
+                        >
+                          <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">{prod.barcode || prod.code}</td>
+                          <td className="py-1.5 px-3 font-sans">
                             <div className="font-semibold text-slate-200">{prod.name}</div>
                             <div className="flex items-center gap-1 mt-0.5">
                               {prod.curve === 'A' && (
                                 <span className="text-[9px] bg-emerald-950 text-emerald-300 font-bold px-1 rounded border border-emerald-700/60">★ Top Vendas</span>
                               )}
-                              {prod.generic && (
-                                <span className="text-[9px] bg-amber-950 text-amber-300 font-bold px-1 rounded border border-amber-800">Genérico</span>
+                              {prod.med_class && prod.med_class !== 'OUTRO' && (
+                                <span className={`text-[9px] font-bold px-1 rounded border ${
+                                  prod.med_class === 'REFERENCIA'
+                                    ? 'bg-violet-950 text-violet-300 border-violet-800'
+                                    : prod.med_class === 'GENERICO'
+                                      ? 'bg-amber-950 text-amber-300 border-amber-800'
+                                      : 'bg-sky-950 text-sky-300 border-sky-800'
+                                }`}>
+                                  {prod.med_class_label || prod.med_class}
+                                </span>
                               )}
                               {(prod.is_controlado || prod.recipe_type) && (
                                 <span className="text-[9px] bg-rose-950 text-rose-300 font-bold px-1 rounded border border-rose-800">Controlado</span>
@@ -5503,17 +5745,25 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               ) : null}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-center font-bold">
-                            <span className={prod.stock_qty > 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                              {prod.stock_qty} un
-                            </span>
+                          <td className="py-1.5 px-3 text-center font-bold whitespace-nowrap">
+                            {Number(prod.stock_qty) > 0 ? (
+                              <span className="text-emerald-400">{prod.stock_qty} un</span>
+                            ) : (
+                              <span className="text-rose-400">Sem estoque</span>
+                            )}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-bold">
+                          <td className="py-1.5 px-3 text-right font-bold whitespace-nowrap">
                             {(() => {
                               const resolved = resolveProductUnitPrice(prod, selectedMethod);
+                              const hasPromo = Number(prod.promo_price) > 0 && Number(prod.promo_price) < Number(prod.sale_price);
                               return (
                                 <div className={resolved.isCrediarioRule ? 'text-amber-400' : 'text-emerald-400'}>
-                                  R$ {resolved.unitPrice.toFixed(2)}
+                                  {hasPromo && !resolved.isCrediarioRule && (
+                                    <div className="text-[10px] text-slate-500 line-through">
+                                      De R$ {Number(prod.sale_price).toFixed(2)}
+                                    </div>
+                                  )}
+                                  {hasPromo && !resolved.isCrediarioRule ? 'Por ' : ''}R$ {resolved.unitPrice.toFixed(2)}
                                   {resolved.isCrediarioRule && (
                                     <div className="text-[9px] font-sans uppercase tracking-wider text-amber-300">Crediário</div>
                                   )}
@@ -5521,28 +5771,48 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               );
                             })()}
                           </td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <td className="py-1.5 px-3 text-center whitespace-nowrap">
                             <div className="inline-flex items-center justify-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handleOpenPriceEdit(prod)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenPriceEdit(prod);
+                                }}
                                 className="p-1.5 text-emerald-300 hover:text-emerald-100 hover:bg-emerald-900/60 rounded-lg transition-colors cursor-pointer"
                                 title="Editar preço e refletir no Digifarma"
                                 aria-label={`Editar preço de ${prod.name}`}
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  addItemToCart(prod, 1);
-                                  setIsSearchOpen(false);
-                                  focusBarcodeInput();
-                                }}
-                                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-sans font-bold transition-colors"
-                              >
-                                + Incluir
-                              </button>
+                              {Number(prod.stock_qty) > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    addItemToCart(prod, 1);
+                                    setIsSearchOpen(false);
+                                    focusBarcodeInput();
+                                  }}
+                                  className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-sans font-bold transition-colors cursor-pointer"
+                                  title={`Adicionar ${prod.name} ao cupom`}
+                                >
+                                  + Incluir
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(markedShortages[`code:${prod.code}`]) || markingShortageKey === `code:${prod.code}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleMarkShortage(prod.name, `code:${prod.code}`);
+                                  }}
+                                  className="px-3 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white rounded-lg text-xs font-sans font-bold transition-colors cursor-pointer"
+                                  title={`Marcar falta de ${prod.name}`}
+                                >
+                                  {markedShortages[`code:${prod.code}`] ? 'Falta marcada ✓' : 'Marcar Falta'}
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
