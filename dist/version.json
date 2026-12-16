@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "3c0bc68",
-  "commitMessage": "feat(controlados): preencher todos os campos do comprador/paciente do Digifarma automaticamente ao digitar CPF",
-  "buildTime": "16/12/2026, 14:54:30",
+  "commitHash": "ff1c8ca",
+  "commitMessage": "fix(pdv): remover exibicao e texto de crediario do orcamento no PDV",
+  "buildTime": "16/12/2026, 17:54:24",
   "recentCommits": [
+    {
+      "hash": "ff1c8ca",
+      "date": "16/12/2026",
+      "message": "fix(pdv): remover exibicao e texto de crediario do orcamento no PDV"
+    },
     {
       "hash": "3c0bc68",
       "date": "16/12/2026",
@@ -98,11 +103,6 @@
       "hash": "bf7f3a7",
       "date": "14/12/2026",
       "message": "feat(pagamentos): nova categoria PIX Direto na Conta no PDV, Crediario, Caderninho e Fechamento (Closes #45)"
-    },
-    {
-      "hash": "1f9d507",
-      "date": "14/12/2026",
-      "message": "build(frontend): atualiza dist com PR #44 (desconto em R$ no PDV F6)"
     }
   ]
 }

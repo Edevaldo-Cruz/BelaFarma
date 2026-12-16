@@ -1931,9 +1931,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       autocompleteAbortRef.current = controller;
       try {
         setIsAutocompleteLoading(true);
-        // Barra principal também usa o motor local com equivalentes e
-        // tolerância a erro de digitação (zero IA). Issue #49.
-        const res = await fetch(`/api/erp/products/search-equivalents?q=${encodeURIComponent(raw)}&limit=8&_t=${Date.now()}`, {
+        // Barra principal volta a usar busca direta rápida (/api/erp/products) para manter
+        // bipagem e autocomplete instantâneos; busca por equivalentes fica no modal F1/F2.
+        const res = await fetch(`/api/erp/products?q=${encodeURIComponent(raw)}&limit=8&_t=${Date.now()}`, {
           headers: { 'Cache-Control': 'no-cache' },
           signal: controller.signal
         });
@@ -4314,10 +4314,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setTimeout(() => searchInputRef.current?.focus(), 100);
                 }}
                 className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-lg border border-emerald-700 flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer transition-all"
-                title="Abrir Catálogo Completo de Produtos (F2)"
+                title="Abrir Busca de Equivalentes (Referência, Genérico, Similar) e Catálogo (F1/F2)"
               >
                 <Search className="w-4 h-4" />
-                <span className="hidden sm:inline">Buscar Produto</span>
+                <span className="hidden sm:inline">Equivalentes / Busca</span>
                 <kbd className="text-[10px] bg-black/25 px-1.5 py-0.5 rounded font-mono">F2</kbd>
               </button>
 
