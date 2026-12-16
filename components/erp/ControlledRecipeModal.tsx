@@ -171,9 +171,12 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
   const clientCodeInputRef = useRef<HTMLInputElement>(null);
   const lotsFirstInputRef = useRef<HTMLInputElement>(null);
   const autoOpenedLotsRef = useRef<Set<string>>(new Set());
+  const wasOpenRef = useRef(false);
 
   const [activeItemIndex, setActiveItemIndex] = useState(0);
   const [recipes, setRecipes] = useState<ControlledRecipeData[]>([]);
+  const recipesRef = useRef<ControlledRecipeData[]>([]);
+  recipesRef.current = recipes;
   const [applyToAll, setApplyToAll] = useState(true);
 
   // Estado de validação pós-interação (modern-web-guidance: validate-input-after-interaction)
@@ -311,10 +314,22 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
     }
   }, [isLotsDialogOpen]);
 
-  // Inicializa receitas ao abrir a modal
+  const buildDefaultRecipeRef = useRef(buildDefaultRecipe);
+  buildDefaultRecipeRef.current = buildDefaultRecipe;
+
+  // Inicializa receitas apenas ao abrir a modal (ou acrescenta novos itens preservando lotes/campos já editados)
+  const itemsSignature = controlledItems.map(it => `${it.code}:${it.quantity}`).join('|');
   useEffect(() => {
-    if (isOpen && controlledItems.length > 0) {
-      const initial = controlledItems.map(buildDefaultRecipe);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      autoOpenedLotsRef.current.clear();
+      return;
+    }
+    if (controlledItems.length === 0) return;
+
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      const initial = controlledItems.map(it => buildDefaultRecipeRef.current(it));
       setRecipes(initial);
       const targetIdx = initialActiveCode
         ? Math.max(0, controlledItems.findIndex(it => it.code === initialActiveCode))
@@ -326,10 +341,18 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
       setShowPrescriberList(false);
       setShowBuyerList(false);
       setClientLookupInput('');
-    } else if (!isOpen) {
-      autoOpenedLotsRef.current.clear();
+    } else {
+      // Se os itens mudarem enquanto a modal está aberta, preserva o estado já preenchido (lotes, MS, etc.)
+      setRecipes(prev =>
+        controlledItems.map(it => {
+          const existingInDraft = prev.find(r => r.product_code === it.code);
+          return existingInDraft
+            ? { ...existingInDraft, quantity: it.quantity }
+            : buildDefaultRecipeRef.current(it);
+        })
+      );
     }
-  }, [isOpen, controlledItems, initialActiveCode, buildDefaultRecipe]);
+  }, [isOpen, itemsSignature, initialActiveCode]);
 
   const activeItem = controlledItems[activeItemIndex] || controlledItems[0];
   const currentRecipe = recipes[activeItemIndex] || (activeItem ? buildDefaultRecipe(activeItem) : null);
@@ -410,15 +433,17 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
     };
 
     const cached = lotsCache[code];
+    const latestRec = recipesRef.current[activeItemIndex] || null;
     if (cached) {
       applyLotInfoToItem(cached);
       if (
-        !currentRecipe?.batch_lot &&
+        !latestRec?.batch_lot &&
+        (!latestRec?.selected_lots || latestRec.selected_lots.length === 0) &&
         cached.lots.length > 0 &&
         !autoOpenedLotsRef.current.has(code)
       ) {
         autoOpenedLotsRef.current.add(code);
-        openLotsSelectorForItem(activeItem, currentRecipe, cached);
+        openLotsSelectorForItem(activeItem, latestRec, cached);
       }
       return;
     }
@@ -432,14 +457,16 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
         setLotsCache(prev => ({ ...prev, [code]: info }));
         applyLotInfoToItem(info);
 
+        const recNow = recipesRef.current[activeItemIndex] || null;
         if (
-          !currentRecipe?.batch_lot &&
+          !recNow?.batch_lot &&
+          (!recNow?.selected_lots || recNow.selected_lots.length === 0) &&
           info.lots &&
           info.lots.length > 0 &&
           !autoOpenedLotsRef.current.has(code)
         ) {
           autoOpenedLotsRef.current.add(code);
-          openLotsSelectorForItem(activeItem, currentRecipe, info);
+          openLotsSelectorForItem(activeItem, recNow, info);
         }
       })
       .catch(() => {})
@@ -716,8 +743,9 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
       .sort()[0] || '';
     const lotRegMs = chosen.map(c => c.registro_ms).find(ms => ms && ms !== 'ISENTO') || '';
 
-    setRecipes(prev =>
-      prev.map((rec, idx) => {
+    setRecipes(prev => {
+      const base = prev.length > 0 ? prev : controlledItems.map(it => buildDefaultRecipeRef.current(it));
+      return base.map((rec, idx) => {
         if (idx !== activeItemIndex) return rec;
         return {
           ...rec,
@@ -726,8 +754,8 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
           expiry_date: earliestExpiry || rec.expiry_date,
           registro_ms: rec.registro_ms || lotRegMs || ''
         };
-      })
-    );
+      });
+    });
     setTouchedFields(prev => ({ ...prev, batch_lot: true }));
     setIsLotsDialogOpen(false);
   };
@@ -1668,6 +1696,7 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
           setIsLotsDialogOpen(false);
         }}
         onClose={(e) => {
+          e.stopPropagation();
           e.currentTarget.returnValue = '';
           if (isLotsDialogOpen) setIsLotsDialogOpen(false);
         }}
@@ -1690,7 +1719,7 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
           </button>
         </div>
 
-        <form method="dialog" onSubmit={handleConfirmLotsDialog} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <form noValidate onSubmit={handleConfirmLotsDialog} className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="p-3.5 space-y-2.5 flex-1 flex flex-col min-h-0 overflow-hidden">
             {/* Identificação do Produto */}
             <div className="flex flex-wrap items-center justify-between gap-2">
