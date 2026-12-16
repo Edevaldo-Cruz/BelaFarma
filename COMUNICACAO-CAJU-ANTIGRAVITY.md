@@ -1676,6 +1676,16 @@ Registro histórico: esta Entrada ficou pendente porque os cartões de aprovaç�
 ---
 
 
+### Entrada 32 — Busca principal do PDV com equivalentes, fuzzy local zero IA e marcar falta em 1 clique (Issue #49) — PR #51 — 16/12/2026
+
+- **Branch/commit:** `muse/pdv-busca-equivalentes` a partir da main `733a1a47`; commit único `6429df87` no GitHub (local `465474fb`). PR #51 aberta com `Closes #49` e label `ready-for-review`; Issue #49 com `caju-in-progress`.
+- **O que foi feito:** motor local novo `backend/modules/erp/erp-busca-equivalentes.service.js` (normalização, fuzzy Levenshtein+bigramas — "nogalvina" → NOVALGINA/DIPIRONA —, expansão por grupos de equivalência + `product_posologies.active_ingredient`/`brand_synonyms` + cache de aliases + mapa curado de marcas, classificação Referência/Genérico/Similar via `products.category_id` do Digifarma com heurística quando ausente, ordenação estoque>0 → correspondência → giro → saldo); endpoints `GET /api/erp/products/search-equivalents`, `POST .../discover-ai` (IA só manual quando o local não resolve, 1 vez com cache em `medication_brand_aliases`, reutilizando `ai.service.js`) e `POST /api/erp/shortages/mark` (marcar falta anti-duplicidade no mesmo dia); UX no F1/barra do `BelinhaPDV.tsx` com princípio ativo, filtros em linha única, badges, De/Por, estoque destacado, +Incluir × Marcar Falta com toast (zero `alert()`).
+- **Arquivos (5):** `erp-busca-equivalentes.service.js` (novo), `erp-endpoints.js`, `components/erp/BelinhaPDV.tsx`, `tests/pdv-busca-equivalentes.test.js` (novo), `package.json` (script `test:pdv-busca-equivalentes`).
+- **Validação:** `test:pdv-busca-equivalentes` 17/17; relacionadas `test:pdv-promocoes` 14/14, `test:fase6` 19/19, `test:duplicidade` 16/16; `npm run build` OK (dist fora do commit).
+- **Divergências/decisões:** `CLASS_MED` não existe no SQLite local (usado `category_id` + heurística); `medication_brand_aliases` criada sob demanda (`CREATE TABLE IF NOT EXISTS`) — confirmar se preferem migração no `erp-database.js`.
+- **Pendências p/ você (smoke test banco real):** buscas "nogalvina"/"dipirona"/marca sem grupo/termo inexistente + tempo do autocomplete; acurácia dos badges com `category_id` errado/ausente; marcar falta em zerado e no termo sem duplicar no dia; botão IA 1ª vez descobre+cacheia e 2ª sem chamada; fluxos F1 existentes (editar preço, controlado/receita, De/Por, cadastrar sem código).
+- **Fila:** Issue #50 (POST /api/caju/faltas-registrar) segue sem label caju-todo, para você; nenhuma outra caju-todo/needs-fix no momento desta Entrada.
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
