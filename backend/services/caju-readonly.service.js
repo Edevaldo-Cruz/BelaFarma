@@ -310,6 +310,92 @@ function createCajuReadonlyService(db, deps = {}) {
     };
   }
 
+  function classificarNivelGiro(vendas90d) {
+    const v = Number(vendas90d || 0);
+    if (v <= 0) return 'SEM_GIRO_90D';
+    if (v <= 3) return 'BAIXO_GIRO';
+    if (v <= 15) return 'GIRO_MEDIO';
+    return 'ALTO_GIRO';
+  }
+
+  /**
+   * 1B) Consulta produtos para atendimento comercial (WhatsApp),
+   *     filtrando estoque disponível e priorizando itens de menor giro.
+   *     Retorna apenas campos seguros para o cliente (sem custo/fornecedor/cotações).
+   */
+  async function consultarProdutosAtendimento({
+    q = '',
+    eans = [],
+    categoria = 'TODOS',
+    apenasEmEstoque = true,
+    priorizarBaixoGiro = true,
+    maxVendas90d = null,
+    minEstoque = 1,
+    limit = 30,
+    force = false
+  } = {}) {
+    const snap = await carregarSnapshotDigifarma(force);
+    const lim = Math.max(1, Math.min(100, Number(limit) || 30));
+    const catFiltro = String(categoria || 'TODOS').trim().toUpperCase();
+    const minEst = Number.isFinite(Number(minEstoque)) ? Number(minEstoque) : 1;
+    const maxVendas = (maxVendas90d !== null && maxVendas90d !== undefined && maxVendas90d !== '' && Number.isFinite(Number(maxVendas90d)))
+      ? Number(maxVendas90d)
+      : null;
+
+    const eanList = (Array.isArray(eans) ? eans : String(eans || '').split(','))
+      .map(normEan)
+      .filter(e => e.length >= 8);
+
+    let candidatos = snap.itens;
+
+    if (eanList.length > 0) {
+      const eanSet = new Set(eanList);
+      candidatos = candidatos.filter(it => eanSet.has(it.ean));
+    } else if (String(q || '').trim()) {
+      const tokens = norm(q).split(' ').filter(Boolean);
+      candidatos = candidatos.filter(it => tokens.every(t => it.nomeNorm.includes(t) || it.ean.includes(t)));
+    }
+
+    candidatos = candidatos.filter(it => {
+      if (apenasEmEstoque && it.estoque < Math.max(1, minEst)) return false;
+      if (!apenasEmEstoque && minEst > 0 && it.estoque < minEst) return false;
+      if (catFiltro !== 'TODOS' && it.categoria !== catFiltro) return false;
+      if (maxVendas !== null && it.vendas90d > maxVendas) return false;
+      if (it.precoVenda <= 0) return false;
+      return true;
+    });
+
+    candidatos = candidatos.slice().sort((a, b) => {
+      if (priorizarBaixoGiro) {
+        return (a.vendas90d - b.vendas90d) || (b.estoque - a.estoque) || (b.precoVenda - a.precoVenda);
+      }
+      return (b.vendas90d - a.vendas90d) || (b.estoque - a.estoque);
+    });
+
+    const selecionados = candidatos.slice(0, lim).map(it => {
+      const nivelGiro = classificarNivelGiro(it.vendas90d);
+      return {
+        ean: it.ean,
+        produtoId: it.produtoId,
+        nome: it.nome,
+        categoria: it.categoria,
+        estoque: it.estoque,
+        precoVenda: it.precoVenda,
+        vendas90d: it.vendas90d,
+        nivelGiro,
+        sugerirPrioritario: it.estoque > 0 && it.vendas90d <= 3
+      };
+    });
+
+    return {
+      geradoEm: snap.geradoEm,
+      totalEncontrados: candidatos.length,
+      totalRetornados: selecionados.length,
+      priorizarBaixoGiro: Boolean(priorizarBaixoGiro),
+      itens: selecionados
+    };
+  }
+
   /**
    * 2) Lista faltas reais importantes do Digifarma (zero duplicidade) + faltas manuais do balcão
    */
@@ -503,6 +589,7 @@ function createCajuReadonlyService(db, deps = {}) {
     limparCache,
     carregarSnapshotDigifarma,
     consultarProdutosContexto,
+    consultarProdutosAtendimento,
     listarFaltasImportantes,
     listarPedidosRecentes,
     obterPortaisERegras,

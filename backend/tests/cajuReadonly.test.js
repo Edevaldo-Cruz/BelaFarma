@@ -259,3 +259,69 @@ test('Caju ReadOnly API — produtos-contexto, faltas-importantes (anti-duplicid
     server.close();
   }
 });
+
+test('Caju ReadOnly API — produtos-atendimento prioriza menor giro em estoque e omite dados internos', async () => {
+  const mockDigiAtendimento = async (sql) => {
+    const s = String(sql).toUpperCase();
+    if (s.includes('FROM PRODUTOS')) {
+      return [
+        { PRODUTO_ID: 10, COD_BARRAS: '7890000000010', PRODUTO: 'HIDRATANTE CORPORAL', APRESENTACAO: '200ML', PROD_SALDO: 6, PROD_PRCOMPRA: 18.0, PROD_PRVENDA: 39.9, PROD_ATIVO: 'S' },
+        { PRODUTO_ID: 11, COD_BARRAS: '7890000000011', PRODUTO: 'PROTETOR SOLAR', APRESENTACAO: 'FPS 50', PROD_SALDO: 4, PROD_PRCOMPRA: 30.0, PROD_PRVENDA: 65.0, PROD_ATIVO: 'S' },
+        { PRODUTO_ID: 12, COD_BARRAS: '7890000000012', PRODUTO: 'SABONETE LIQUIDO', APRESENTACAO: '250ML', PROD_SALDO: 10, PROD_PRCOMPRA: 9.0, PROD_PRVENDA: 21.5, PROD_ATIVO: 'S' },
+        { PRODUTO_ID: 13, COD_BARRAS: '7890000000013', PRODUTO: 'VITAMINA C', APRESENTACAO: 'C/30', PROD_SALDO: 0, PROD_PRCOMPRA: 12.0, PROD_PRVENDA: 29.9, PROD_ATIVO: 'S' },
+        { PRODUTO_ID: 14, COD_BARRAS: '7890000000014', PRODUTO: 'SHAMPOO ANTICASPA', APRESENTACAO: '200ML', PROD_SALDO: 3, PROD_PRCOMPRA: 15.0, PROD_PRVENDA: 34.0, PROD_ATIVO: 'S' }
+      ];
+    }
+    if (s.includes('FROM ITEM_VENDAS')) {
+      return [
+        { PRODUTO_ID: 10, QTD_90D: 2 },   // BAIXO_GIRO
+        { PRODUTO_ID: 11, QTD_90D: 25 },  // ALTO_GIRO
+        { PRODUTO_ID: 12, QTD_90D: 0 },   // SEM_GIRO_90D
+        { PRODUTO_ID: 13, QTD_90D: 0 },   // Estoque 0 -> não deve aparecer
+        { PRODUTO_ID: 14, QTD_90D: 8 }    // GIRO_MEDIO
+      ];
+    }
+    return [];
+  };
+
+  const app = express();
+  app.use('/api/caju', createCajuReadonlyRouter(criarDbTeste(), {
+    queryDigifarma: mockDigiAtendimento,
+    getToken: () => VALID_TOKEN
+  }));
+  const server = app.listen(0);
+  const headers = { 'x-caju-token': VALID_TOKEN };
+  try {
+    // 1. Padrão: apenasEmEstoque=true e priorizarBaixoGiro=true
+    const r = await requestJson(server, 'GET', '/api/caju/produtos-atendimento?categoria=PERFUMARIA', headers);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.sucesso, true);
+    assert.equal(r.body.priorizarBaixoGiro, true);
+    // Deve conter 4 itens (12, 10, 14, 11) em ordem crescente de vendas90d (0, 2, 8, 25)
+    assert.deepEqual(r.body.itens.map(x => x.produtoId), [12, 10, 14, 11]);
+    assert.equal(r.body.itens[0].nivelGiro, 'SEM_GIRO_90D');
+    assert.equal(r.body.itens[0].sugerirPrioritario, true);
+    assert.equal(r.body.itens[1].nivelGiro, 'BAIXO_GIRO');
+    assert.equal(r.body.itens[1].sugerirPrioritario, true);
+    assert.equal(r.body.itens[3].nivelGiro, 'ALTO_GIRO');
+    assert.equal(r.body.itens[3].sugerirPrioritario, false);
+
+    // Garante que dados internos de compra/cotação não vazam neste endpoint
+    assert.equal(r.body.itens[0].ultimaCompra, undefined);
+    assert.equal(r.body.itens[0].ultimasCotacoesPortais, undefined);
+    assert.equal(r.body.itens[0].antiDuplicidade, undefined);
+
+    // 2. Filtro maxVendas90d=3 para cross-sell focado em baixo giro
+    const rBaixo = await requestJson(server, 'GET', '/api/caju/produtos-atendimento?maxVendas90d=3', headers);
+    assert.equal(rBaixo.status, 200);
+    assert.deepEqual(rBaixo.body.itens.map(x => x.produtoId), [12, 10]);
+
+    // 3. Busca por termo q=protetor
+    const rBusca = await requestJson(server, 'GET', '/api/caju/produtos-atendimento?q=protetor', headers);
+    assert.equal(rBusca.status, 200);
+    assert.equal(rBusca.body.itens.length, 1);
+    assert.equal(rBusca.body.itens[0].ean, '7890000000011');
+  } finally {
+    server.close();
+  }
+});

@@ -70,6 +70,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
       endpoints: [
         'GET /api/caju/health',
         'GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false',
+        'GET /api/caju/produtos-atendimento?q=<termo>&categoria=TODOS&apenasEmEstoque=true&priorizarBaixoGiro=true&maxVendas90d=&minEstoque=1&limit=30',
         'GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS',
         'GET /api/caju/pedidos-recentes?dias=14',
         'GET /api/caju/portais-regras',
@@ -102,6 +103,41 @@ function createCajuReadonlyRouter(db, deps = {}) {
       return res.json({ sucesso: true, ...dados });
     } catch (err) {
       console.error('[CajuReadOnly] Erro em /produtos-contexto:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 2B) Produtos para atendimento/vendas no WhatsApp (foco em estoque disponível e menor giro)
+  router.get('/produtos-atendimento', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const eans = String(req.query.eans || '').trim();
+      const categoria = String(req.query.categoria || 'TODOS').trim();
+      const apenasEmEstoque = String(req.query.apenasEmEstoque ?? 'true').toLowerCase() !== 'false';
+      const priorizarBaixoGiro = String(req.query.priorizarBaixoGiro ?? 'true').toLowerCase() !== 'false';
+      const maxVendas90d = req.query.maxVendas90d !== undefined && req.query.maxVendas90d !== ''
+        ? Number(req.query.maxVendas90d)
+        : null;
+      const minEstoque = req.query.minEstoque !== undefined && req.query.minEstoque !== ''
+        ? Number(req.query.minEstoque)
+        : 1;
+      const limit = Number(req.query.limit) || 30;
+      const force = String(req.query.force || '').toLowerCase() === 'true';
+
+      const dados = await service.consultarProdutosAtendimento({
+        q,
+        eans,
+        categoria,
+        apenasEmEstoque,
+        priorizarBaixoGiro,
+        maxVendas90d,
+        minEstoque,
+        limit,
+        force
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuReadOnly] Erro em /produtos-atendimento:', err.message);
       return res.status(500).json({ sucesso: false, erro: err.message });
     }
   });
