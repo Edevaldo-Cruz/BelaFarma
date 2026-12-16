@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "0d94801",
-  "commitMessage": "feat(caju): anexa imagemUrl do Napp (scraped_images) e filtro apenasComImagem em /api/caju/produtos-atendimento",
-  "buildTime": "16/12/2026, 10:42:49",
+  "commitHash": "207c7bf",
+  "commitMessage": "build(frontend): atualiza dist com PR #51 (busca equivalentes PDV) e Issue #52 (banner pedidos Claudio)",
+  "buildTime": "16/12/2026, 14:01:42",
   "recentCommits": [
+    {
+      "hash": "207c7bf",
+      "date": "16/12/2026",
+      "message": "build(frontend): atualiza dist com PR #51 (busca equivalentes PDV) e Issue #52 (banner pedidos Claudio)"
+    },
+    {
+      "hash": "696bbdf",
+      "date": "16/12/2026",
+      "message": "feat(claudio): POST /api/caju/faltas-registrar e recebedor de pedidos no PDV com banner persistente (Closes #50, Closes #52)"
+    },
     {
       "hash": "0d94801",
       "date": "16/12/2026",
@@ -93,16 +103,6 @@
       "hash": "38f5170",
       "date": "14/12/2026",
       "message": "feat(pdv): simplifica desconto para valor em R$ subtraído do total (Closes #42)"
-    },
-    {
-      "hash": "274a0c5",
-      "date": "14/12/2026",
-      "message": "build(frontend): atualiza dist com PR #43 (edicao de preco no PDV + CRUD promocao escalonada)"
-    },
-    {
-      "hash": "d94cefd",
-      "date": "14/12/2026",
-      "message": "Merge pull request #43 from Edevaldo-Cruz/muse/pdv-preco-promocao-escalonada"
     }
   ]
 }

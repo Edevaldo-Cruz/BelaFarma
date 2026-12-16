@@ -409,6 +409,23 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   const [autocompleteResults, setAutocompleteResults] = useState<ProductSearchResult[]>([]);
   const [isAutocompleteLoading, setIsAutocompleteLoading] = useState(false);
   const autocompleteDebounceRef = useRef<NodeJS.Timeout | null>(null);
+  const autocompleteSeqRef = useRef(0);
+  const autocompleteAbortRef = useRef<AbortController | null>(null);
+  const barcodeBlockRef = useRef<HTMLDivElement>(null);
+
+  const closeAutocompleteDropdown = useCallback(() => {
+    autocompleteSeqRef.current += 1;
+    if (autocompleteDebounceRef.current) {
+      clearTimeout(autocompleteDebounceRef.current);
+      autocompleteDebounceRef.current = null;
+    }
+    if (autocompleteAbortRef.current) {
+      autocompleteAbortRef.current.abort();
+      autocompleteAbortRef.current = null;
+    }
+    setIsAutocompleteLoading(false);
+    setAutocompleteResults([]);
+  }, []);
 
   // Modal de Catálogo / Busca Avançada [F1]
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -1879,32 +1896,56 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     priceEditTarget
   ]);
 
-  // Autocomplete ao vivo ao digitar na barra de produto
+  // Fecha dropdown ao clicar fora da barra de bipagem/pesquisa
+  useEffect(() => {
+    if (autocompleteResults.length === 0) return;
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (barcodeBlockRef.current && !barcodeBlockRef.current.contains(ev.target as Node)) {
+        closeAutocompleteDropdown();
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [autocompleteResults.length, closeAutocompleteDropdown]);
+
+  // Autocomplete ao vivo ao digitar na barra de produto (ignora código de barras puro e evita race condition após Enter)
   useEffect(() => {
     const raw = barcodeInput.trim();
-    if (raw.length < 2 || raw.includes('*')) {
-      setAutocompleteResults([]);
+    if (raw.length < 2 || raw.includes('*') || /^\d{8,}$/.test(raw)) {
+      closeAutocompleteDropdown();
       return;
     }
 
     if (autocompleteDebounceRef.current) {
       clearTimeout(autocompleteDebounceRef.current);
     }
+    if (autocompleteAbortRef.current) {
+      autocompleteAbortRef.current.abort();
+      autocompleteAbortRef.current = null;
+    }
+
+    const reqSeq = ++autocompleteSeqRef.current;
 
     autocompleteDebounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      autocompleteAbortRef.current = controller;
       try {
         setIsAutocompleteLoading(true);
         // Barra principal também usa o motor local com equivalentes e
         // tolerância a erro de digitação (zero IA). Issue #49.
         const res = await fetch(`/api/erp/products/search-equivalents?q=${encodeURIComponent(raw)}&limit=8&_t=${Date.now()}`, {
-          headers: { 'Cache-Control': 'no-cache' }
+          headers: { 'Cache-Control': 'no-cache' },
+          signal: controller.signal
         });
+        if (reqSeq !== autocompleteSeqRef.current) return;
         if (res.status === 401) {
           handleSessionExpired();
           return;
         }
         if (res.ok) {
           const json = await res.json();
+          if (reqSeq !== autocompleteSeqRef.current) return;
+          if ((barcodeInputRef.current?.value || '').trim().length < 2) return;
           if (json.success && Array.isArray(json.data)) {
             const seen = new Set<string>();
             const deduped: ProductSearchResult[] = [];
@@ -1920,16 +1961,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             setAutocompleteResults(deduped);
           }
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
       } finally {
-        setIsAutocompleteLoading(false);
+        if (reqSeq === autocompleteSeqRef.current) {
+          setIsAutocompleteLoading(false);
+        }
       }
     }, 200);
 
     return () => {
       if (autocompleteDebounceRef.current) clearTimeout(autocompleteDebounceRef.current);
     };
-  }, [barcodeInput]);
+  }, [barcodeInput, closeAutocompleteDropdown]);
 
   // Polling em tempo real do status fiscal da venda finalizada
   useEffect(() => {
@@ -1971,6 +2015,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
   // Lookup principal de produto por código de barras / código / orçamento (reutilizável após reautenticação)
   const processBarcodeLookup = async (rawInput: string) => {
+    closeAutocompleteDropdown();
     const raw = String(rawInput || '').trim();
     if (!raw) return;
 
@@ -4237,7 +4282,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <section className="lg:col-span-7 xl:col-span-8 flex flex-col gap-2 min-h-0 overflow-hidden">
           
           {/* BLOCO DE BIPAGEM + VISOR DIGITAL DO ÚLTIMO ITEM BIPADO */}
-          <div className="bg-white rounded-xl border border-slate-300 shadow-sm p-2.5 relative shrink-0">
+          <div ref={barcodeBlockRef} className="bg-white rounded-xl border border-slate-300 shadow-sm p-2.5 relative shrink-0">
             <form onSubmit={handleBarcodeSubmit} className="relative flex items-center gap-2">
               <div className="relative flex-1">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
@@ -4290,6 +4335,21 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Menu Suspenso de Autocomplete Clínico ao Vivo */}
             {autocompleteResults.length > 0 && (
               <div className="absolute left-2.5 right-2.5 top-14 z-30 bg-white border-2 border-[#0f3460] rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-slate-200 animate-in fade-in zoom-in-95 duration-100">
+                <div className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs px-2.5 py-1 flex items-center justify-between text-[10px] font-bold text-slate-600 border-b border-slate-200">
+                  <span>{autocompleteResults.length} resultado(s) — clique fora ou Esc para fechar</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeAutocompleteDropdown();
+                      focusBarcodeInput();
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-slate-200 border border-slate-300 text-slate-700 font-black cursor-pointer"
+                    title="Fechar lista de busca (Esc)"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Fechar</span>
+                  </button>
+                </div>
                 {autocompleteResults.map((prod) => (
                   <div
                     key={prod.code}
