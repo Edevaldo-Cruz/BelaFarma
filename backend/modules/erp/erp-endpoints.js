@@ -114,6 +114,9 @@ const {
   descobrirPrincipioAtivoComIA,
   marcarFalta
 } = require('./erp-busca-equivalentes.service');
+const { db: erpDb } = require('./erp-database');
+const { createCajuClaudioService } = require('../../services/caju-claudio.service');
+const claudioPedidosService = createCajuClaudioService(erpDb);
 
 const { createCaderninhoRouter } = require('./caderninho.service');
 const { createRejectedProductsRouter } = require('./rejected-products.service');
@@ -259,6 +262,51 @@ router.post('/shortages/mark', (req, res) => {
   } catch (err) {
     const status = err.code === 'INVALID_QUERY' ? 400 : 500;
     if (status === 500) console.error('[PDV Busca Equivalentes] Erro ao marcar falta:', err);
+    res.status(status).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// RECEBEDOR DE PEDIDOS DO CLAUDIO (WHATSAPP) NO PDV (Issue #52)
+// =========================================================================
+router.get('/pedidos-atendimento', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const dados = claudioPedidosService.listarPedidosAtendimento({
+      status: req.query.status || 'ativos',
+      limit: req.query.limit || 50
+    });
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    console.error('[PDV Pedidos Claudio] Erro ao listar pedidos:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/pedidos-atendimento/:id', (req, res) => {
+  try {
+    const pedido = claudioPedidosService.obterPedidoAtendimento(req.params.id);
+    if (!pedido) {
+      return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
+    }
+    res.json({ success: true, pedido });
+  } catch (err) {
+    console.error('[PDV Pedidos Claudio] Erro ao obter pedido:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/pedidos-atendimento/:id/status', (req, res) => {
+  try {
+    const pedido = claudioPedidosService.atualizarStatusPedido(req.params.id, {
+      status: req.body?.status,
+      operador: req.body?.operador || req.user?.name || 'Operador PDV',
+      motivo: req.body?.motivo || ''
+    });
+    res.json({ success: true, pedido });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('[PDV Pedidos Claudio] Erro ao atualizar status:', err.message);
     res.status(status).json({ success: false, error: err.message });
   }
 });

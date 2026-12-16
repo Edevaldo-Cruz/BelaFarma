@@ -76,6 +76,7 @@ import { imprimirCupomVenda, imprimirDanfeNfce, imprimirComprovanteMovimentacaoC
 import { ControlledRecipeModal, ControlledProductItem, ControlledRecipeData } from './ControlledRecipeModal';
 import { useThermalPrintSpooler } from './useThermalPrintSpooler';
 import { TIERED_PRICING_SEED } from './tieredPricingSeed';
+import { PdvPedidosClaudioBanner, PedidoAtendimento } from './PdvPedidosClaudioBanner';
 
 interface CartItem {
   code: string;
@@ -3742,6 +3743,49 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       </header>
 
       {/* ========================================================================= */}
+      {/* BANNER PERSISTENTE DE PEDIDOS DO WHATSAPP (CLAUDIO - Issue #52) */}
+      <PdvPedidosClaudioBanner
+        operatorName={currentSeller?.name || userName || 'Operador PDV'}
+        onNotify={(msg, type = 'info') => addToast(msg, type)}
+        onLoadPedidoToCart={(pedido: PedidoAtendimento) => {
+          const novosItens: CartItem[] = pedido.itens.map((it, idx) => ({
+            code: it.produtoId || it.ean || `CLAUDIO-${pedido.id}-${idx}`,
+            barcode: it.ean || '',
+            name: it.nome,
+            unit_price: it.precoUnitario,
+            unit_cost: 0,
+            quantity: it.quantidade,
+            discount: 0,
+            total_price: Math.round((it.quantidade * it.precoUnitario + Number.EPSILON) * 100) / 100,
+            is_unregistered: !it.produtoEncontrado
+          }));
+          setCart(novosItens);
+          if (pedido.cliente?.nome) {
+            setCustomerNameInput(pedido.cliente.nome);
+          }
+          if (pedido.entrega?.tipo === 'entrega') {
+            setIsDeliverySale(true);
+            setDeliveryChannel('WHATSAPP');
+            if (pedido.entrega.bairro) {
+              setDeliveryNeighborhood(pedido.entrega.bairro);
+            }
+          } else {
+            setIsDeliverySale(false);
+          }
+          if (pedido.pagamento?.forma === 'pix') {
+            setSelectedMethod('PIX_DIRETO');
+          } else if (pedido.pagamento?.forma === 'cartao') {
+            setSelectedMethod('CARTAO_CREDITO');
+          } else {
+            setSelectedMethod('DINHEIRO');
+            if (pedido.pagamento?.trocoPara) {
+              setCashReceived(String(pedido.pagamento.trocoPara));
+            }
+          }
+          setActivePdvTab('PDV');
+        }}
+      />
+
       {/* NÍVEL 2: BARRA DE ATALHOS RÁPIDOS DE VENDA & MENU DESKTOP "MAIS OPÇÕES" */}
       {/* ========================================================================= */}
       <nav className="bg-gradient-to-r from-[#0d2a4a] via-[#103660] to-[#0c2e26] border-b-2 border-emerald-500/60 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm shrink-0 text-white">
@@ -6887,6 +6931,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <option value="CARTAO_DEBITO">Cartão Débito</option>
                       <option value="CARTAO_CREDITO">Cartão Crédito</option>
                       <option value="PIX">PIX</option>
+                      <option value="PIX_DIRETO">PIX Direto na Conta</option>
                       <option value="CREDIARIO">Crediário / Convênio</option>
                     </select>
 
