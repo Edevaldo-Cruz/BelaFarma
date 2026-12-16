@@ -140,10 +140,7 @@ export const OrderAssistantTab: React.FC<OrderAssistantTabProps> = ({
       );
     });
     lines.push('');
-    lines.push(`💰 *TOTAL À VISTA (Dinheiro/PIX/Cartão): ${fmt(params.totalCash)}*`);
-    if (params.totalCred && params.totalCred > params.totalCash + 0.01) {
-      lines.push(`📒 *No Crediário:* ${fmt(params.totalCred)}`);
-    }
+    lines.push(`💰 *TOTAL DO ORÇAMENTO: ${fmt(params.totalCash)}*`);
     if (params.notesText && params.notesText.trim()) {
       lines.push(`📝 Obs: ${params.notesText.trim()}`);
     }
@@ -441,7 +438,6 @@ export const OrderAssistantTab: React.FC<OrderAssistantTabProps> = ({
                 results.map(prod => {
                   const cleanCode = String(prod.code || '').trim().replace(/\.0+$/, '');
                   const cashPrice = getCashUnitPrice(prod);
-                  const credPrice = getCrediarioUnitPrice(prod);
                   const rowQty = getRowQty(cleanCode);
                   const inStock = Number(prod.stock_qty || 0) > 0;
 
@@ -452,11 +448,6 @@ export const OrderAssistantTab: React.FC<OrderAssistantTabProps> = ({
                         <div className="text-[10px] text-slate-500 font-mono inline-flex items-center gap-1.5 mt-0.5">
                           <span>Cód: {cleanCode}</span>
                           {prod.barcode && <span>• EAN: {prod.barcode}</span>}
-                          {credPrice > cashPrice + 0.004 && (
-                            <span className="text-amber-700 font-sans font-bold">
-                              • Crediário: R$ {credPrice.toFixed(2)}
-                            </span>
-                          )}
                         </div>
                       </td>
                       <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
@@ -640,11 +631,6 @@ export const OrderAssistantTab: React.FC<OrderAssistantTabProps> = ({
             <div className="flex items-end justify-between">
               <div className="text-[11px] text-slate-600">
                 <div>{totals.totalUnits} unidade(s)</div>
-                {totals.totalCred > totals.totalCash + 0.01 && (
-                  <div className="text-amber-700 font-bold">
-                    No Crediário: R$ {totals.totalCred.toFixed(2)}
-                  </div>
-                )}
               </div>
               <div className="text-right">
                 <span className="block text-[10px] uppercase font-bold text-slate-500">Total do Orçamento</span>

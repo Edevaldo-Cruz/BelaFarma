@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "bb07b02",
-  "commitMessage": "fix(pdv): fechar dropdown da barra de busca ao bipar/pesquisar, clicar fora, Esc ou botao Fechar",
-  "buildTime": "16/12/2026, 14:19:34",
+  "commitHash": "3c0bc68",
+  "commitMessage": "feat(controlados): preencher todos os campos do comprador/paciente do Digifarma automaticamente ao digitar CPF",
+  "buildTime": "16/12/2026, 14:54:30",
   "recentCommits": [
+    {
+      "hash": "3c0bc68",
+      "date": "16/12/2026",
+      "message": "feat(controlados): preencher todos os campos do comprador/paciente do Digifarma automaticamente ao digitar CPF"
+    },
     {
       "hash": "bb07b02",
       "date": "16/12/2026",
@@ -98,11 +103,6 @@
       "hash": "1f9d507",
       "date": "14/12/2026",
       "message": "build(frontend): atualiza dist com PR #44 (desconto em R$ no PDV F6)"
-    },
-    {
-      "hash": "cb3b27c",
-      "date": "14/12/2026",
-      "message": "Merge pull request #44 from Edevaldo-Cruz/muse/pdv-desconto-valor-reais"
     }
   ]
 }
