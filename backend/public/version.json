@@ -1,9 +1,39 @@
 {
   "version": "1.2.6",
-  "commitHash": "0c63cb9",
-  "commitMessage": "feat(caju): rotas somente leitura do app do Diretor e fix Firebird em pedidos-recentes (Closes #48)",
-  "buildTime": "16/12/2026, 08:09:11",
+  "commitHash": "0d94801",
+  "commitMessage": "feat(caju): anexa imagemUrl do Napp (scraped_images) e filtro apenasComImagem em /api/caju/produtos-atendimento",
+  "buildTime": "16/12/2026, 10:42:49",
   "recentCommits": [
+    {
+      "hash": "0d94801",
+      "date": "16/12/2026",
+      "message": "feat(caju): anexa imagemUrl do Napp (scraped_images) e filtro apenasComImagem em /api/caju/produtos-atendimento"
+    },
+    {
+      "hash": "a64f5da",
+      "date": "16/12/2026",
+      "message": "Merge pull request #51 from Edevaldo-Cruz/muse/pdv-busca-equivalentes"
+    },
+    {
+      "hash": "6429df8",
+      "date": "16/12/2026",
+      "message": "feat(pdv): busca principal com equivalentes, fuzzy local zero IA e marcar falta em 1 clique (Issue #49)"
+    },
+    {
+      "hash": "733a1a4",
+      "date": "16/12/2026",
+      "message": "feat(caju): adiciona GET /api/caju/produtos-atendimento com foco em estoque e baixo giro"
+    },
+    {
+      "hash": "6f5988b",
+      "date": "16/12/2026",
+      "message": "feat(crediario): padronizar precos (+20% final 00/50/75) e ativar robo fiscalizador a cada 3 dias"
+    },
+    {
+      "hash": "75d7746",
+      "date": "16/12/2026",
+      "message": "fix(controlados): evitar reset de estado ao confirmar selecao de lote na modal"
+    },
     {
       "hash": "0c63cb9",
       "date": "15/12/2026",
@@ -73,36 +103,6 @@
       "hash": "d94cefd",
       "date": "14/12/2026",
       "message": "Merge pull request #43 from Edevaldo-Cruz/muse/pdv-preco-promocao-escalonada"
-    },
-    {
-      "hash": "cd9d4bc",
-      "date": "14/12/2026",
-      "message": "feat(pdv): editar preco refletindo no Digifarma e corrigir CRUD de promocao escalonada (#41)"
-    },
-    {
-      "hash": "3b1b4e8",
-      "date": "14/12/2026",
-      "message": "feat(escala): adiciona Simulador de Escala 5x2 (EC 141/2026) com auditoria em tempo real e linha do tempo"
-    },
-    {
-      "hash": "d4178f1",
-      "date": "11/12/2026",
-      "message": "build(frontend): atualiza dist com PR #40 (Fase 6 — motores de faltas, oportunidades e equivalentes integrados)"
-    },
-    {
-      "hash": "7df0693",
-      "date": "11/12/2026",
-      "message": "Merge pull request #40 from Edevaldo-Cruz/muse/fase6-motores-integrados"
-    },
-    {
-      "hash": "437c59f",
-      "date": "11/12/2026",
-      "message": "Fase 6 (Issue #36): motores de faltas, oportunidades e equivalentes totalmente integrados (Closes #36)"
-    },
-    {
-      "hash": "4e41fd1",
-      "date": "11/12/2026",
-      "message": "build(frontend): atualiza dist com PR #39 (anti-duplicidade) e PR #38 (iFood Direto Fase 5 UI)"
     }
   ]
 }
