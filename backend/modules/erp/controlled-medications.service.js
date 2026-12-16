@@ -683,43 +683,154 @@ async function searchBuyersUnified(query = '') {
   }
 
   const results = [];
-  const seenKeys = new Set();
+  const keyToIdx = new Map();
+
+  const mergeFields = (target, src) => {
+    const keys = [
+      'code', 'digifarma_cliente_id', 'name', 'cpf', 'rg', 'doc_type', 'doc_number',
+      'rg_issuer', 'rg_uf', 'address', 'neighborhood', 'city', 'uf', 'phone',
+      'sex', 'patient_name', 'patient_age', 'patient_age_unit', 'cid'
+    ];
+    for (const k of keys) {
+      if ((target[k] === undefined || target[k] === null || target[k] === '') && src[k] !== undefined && src[k] !== null && src[k] !== '') {
+        target[k] = src[k];
+      }
+    }
+    if (src.prolonged_use && !target.prolonged_use) target.prolonged_use = true;
+  };
+
   const pushUnique = (item) => {
     const cleanCpf = String(item.cpf || '').replace(/\D/g, '');
+    const cleanDoc = String(item.doc_number || '').replace(/\D/g, '');
     const dgKey = item.digifarma_cliente_id ? `DG:${item.digifarma_cliente_id}` : '';
-    const nameKey = `NM:${String(item.name || '').trim().toUpperCase()}|${String(item.doc_number || '').trim().toUpperCase()}`;
-    if (dgKey && seenKeys.has(dgKey)) return;
-    if (cleanCpf.length === 11 && seenKeys.has(`CPF:${cleanCpf}`)) return;
-    if (seenKeys.has(nameKey)) return;
-    if (dgKey) seenKeys.add(dgKey);
-    if (cleanCpf.length === 11) seenKeys.add(`CPF:${cleanCpf}`);
-    seenKeys.add(nameKey);
-    results.push(item);
+    const cpfKey = cleanCpf.length === 11 ? `CPF:${cleanCpf}` : (cleanDoc.length === 11 ? `CPF:${cleanDoc}` : '');
+    const nameKey = `NM:${String(item.name || '').trim().toUpperCase()}|${cleanDoc || String(item.doc_number || '').trim().toUpperCase()}`;
+
+    const existingIdx =
+      (dgKey && keyToIdx.has(dgKey) ? keyToIdx.get(dgKey) : undefined) ??
+      (cpfKey && keyToIdx.has(cpfKey) ? keyToIdx.get(cpfKey) : undefined) ??
+      (keyToIdx.has(nameKey) ? keyToIdx.get(nameKey) : undefined);
+
+    if (existingIdx !== undefined) {
+      mergeFields(results[existingIdx], item);
+      if (dgKey && !keyToIdx.has(dgKey)) keyToIdx.set(dgKey, existingIdx);
+      if (cpfKey && !keyToIdx.has(cpfKey)) keyToIdx.set(cpfKey, existingIdx);
+      if (!keyToIdx.has(nameKey)) keyToIdx.set(nameKey, existingIdx);
+      return;
+    }
+
+    const idx = results.length;
+    results.push({ ...item });
+    if (dgKey) keyToIdx.set(dgKey, idx);
+    if (cpfKey) keyToIdx.set(cpfKey, idx);
+    keyToIdx.set(nameKey, idx);
   };
 
   for (const lb of localBuyers) pushUnique(lb);
 
-  // Consulta ao vivo na tabela CLIENTES do Digifarma
+  const digits = q.replace(/\D/g, '');
+  const isPureNum = /^\d+$/.test(q);
+  const numVal = isPureNum ? Number(q) : NaN;
+  const canBeId = !isNaN(numVal) && numVal > 0 && numVal <= 2147483647 && digits.length < 8;
+  const qUpper = q.toUpperCase();
+
+  // 1. Consulta ao vivo na tabela PACIENTES do Digifarma (cadastro oficial de controlados/SNGPC)
   try {
     const { queryDigifarma } = require('../../services/digifarma.service');
-    const digits = q.replace(/\D/g, '');
-    const isPureNum = /^\d+$/.test(q);
-    const numVal = isPureNum ? Number(q) : NaN;
-    const canBeId = !isNaN(numVal) && numVal > 0 && numVal <= 2147483647;
-    const qUpper = q.toUpperCase();
+    let pacWhere = '';
+    let pacParams = [];
+    const normCpfSql = "REPLACE(REPLACE(REPLACE(COALESCE(PACI_CPF, ''), '.', ''), '-', ''), ' ', '')";
+    const normRgSql = "REPLACE(REPLACE(REPLACE(COALESCE(PACI_RG, ''), '.', ''), '-', ''), ' ', '')";
+    const normTelSql = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(TELEFONE, ''), '(', ''), ')', ''), '-', ''), ' ', '')";
+    const normCelSql = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(CELULAR, ''), '(', ''), ')', ''), '-', ''), ' ', '')";
 
+    if (digits.length >= 3) {
+      pacWhere = `(${normCpfSql} CONTAINING ? OR ${normRgSql} CONTAINING ? OR ${normTelSql} CONTAINING ? OR ${normCelSql} CONTAINING ? OR UPPER(PACIENTE) CONTAINING ?)`;
+      pacParams = [digits, digits, digits, digits, qUpper];
+    } else if (q.length >= 2) {
+      pacWhere = `(UPPER(PACIENTE) CONTAINING ? OR ${normCpfSql} CONTAINING ? OR ${normRgSql} CONTAINING ?)`;
+      pacParams = [qUpper, qUpper, qUpper];
+    }
+
+    if (pacWhere) {
+      const fbPacientes = await queryDigifarma(`
+        SELECT FIRST 15
+          PACIENTE_ID, PACIENTE, PACI_ENDERECO, PACI_BAIRRO, PACI_CIDADE, PACI_UF,
+          PACI_CPF, PACI_RG, PACI_NASCIMENTO, SEXO, TELEFONE, CELULAR, CLIENTE_ID
+        FROM PACIENTES
+        WHERE ${pacWhere}
+        ORDER BY PACIENTE_ID DESC
+      `, pacParams, 5000);
+
+      for (const p of fbPacientes || []) {
+        const rawCpf = String(p.PACI_CPF || '').trim();
+        const rawRg = String(p.PACI_RG || '').trim();
+        const rgDigits = rawRg.replace(/\D/g, '');
+        const cpfDigits = rawCpf.replace(/\D/g, '');
+        // No Digifarma muitos cadastros salvam o CPF de 11 dígitos dentro de PACI_RG
+        const inferredCpf = cpfDigits.length === 11 ? rawCpf : (rgDigits.length === 11 ? rawRg : rawCpf);
+        const inferredDocType = cpfDigits.length === 11 || (!rawRg && inferredCpf) || rgDigits.length === 11 ? 'CPF' : 'RG';
+        const docNumber = inferredDocType === 'CPF' ? (inferredCpf || rawRg) : (rawRg || rawCpf);
+
+        let ageStr = '';
+        if (p.PACI_NASCIMENTO) {
+          const birth = new Date(p.PACI_NASCIMENTO);
+          if (!isNaN(birth.getTime())) {
+            const now = new Date();
+            let age = now.getFullYear() - birth.getFullYear();
+            const m = now.getMonth() - birth.getMonth();
+            if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age--;
+            if (age >= 0 && age <= 120) ageStr = String(age);
+          }
+        }
+        const rawSex = String(p.SEXO || '').trim().toUpperCase();
+        const sex = rawSex === 'M' || rawSex === '0' ? 'M' : (rawSex === 'F' || rawSex === '1' ? 'F' : '');
+        const phone = String(p.CELULAR || '').trim() || String(p.TELEFONE || '').trim();
+        const cliId = p.CLIENTE_ID && Number(p.CLIENTE_ID) > 0 ? String(p.CLIENTE_ID).trim() : '';
+
+        pushUnique({
+          id: `DGP-${p.PACIENTE_ID}`,
+          code: cliId || String(p.PACIENTE_ID),
+          digifarma_cliente_id: cliId || null,
+          name: String(p.PACIENTE || '').trim(),
+          patient_name: String(p.PACIENTE || '').trim(),
+          patient_age: ageStr,
+          patient_age_unit: 'ANOS',
+          cpf: inferredCpf,
+          rg: rawRg,
+          doc_type: inferredDocType,
+          doc_number: docNumber,
+          rg_issuer: 'SSP',
+          rg_uf: String(p.PACI_UF || 'MG').trim().toUpperCase() || 'MG',
+          address: String(p.PACI_ENDERECO || '').trim(),
+          neighborhood: String(p.PACI_BAIRRO || '').trim(),
+          city: String(p.PACI_CIDADE || 'JUIZ DE FORA').trim() || 'JUIZ DE FORA',
+          uf: String(p.PACI_UF || 'MG').trim().toUpperCase() || 'MG',
+          phone,
+          sex,
+          source: 'DIGIFARMA_PACIENTES'
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 2. Consulta ao vivo na tabela CLIENTES do Digifarma (com normalização de CPF/RG sem pontuação)
+  try {
+    const { queryDigifarma } = require('../../services/digifarma.service');
+    const cliCpfSql = "REPLACE(REPLACE(REPLACE(COALESCE(CLI_CPF, ''), '.', ''), '-', ''), ' ', '')";
+    const cliRgSql = "REPLACE(REPLACE(REPLACE(COALESCE(CLI_RG, ''), '.', ''), '-', ''), ' ', '')";
     let whereSql = '';
     let orderSql = 'ORDER BY CLIENTE ASC';
     let params = [];
     if (canBeId) {
-      whereSql = `(CLIENTE_ID = ? OR CLI_CPF CONTAINING ? OR CLI_RG CONTAINING ? OR CLI_CELULAR CONTAINING ? OR CLI_TELEFONE CONTAINING ?)`;
+      whereSql = `(CLIENTE_ID = ? OR ${cliCpfSql} CONTAINING ? OR ${cliRgSql} CONTAINING ? OR CLI_CELULAR CONTAINING ? OR CLI_TELEFONE CONTAINING ?)`;
       orderSql = `ORDER BY CASE WHEN CLIENTE_ID = ? THEN 0 ELSE 1 END ASC, CLIENTE ASC`;
-      params = [numVal, q, q, q, q, numVal];
+      params = [numVal, digits || q, digits || q, digits || q, digits || q, numVal];
     } else if (digits.length >= 3) {
-      whereSql = `(CLI_CPF CONTAINING ? OR CLI_RG CONTAINING ? OR CLI_CELULAR CONTAINING ? OR CLI_TELEFONE CONTAINING ? OR UPPER(CLIENTE) CONTAINING ?)`;
+      whereSql = `(${cliCpfSql} CONTAINING ? OR ${cliRgSql} CONTAINING ? OR CLI_CELULAR CONTAINING ? OR CLI_TELEFONE CONTAINING ? OR UPPER(CLIENTE) CONTAINING ?)`;
       params = [digits, digits, digits, digits, qUpper];
     } else if (q.length >= 2) {
-      whereSql = `(UPPER(CLIENTE) CONTAINING ? OR CLI_CPF CONTAINING ? OR CLI_RG CONTAINING ?)`;
+      whereSql = `(UPPER(CLIENTE) CONTAINING ? OR ${cliCpfSql} CONTAINING ? OR ${cliRgSql} CONTAINING ?)`;
       params = [qUpper, qUpper, qUpper];
     }
 
@@ -751,8 +862,8 @@ async function searchBuyersUnified(query = '') {
           name: String(c.CLIENTE || '').trim(),
           cpf: cleanCpf,
           rg: cleanRg,
-          doc_type: cleanRg ? 'RG' : (cleanCpf ? 'CPF' : 'RG'),
-          doc_number: cleanRg || cleanCpf,
+          doc_type: cleanCpf ? 'CPF' : (cleanRg ? 'RG' : 'RG'),
+          doc_number: cleanCpf || cleanRg,
           rg_issuer: 'SSP',
           rg_uf: String(c.CLI_UF || 'MG').trim().toUpperCase() || 'MG',
           address: streetParts.join(', '),
@@ -766,6 +877,60 @@ async function searchBuyersUnified(query = '') {
       }
     }
   } catch (_) {}
+
+  // 3. Consulta histórico de receitas no Digifarma (VENDAS_PSICOTROPICOS) para completar órgão/tipo doc/paciente
+  if (digits.length >= 5 || q.length >= 3) {
+    try {
+      const { queryDigifarma } = require('../../services/digifarma.service');
+      const vpDocSql = "REPLACE(REPLACE(REPLACE(COALESCE(COMPRADOR_DOCUMENTO, ''), '.', ''), '-', ''), ' ', '')";
+      const vpWhere = digits.length >= 5
+        ? `(${vpDocSql} CONTAINING ? OR UPPER(COMPRADOR) CONTAINING ?)`
+        : `UPPER(COMPRADOR) CONTAINING ?`;
+      const vpParams = digits.length >= 5 ? [digits, qUpper] : [qUpper];
+
+      const fbVp = await queryDigifarma(`
+        SELECT FIRST 10
+          COMPRADOR, COMPRADOR_DOCUMENTO, TIPO_DOCUMENTO, ORGAO_EXPEDIDOR, ORGAO_UF,
+          PACIENTE, PACIENTE_IDADE, PACIENTE_UNIDADE_IDADE, PACIENTE_SEXO, CID, USO_PROLONGADO
+        FROM VENDAS_PSICOTROPICOS
+        WHERE ${vpWhere}
+          AND COMPRADOR IS NOT NULL AND TRIM(COMPRADOR) <> ''
+        ORDER BY VENDA_NOTA_ID DESC
+      `, vpParams, 4000);
+
+      for (const v of fbVp || []) {
+        const docRaw = String(v.COMPRADOR_DOCUMENTO || '').trim();
+        const docDigits = docRaw.replace(/\D/g, '');
+        const tipoDoc = String(v.TIPO_DOCUMENTO || '').trim();
+        const docType = tipoDoc === '13' || docDigits.length === 11 ? 'CPF' : (tipoDoc === '02' ? 'CNH' : 'RG');
+        const sex = Number(v.PACIENTE_SEXO) === 0 ? 'M' : (Number(v.PACIENTE_SEXO) === 1 ? 'F' : '');
+        pushUnique({
+          id: `DGVP-${docDigits || String(v.COMPRADOR).trim().slice(0, 12)}`,
+          code: '',
+          digifarma_cliente_id: null,
+          name: String(v.COMPRADOR || '').trim(),
+          cpf: docDigits.length === 11 ? docRaw : '',
+          rg: docType !== 'CPF' ? docRaw : '',
+          doc_type: docType,
+          doc_number: docRaw,
+          rg_issuer: String(v.ORGAO_EXPEDIDOR || 'SSP').trim().toUpperCase() || 'SSP',
+          rg_uf: String(v.ORGAO_UF || 'MG').trim().toUpperCase() || 'MG',
+          address: '',
+          neighborhood: '',
+          city: 'JUIZ DE FORA',
+          uf: String(v.ORGAO_UF || 'MG').trim().toUpperCase() || 'MG',
+          phone: '',
+          sex,
+          patient_name: String(v.PACIENTE || '').trim(),
+          patient_age: Number(v.PACIENTE_IDADE) > 0 ? String(v.PACIENTE_IDADE) : '',
+          patient_age_unit: Number(v.PACIENTE_UNIDADE_IDADE) === 1 ? 'MESES' : 'ANOS',
+          cid: String(v.CID || '').trim(),
+          prolonged_use: String(v.USO_PROLONGADO || '').toUpperCase() === 'S',
+          source: 'DIGIFARMA_PSICOTROPICOS'
+        });
+      }
+    } catch (_) {}
+  }
 
   // Também consulta clientes cadastrados localmente em customers
   try {
@@ -803,8 +968,8 @@ async function searchBuyersUnified(query = '') {
   } catch (_) {}
 
   results.sort((a, b) => {
-    const aExact = String(a.code || '') === q || String(a.digifarma_cliente_id || '') === q ? 0 : 1;
-    const bExact = String(b.code || '') === q || String(b.digifarma_cliente_id || '') === q ? 0 : 1;
+    const aExact = String(a.code || '') === q || String(a.digifarma_cliente_id || '') === q || (digits.length >= 8 && String(a.cpf || a.doc_number || '').replace(/\D/g, '') === digits) ? 0 : 1;
+    const bExact = String(b.code || '') === q || String(b.digifarma_cliente_id || '') === q || (digits.length >= 8 && String(b.cpf || b.doc_number || '').replace(/\D/g, '') === digits) ? 0 : 1;
     if (aExact !== bExact) return aExact - bExact;
     return 0;
   });

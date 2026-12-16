@@ -172,6 +172,7 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
   const lotsFirstInputRef = useRef<HTMLInputElement>(null);
   const autoOpenedLotsRef = useRef<Set<string>>(new Set());
   const wasOpenRef = useRef(false);
+  const lastAutoDocLookupRef = useRef<string>('');
 
   const [activeItemIndex, setActiveItemIndex] = useState(0);
   const [recipes, setRecipes] = useState<ControlledRecipeData[]>([]);
@@ -341,6 +342,7 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
       setShowPrescriberList(false);
       setShowBuyerList(false);
       setClientLookupInput('');
+      lastAutoDocLookupRef.current = '';
     } else {
       // Se os itens mudarem enquanto a modal está aberta, preserva o estado já preenchido (lotes, MS, etc.)
       setRecipes(prev =>
@@ -582,8 +584,8 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
   };
 
   const applyIdentifiedBuyer = (b: any) => {
-    const docType = b.doc_type || (b.rg ? 'RG' : (b.cpf ? 'CPF' : 'RG'));
-    const docNum = b.doc_number || b.rg || b.cpf || '';
+    const docType = b.doc_type || (b.cpf ? 'CPF' : (b.rg ? 'RG' : 'RG'));
+    const docNum = b.doc_number || b.cpf || b.rg || '';
     updateCurrentField('buyer_id', b.id || '');
     updateCurrentField('buyer_code', b.code || b.digifarma_cliente_id || '');
     updateCurrentField('buyer_doc_type', docType);
@@ -598,9 +600,55 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
     updateCurrentField('buyer_neighborhood', b.neighborhood || '');
     updateCurrentField('buyer_city', b.city || 'JUIZ DE FORA');
     updateCurrentField('buyer_uf', b.uf || 'MG');
-    if (b.sex) updateCurrentField('patient_sex', b.sex);
+
+    // Preenche também dados do paciente salvos no Digifarma caso ainda estejam em branco
+    const latestRec = recipesRef.current[activeItemIndex];
+    if (!latestRec?.patient_name?.trim() && (b.patient_name || b.name)) {
+      updateCurrentField('patient_name', String(b.patient_name || b.name || '').toUpperCase());
+    }
+    if (!latestRec?.patient_age?.trim() && b.patient_age) {
+      updateCurrentField('patient_age', String(b.patient_age));
+      if (b.patient_age_unit) updateCurrentField('patient_age_unit', b.patient_age_unit);
+    }
+    if (b.sex && !latestRec?.patient_sex) updateCurrentField('patient_sex', b.sex);
+    if (b.cid && !latestRec?.cid) updateCurrentField('cid', b.cid);
+    if (b.prolonged_use && !latestRec?.prolonged_use) updateCurrentField('prolonged_use', true);
     setShowBuyerList(false);
   };
+
+  // Busca automática ao digitar CPF (11 dígitos) ou sair/dar Enter no campo CPF/Documento
+  const lookupBuyerByDocument = useCallback(async (rawDoc: string, force = false) => {
+    const digits = String(rawDoc || '').replace(/\D/g, '');
+    if (digits.length < 5) return;
+    if (!force && lastAutoDocLookupRef.current === digits) return;
+    lastAutoDocLookupRef.current = digits;
+
+    setIsSearchingBuyer(true);
+    try {
+      const res = await fetch(`/api/erp/controlled/buyers?q=${encodeURIComponent(digits)}`);
+      if (!res.ok) return;
+      const json = await res.json();
+      const rows: any[] = json.data || [];
+      if (rows.length === 0) return;
+
+      const exact = rows.find(r =>
+        String(r.cpf || '').replace(/\D/g, '') === digits ||
+        String(r.doc_number || '').replace(/\D/g, '') === digits ||
+        String(r.rg || '').replace(/\D/g, '') === digits
+      );
+      const picked = exact || (rows.length === 1 ? rows[0] : null);
+      if (picked) {
+        applyIdentifiedBuyer(picked);
+        addToast(`Cadastro carregado do Digifarma: ${picked.name}`, 'success', 2200);
+      } else {
+        setBuyersFound(rows);
+        setShowBuyerList(true);
+      }
+    } catch (_) {
+    } finally {
+      setIsSearchingBuyer(false);
+    }
+  }, [activeItemIndex, addToast]);
 
   // Identifica cliente no Digifarma CLIENTES + SQLite ao clicar em IDENTIFICAR ou buscar
   const handleIdentifyClient = async (explicitQuery?: string) => {
@@ -1374,8 +1422,23 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
                       } else {
                         updateCurrentField('buyer_rg', val);
                       }
+                      const d = val.replace(/\D/g, '');
+                      if (d.length === 11) {
+                        lookupBuyerByDocument(d);
+                      }
                     }}
-                    placeholder="Nº do documento"
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !currentRecipe.buyer_name?.trim()) {
+                        e.preventDefault();
+                        lookupBuyerByDocument(currentRecipe.buyer_doc_number || '', true);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!currentRecipe.buyer_name?.trim()) {
+                        lookupBuyerByDocument(currentRecipe.buyer_doc_number || '');
+                      }
+                    }}
+                    placeholder="Nº do documento ou CPF"
                     className="w-full px-2 py-1 text-xs font-mono font-bold bg-white border border-slate-300 rounded focus:outline-none focus:border-slate-700"
                   />
                 </div>
@@ -1451,7 +1514,25 @@ export const ControlledRecipeModal: React.FC<ControlledRecipeModalProps> = ({
                     type="text"
                     inputMode="numeric"
                     value={currentRecipe.buyer_cpf}
-                    onChange={e => updateCurrentField('buyer_cpf', e.target.value)}
+                    onChange={e => {
+                      const val = e.target.value;
+                      updateCurrentField('buyer_cpf', val);
+                      const d = val.replace(/\D/g, '');
+                      if (d.length === 11) {
+                        lookupBuyerByDocument(d);
+                      }
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        lookupBuyerByDocument(currentRecipe.buyer_cpf || '', true);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!currentRecipe.buyer_name?.trim()) {
+                        lookupBuyerByDocument(currentRecipe.buyer_cpf || '');
+                      }
+                    }}
                     placeholder="000.000.000-00"
                     className="w-full px-2 py-1 text-xs font-mono font-bold bg-white border border-slate-300 rounded focus:outline-none focus:border-slate-700"
                   />
