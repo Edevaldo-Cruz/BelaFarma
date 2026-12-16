@@ -2,6 +2,10 @@ const express = require('express');
 const crypto = require('crypto');
 const { createCajuReadonlyService } = require('./services/caju-readonly.service');
 const { createCajuDiretorService } = require('./services/caju-diretor.service');
+const { createCajuClaudioService } = require('./services/caju-claudio.service');
+
+// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50 e #52)
+const ALLOWED_SCOPED_POST_PATHS = new Set(['/faltas-registrar', '/pedidos']);
 
 /**
  * Comparação em tempo constante para evitar timing attacks
@@ -20,10 +24,14 @@ function tokensIguais(recebido, esperado) {
  */
 function criarMiddlewareAuthCaju(getToken = () => process.env.CAJU_READONLY_TOKEN) {
   return (req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const reqPath = String(req.path || '').replace(/\/+$/, '') || '/';
+    const isReadMethod = req.method === 'GET' || req.method === 'HEAD';
+    const isScopedWrite = req.method === 'POST' && ALLOWED_SCOPED_POST_PATHS.has(reqPath);
+
+    if (!isReadMethod && !isScopedWrite) {
       return res.status(405).json({
         sucesso: false,
-        erro: 'API do Caju é estritamente somente leitura (apenas GET).'
+        erro: 'API do Caju é somente leitura (POST permitido apenas em /faltas-registrar e /pedidos).'
       });
     }
 
@@ -55,6 +63,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const router = express.Router();
   const service = deps.service || createCajuReadonlyService(db, deps);
   const diretorService = deps.diretorService || createCajuDiretorService(db, deps);
+  const claudioService = deps.claudioService || createCajuClaudioService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -64,13 +73,14 @@ function createCajuReadonlyRouter(db, deps = {}) {
     res.json({
       sucesso: true,
       modo: 'READ_ONLY',
+      escritaEscopada: ['POST /api/caju/faltas-registrar', 'POST /api/caju/pedidos'],
       timestamp: new Date().toISOString(),
       geradoEm: new Date().toISOString(),
       fonte: 'belafarma_api_caju',
       endpoints: [
         'GET /api/caju/health',
         'GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false',
-        'GET /api/caju/produtos-atendimento?q=<termo>&categoria=TODOS&apenasEmEstoque=true&priorizarBaixoGiro=true&maxVendas90d=&minEstoque=1&limit=30',
+        'GET /api/caju/produtos-atendimento?q=<termo>&categoria=TODOS&apenasEmEstoque=true&apenasComImagem=false&priorizarBaixoGiro=true&maxVendas90d=&minEstoque=1&limit=30',
         'GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS',
         'GET /api/caju/pedidos-recentes?dias=14',
         'GET /api/caju/portais-regras',
@@ -79,7 +89,9 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/fechamentos?dias=7',
         'GET /api/caju/vendas-resumo?dataInicio=YYYY-MM-DD&dataFim=YYYY-MM-DD',
         'GET /api/caju/crediario-resumo',
-        'GET /api/caju/estoque-resumo'
+        'GET /api/caju/estoque-resumo',
+        'POST /api/caju/faltas-registrar',
+        'POST /api/caju/pedidos'
       ]
     });
   });
@@ -114,6 +126,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
       const eans = String(req.query.eans || '').trim();
       const categoria = String(req.query.categoria || 'TODOS').trim();
       const apenasEmEstoque = String(req.query.apenasEmEstoque ?? 'true').toLowerCase() !== 'false';
+      const apenasComImagem = String(req.query.apenasComImagem || '').toLowerCase() === 'true';
       const priorizarBaixoGiro = String(req.query.priorizarBaixoGiro ?? 'true').toLowerCase() !== 'false';
       const maxVendas90d = req.query.maxVendas90d !== undefined && req.query.maxVendas90d !== ''
         ? Number(req.query.maxVendas90d)
@@ -129,6 +142,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         eans,
         categoria,
         apenasEmEstoque,
+        apenasComImagem,
         priorizarBaixoGiro,
         maxVendas90d,
         minEstoque,
@@ -253,6 +267,30 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       console.error('[CajuReadOnly] Erro em /estoque-resumo:', err.message);
       return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 12) Escrita escopada (Issue #50): Claudio registra produto em falta (cadastrado ou não cadastrado)
+  router.post('/faltas-registrar', (req, res) => {
+    try {
+      const dados = claudioService.registrarFaltaClaudio(req.body || {});
+      return res.status(dados.deduplicado ? 200 : 201).json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuClaudio] Erro em POST /faltas-registrar:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 13) Escrita escopada (Issue #52): Claudio envia pedido fechado no WhatsApp para fila do PDV
+  router.post('/pedidos', (req, res) => {
+    try {
+      const dados = claudioService.receberPedidoClaudio(req.body || {});
+      return res.status(dados.duplicado ? 200 : 201).json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuClaudio] Erro em POST /pedidos:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });
 

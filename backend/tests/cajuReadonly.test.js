@@ -85,6 +85,14 @@ function criarDbTeste() {
       paymentMethod TEXT,
       notes TEXT
     );
+    CREATE TABLE scraped_images (
+      ean TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      image_url TEXT NOT NULL,
+      category TEXT,
+      brand TEXT,
+      last_updated TEXT
+    );
   `);
 
   db.prepare(`INSERT INTO belaped_portais (id, nome, ativo, pedido_minimo, senha_portal, usuario_login) VALUES ('dpc', 'DPC', 1, 300, 'SEGREDO_123', 'user@farmacia')`).run();
@@ -94,6 +102,8 @@ function criarDbTeste() {
   db.prepare(`INSERT INTO belaped_cotacoes_reais (ean, fornecedor, preco, disponivel, descricao, updated_at) VALUES ('7893333333333', 'DISTRIMED', 4.5, 1, 'ABSORVENTE SYM NOTURNO 8UN', '2026-12-15')`).run();
   db.prepare(`INSERT INTO shortages (productName, status) VALUES ('DIPIRONA 1G FALTA BALCAO', 'pending')`).run();
   db.prepare(`INSERT INTO orders (id, orderDate, distributor, seller, totalValue, arrivalForecast, status, paymentMethod, notes) VALUES ('ord_1', date('now'), 'DISTRIMED', 'BelaPed', 500, date('now', '+3 days'), 'Pendente', 'Boleto', 'Teste')`).run();
+  db.prepare(`INSERT INTO scraped_images (ean, name, image_url, category) VALUES ('7890000000010', 'HIDRATANTE CORPORAL 200ML', 'https://cdn.napp.com.br/hidratante.jpg', 'PERFUMARIA')`).run();
+  db.prepare(`INSERT INTO scraped_images (ean, name, image_url, category) VALUES ('7899999999999', 'SABONETE LIQUIDO DOVE 250ML', 'https://cdn.napp.com.br/sabonete.jpg', 'PERFUMARIA')`).run();
 
   return db;
 }
@@ -306,6 +316,14 @@ test('Caju ReadOnly API — produtos-atendimento prioriza menor giro em estoque 
     assert.equal(r.body.itens[3].nivelGiro, 'ALTO_GIRO');
     assert.equal(r.body.itens[3].sugerirPrioritario, false);
 
+    // Imagens do Napp (match por nome no id 12 e match por EAN no id 10; sem imagem no 14 e 11)
+    assert.equal(r.body.itens[0].temImagem, true);
+    assert.equal(r.body.itens[0].imagemUrl, 'https://cdn.napp.com.br/sabonete.jpg');
+    assert.equal(r.body.itens[1].temImagem, true);
+    assert.equal(r.body.itens[1].imagemUrl, 'https://cdn.napp.com.br/hidratante.jpg');
+    assert.equal(r.body.itens[2].temImagem, false);
+    assert.equal(r.body.itens[2].imagemUrl, null);
+
     // Garante que dados internos de compra/cotação não vazam neste endpoint
     assert.equal(r.body.itens[0].ultimaCompra, undefined);
     assert.equal(r.body.itens[0].ultimasCotacoesPortais, undefined);
@@ -316,7 +334,14 @@ test('Caju ReadOnly API — produtos-atendimento prioriza menor giro em estoque 
     assert.equal(rBaixo.status, 200);
     assert.deepEqual(rBaixo.body.itens.map(x => x.produtoId), [12, 10]);
 
-    // 3. Busca por termo q=protetor
+    // 3. Filtro apenasComImagem=true retorna apenas itens que têm foto do Napp
+    const rFoto = await requestJson(server, 'GET', '/api/caju/produtos-atendimento?apenasComImagem=true', headers);
+    assert.equal(rFoto.status, 200);
+    assert.equal(rFoto.body.apenasComImagem, true);
+    assert.equal(rFoto.body.totalEncontrados, 2);
+    assert.deepEqual(rFoto.body.itens.map(x => x.produtoId), [12, 10]);
+
+    // 4. Busca por termo q=protetor
     const rBusca = await requestJson(server, 'GET', '/api/caju/produtos-atendimento?q=protetor', headers);
     assert.equal(rBusca.status, 200);
     assert.equal(rBusca.body.itens.length, 1);

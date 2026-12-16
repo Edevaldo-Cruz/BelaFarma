@@ -319,8 +319,69 @@ function createCajuReadonlyService(db, deps = {}) {
   }
 
   /**
+   * Busca URL de imagem do catálogo Napp (tabela scraped_images, somente leitura).
+   * Tenta primeiro por EAN exato; se não achar, tenta pelas 2 primeiras palavras relevantes do nome.
+   */
+  function criarResolvedorImagemNapp() {
+    const porEan = new Map();
+    let stmtNome2 = null;
+    let stmtNome1 = null;
+
+    if (db) {
+      try {
+        const rows = db.prepare(`
+          SELECT ean, image_url
+          FROM scraped_images
+          WHERE image_url IS NOT NULL AND image_url != ''
+        `).all();
+        for (const r of rows) {
+          const e = normEan(r.ean);
+          if (e.length >= 7 && !porEan.has(e)) {
+            porEan.set(e, String(r.image_url).trim());
+          }
+        }
+        stmtNome2 = db.prepare(`
+          SELECT image_url FROM scraped_images
+          WHERE name LIKE ? AND name LIKE ? AND image_url IS NOT NULL AND image_url != ''
+          LIMIT 1
+        `);
+        stmtNome1 = db.prepare(`
+          SELECT image_url FROM scraped_images
+          WHERE name LIKE ? AND image_url IS NOT NULL AND image_url != ''
+          LIMIT 1
+        `);
+      } catch (_) {}
+    }
+
+    return function resolverImagem(item) {
+      if (!db) return null;
+      const ean = normEan(item?.ean);
+      if (ean && porEan.has(ean)) {
+        return porEan.get(ean);
+      }
+      if (!stmtNome2 || !stmtNome1) return null;
+      const words = String(item?.nome || '')
+        .trim()
+        .split(/\s+/)
+        .filter(w => w.length >= 3)
+        .slice(0, 2);
+      try {
+        if (words.length >= 2) {
+          const r = stmtNome2.get(`%${words[0]}%`, `%${words[1]}%`);
+          if (r?.image_url) return String(r.image_url).trim();
+        } else if (words.length === 1) {
+          const r = stmtNome1.get(`%${words[0]}%`);
+          if (r?.image_url) return String(r.image_url).trim();
+        }
+      } catch (_) {}
+      return null;
+    };
+  }
+
+  /**
    * 1B) Consulta produtos para atendimento comercial (WhatsApp),
    *     filtrando estoque disponível e priorizando itens de menor giro.
+   *     Anexa imagem do catálogo Napp (scraped_images) quando disponível.
    *     Retorna apenas campos seguros para o cliente (sem custo/fornecedor/cotações).
    */
   async function consultarProdutosAtendimento({
@@ -328,6 +389,7 @@ function createCajuReadonlyService(db, deps = {}) {
     eans = [],
     categoria = 'TODOS',
     apenasEmEstoque = true,
+    apenasComImagem = false,
     priorizarBaixoGiro = true,
     maxVendas90d = null,
     minEstoque = 1,
@@ -372,26 +434,40 @@ function createCajuReadonlyService(db, deps = {}) {
       return (b.vendas90d - a.vendas90d) || (b.estoque - a.estoque);
     });
 
-    const selecionados = candidatos.slice(0, lim).map(it => {
-      const nivelGiro = classificarNivelGiro(it.vendas90d);
-      return {
-        ean: it.ean,
-        produtoId: it.produtoId,
-        nome: it.nome,
-        categoria: it.categoria,
-        estoque: it.estoque,
-        precoVenda: it.precoVenda,
-        vendas90d: it.vendas90d,
-        nivelGiro,
-        sugerirPrioritario: it.estoque > 0 && it.vendas90d <= 3
-      };
-    });
+    const resolverImagem = criarResolvedorImagemNapp();
+    const selecionados = [];
+    let totalComImagem = 0;
+
+    for (const it of candidatos) {
+      const imagemUrl = resolverImagem(it);
+      if (imagemUrl) totalComImagem += 1;
+      if (apenasComImagem && !imagemUrl) continue;
+      if (selecionados.length < lim) {
+        const nivelGiro = classificarNivelGiro(it.vendas90d);
+        selecionados.push({
+          ean: it.ean,
+          produtoId: it.produtoId,
+          nome: it.nome,
+          categoria: it.categoria,
+          estoque: it.estoque,
+          precoVenda: it.precoVenda,
+          vendas90d: it.vendas90d,
+          nivelGiro,
+          sugerirPrioritario: it.estoque > 0 && it.vendas90d <= 3,
+          temImagem: Boolean(imagemUrl),
+          imagemUrl: imagemUrl || null
+        });
+      } else if (!apenasComImagem) {
+        break;
+      }
+    }
 
     return {
       geradoEm: snap.geradoEm,
-      totalEncontrados: candidatos.length,
+      totalEncontrados: apenasComImagem ? totalComImagem : candidatos.length,
       totalRetornados: selecionados.length,
       priorizarBaixoGiro: Boolean(priorizarBaixoGiro),
+      apenasComImagem: Boolean(apenasComImagem),
       itens: selecionados
     };
   }
