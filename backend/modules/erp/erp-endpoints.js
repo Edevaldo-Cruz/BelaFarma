@@ -107,6 +107,14 @@ const {
   removerPromocaoEscalonada
 } = require('./erp-promotions.service');
 
+// Busca principal do PDV com equivalentes (Issue #49): motor local zero IA,
+// fallback de IA apenas manual (botão) e marcar falta anti-duplicidade.
+const {
+  buscarComEquivalentes,
+  descobrirPrincipioAtivoComIA,
+  marcarFalta
+} = require('./erp-busca-equivalentes.service');
+
 const { createCaderninhoRouter } = require('./caderninho.service');
 const { createRejectedProductsRouter } = require('./rejected-products.service');
 const { createPosologyRouter } = require('./posology.service');
@@ -195,6 +203,63 @@ router.get('/estoque/ruptura-critica', (req, res) => {
   } catch (err) {
     console.error('[Ruptura Crítica API] Erro ao listar ruptura crítica:', err);
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Busca principal do PDV (F1/barra) com equivalentes Referência/Genérico/
+// Similar, tolerância a erro de digitação e ZERO IA (Issue #49).
+// GET /api/erp/products/search-equivalents?q=nogalvina&limit=60
+router.get('/products/search-equivalents', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const resultado = buscarComEquivalentes({
+      query: req.query.q || req.query.query || '',
+      limit: parseInt(req.query.limit, 10) || 60
+    });
+    res.json({ success: true, count: resultado.data.length, ...resultado });
+  } catch (err) {
+    console.error('[PDV Busca Equivalentes] Erro na busca local:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Fallback de IA SOMENTE manual (botão "Descobrir princípio ativo (IA)"):
+// se o local ou o cache de aliases resolver, nenhuma chamada de IA é feita.
+// POST /api/erp/products/search-equivalents/discover-ai { q, limit }
+router.post('/products/search-equivalents/discover-ai', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const resultado = await descobrirPrincipioAtivoComIA({
+      query: req.body?.q || req.body?.query || '',
+      limit: parseInt(req.body?.limit, 10) || 60
+    });
+    res.json({ success: true, count: resultado.data.length, ...resultado });
+  } catch (err) {
+    const status = err.code === 'INVALID_QUERY' ? 400
+      : err.code === 'AI_UNAVAILABLE' ? 503
+      : err.code === 'AI_NOT_FOUND' ? 404
+      : 500;
+    if (status === 500) console.error('[PDV Busca Equivalentes] Erro no fallback de IA:', err);
+    res.status(status).json({ success: false, error: err.message, ai_available: err.code !== 'AI_UNAVAILABLE' });
+  }
+});
+
+// Marcar falta em 1 clique a partir da busca do PDV, sem duplicar falta
+// aberta igual no mesmo dia (grava em shortages, mesmos campos do
+// POST /api/shortages). POST /api/erp/shortages/mark
+router.post('/shortages/mark', (req, res) => {
+  try {
+    const resultado = marcarFalta({
+      productName: req.body?.productName || req.body?.term || '',
+      type: req.body?.type || 'Medicamento',
+      notes: req.body?.notes || null,
+      userName: req.body?.userName || 'PDV'
+    });
+    res.status(resultado.created ? 201 : 200).json({ success: true, ...resultado });
+  } catch (err) {
+    const status = err.code === 'INVALID_QUERY' ? 400 : 500;
+    if (status === 500) console.error('[PDV Busca Equivalentes] Erro ao marcar falta:', err);
+    res.status(status).json({ success: false, error: err.message });
   }
 });
 
