@@ -4818,6 +4818,11 @@ app.post('/api/cards/cron/run', async (req, res) => {
 const { initCrediarioConciliacao } = require('./services/crediario-conciliacao.service.js');
 const crediarioConciliacao = initCrediarioConciliacao(db);
 
+// Robô Fiscalizador de Preços do Crediário (+20% final ,00/,50/,75 a cada 3 dias)
+const { initCrediarioPriceGuardCron } = require('./services/crediario-price-guard.service.js');
+initCrediarioPriceGuardCron(db);
+console.log('🤖 Robô Fiscalizador de Preços do Crediário ativo (+20% final ,00/,50/,75 a cada 3 dias).');
+
 // Belinha ERP - Frente de Caixa (PDV), Produtos, Estoque e Vendas Nativas
 const erpEndpoints = require('./modules/erp/erp-endpoints.js');
 app.use('/api/erp', erpEndpoints);

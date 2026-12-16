@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const security = require('./security');
 const { generatePixBrCode } = require('./utils/pix-brcode');
 const unified = require('./services/crediario-unified.service');
+const priceGuard = require('./services/crediario-price-guard.service');
 
 function createUnifiedCrediarioEndpoints(db, options = {}) {
   const router = express.Router();
@@ -892,6 +893,36 @@ function createUnifiedCrediarioEndpoints(db, options = {}) {
         portalUrl: `${config.publicBaseUrl}/minha-conta/${newToken}`,
         message: 'Novo link do Portal do Cliente gerado!'
       });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.get('/price-guard/status', requireAdminMw, (req, res) => {
+    try {
+      const state = priceGuard.getPriceGuardState(db);
+      res.json({
+        success: true,
+        intervalDays: priceGuard.PRICE_GUARD_INTERVAL_DAYS,
+        isDue: priceGuard.isRunDue(state),
+        state
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  router.post('/price-guard/run', requireAdminMw, async (req, res) => {
+    try {
+      const dryRun = Boolean(req.body?.dryRun);
+      const result = await priceGuard.runCrediarioPriceGuard(db, {
+        execute: !dryRun,
+        trigger: 'manual',
+        backupDir: options.priceGuardBackupDir,
+        fetchRowsFn: options.priceGuardFetchRowsFn,
+        applyFirebirdFn: options.priceGuardApplyFirebirdFn
+      });
+      res.json(result);
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
