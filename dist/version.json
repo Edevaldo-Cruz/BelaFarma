@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "ff1c8ca",
-  "commitMessage": "fix(pdv): remover exibicao e texto de crediario do orcamento no PDV",
-  "buildTime": "16/12/2026, 17:54:24",
+  "commitHash": "dd98afe",
+  "commitMessage": "Merge pull request #54 from Edevaldo-Cruz/muse/claudio-robo-whatsapp-piloto",
+  "buildTime": "17/12/2026, 10:03:28",
   "recentCommits": [
+    {
+      "hash": "dd98afe",
+      "date": "17/12/2026",
+      "message": "Merge pull request #54 from Edevaldo-Cruz/muse/claudio-robo-whatsapp-piloto"
+    },
+    {
+      "hash": "d60155d",
+      "date": "17/12/2026",
+      "message": "feat(claudio): robô piloto de WhatsApp + relatório detalhado para o Antigravity"
+    },
+    {
+      "hash": "b84e68f",
+      "date": "16/12/2026",
+      "message": "perf(pdv): restaurar busca rapida na barra principal e manter equivalentes na busca F2"
+    },
     {
       "hash": "ff1c8ca",
       "date": "16/12/2026",
@@ -88,21 +103,6 @@
       "hash": "93d6894",
       "date": "14/12/2026",
       "message": "docs(agents): adiciona regras obrigatorias de auditoria de algoritmo, testes e analise de consequencias"
-    },
-    {
-      "hash": "ddfae40",
-      "date": "14/12/2026",
-      "message": "build(frontend): atualiza dist com PR #46 (PIX Direto na Conta no PDV, Crediario, Caderninho e Fechamento)"
-    },
-    {
-      "hash": "0c7897f",
-      "date": "14/12/2026",
-      "message": "Merge pull request #46 from Edevaldo-Cruz/muse/pagamentos-pix-direto"
-    },
-    {
-      "hash": "bf7f3a7",
-      "date": "14/12/2026",
-      "message": "feat(pagamentos): nova categoria PIX Direto na Conta no PDV, Crediario, Caderninho e Fechamento (Closes #45)"
     }
   ]
 }
