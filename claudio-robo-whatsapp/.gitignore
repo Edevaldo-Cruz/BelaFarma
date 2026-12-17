@@ -1,0 +1,12 @@
+# Sessão do WhatsApp = credencial. Nunca commitar.
+auth/
+pairing-code.txt
+qr.png
+
+# Filas e histórico contêm conversas e números de clientes. Nunca commitar.
+queue.jsonl
+outbox.jsonl
+history/
+bot.log
+
+node_modules/
