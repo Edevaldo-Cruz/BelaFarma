@@ -5517,19 +5517,13 @@ app.post('/api/whatsapp/secondary/reconnect', async (req, res) => {
   if (!baileysSecondary) return res.status(503).json({ error: 'Serviço Baileys Secundário não disponível.' });
   try {
     await baileysSecondary.disconnect();
-    const fs = require('fs');
-    const sessionDir = baileysSecondary.getStatus().sessionDir;
-    if (sessionDir && fs.existsSync(sessionDir)) {
-      try {
-        fs.rmSync(sessionDir, { recursive: true, force: true });
-        console.log('[Baileys-Secondary] 🧹 Pasta de sessão secundária apagada para forçar novo QR Code.');
-      } catch (err) {
-        console.error('[Baileys-Secondary] Erro ao apagar pasta de sessão secundária no reconnect:', err.message);
-      }
+    if (typeof baileysSecondary.clearSessionContents === 'function') {
+      baileysSecondary.clearSessionContents();
+      console.log('[Baileys-Secondary] 🧹 Arquivos da sessão secundária limpos para gerar novo QR Code.');
     }
-    await new Promise(r => setTimeout(r, 1000));
+    await new Promise(r => setTimeout(r, 800));
     baileysSecondary.connect(db).catch(e => console.error('[Baileys-Secondary] Erro ao reconectar:', e.message));
-    res.json({ success: true, message: 'Sessão secundária resetada e reconexão iniciada! Aguarde o QR Code.' });
+    res.json({ success: true, message: 'Sessão secundária limpa e reconexão iniciada! Aguarde o QR Code.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

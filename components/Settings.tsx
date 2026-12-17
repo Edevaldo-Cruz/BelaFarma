@@ -310,13 +310,12 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
   };
 
   const handleSecondaryReconnect = async () => {
-    if (!confirm('Deseja realmente desconectar a sessão do WhatsApp Secundário (Etiquetas e disparos) e gerar um novo QR Code?')) return;
     setSecondaryReconnecting(true);
     setSecondaryStatus({ connected: false, connecting: true, hasQR: false, qrCode: null });
     try {
       const res = await fetch('/api/whatsapp/secondary/reconnect', { method: 'POST' });
       if (res.ok) {
-        addToast('Sessão Secundária desconectada. Aguardando novo QR Code...', 'success');
+        addToast('Gerando novo QR Code do WhatsApp Secundário...', 'info');
         setTimeout(() => {
           fetchSecondaryStatus();
         }, 2000);
@@ -324,7 +323,7 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
         throw new Error('Failed to reconnect');
       }
     } catch (err) {
-      addToast('Erro ao desconectar sessão secundária.', 'error');
+      addToast('Erro ao gerar novo QR Code do WhatsApp Secundário.', 'error');
     } finally {
       setSecondaryReconnecting(false);
     }
@@ -764,23 +763,23 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
                         </div>
                       </div>
                       <div className="md:col-span-5 flex justify-center pt-2 md:pt-0">
-                        {secondaryStatus?.hasQR && secondaryStatus?.qrCode ? (
-                          <div className="relative p-2 bg-white border-2 border-slate-100 rounded-2xl shadow-md overflow-hidden flex flex-col items-center">
+                        {secondaryStatus?.hasQR && secondaryStatus?.qrCode && String(secondaryStatus.qrCode).startsWith('data:image/') ? (
+                          <div className="relative p-2 bg-white border-2 border-slate-200 rounded-2xl shadow-md overflow-hidden flex flex-col items-center">
                             <div className="absolute left-0 right-0 h-0.5 bg-blue-500 opacity-80 animate-scan z-10" />
-                            <img src={secondaryStatus.qrCode} alt="QR Code Secundário" className="w-32 h-32 object-contain relative" />
-                            <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-1">Aguardando Scanner</span>
+                            <img src={secondaryStatus.qrCode} alt="QR Code Secundário" className="w-40 h-40 object-contain relative" />
+                            <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mt-1">Escaneie no WhatsApp</span>
                           </div>
                         ) : (
-                          <div className="w-32 h-32 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center p-4 text-center text-slate-400 bg-slate-50 gap-1.5">
+                          <div className="w-40 h-40 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center p-3 text-center text-slate-500 bg-slate-50 gap-1.5">
                             {secondaryStatus?.error ? (
                               <>
-                                <span className="text-red-500 text-[8px] font-black uppercase tracking-widest leading-tight">Erro</span>
-                                <span className="text-[7px] text-red-400 leading-tight break-all">{secondaryStatus.error}</span>
+                                <span className="text-red-600 text-[10px] font-black uppercase tracking-wide leading-tight">Atenção</span>
+                                <span className="text-[10px] text-red-500 leading-snug">{secondaryStatus.error}</span>
                               </>
                             ) : (
                               <>
                                 <RefreshCw className="w-6 h-6 animate-spin text-slate-300" />
-                                <span className="text-[8px] font-black uppercase tracking-widest leading-tight">Carregando...</span>
+                                <span className="text-[10px] font-bold text-slate-400">Aguardando QR...</span>
                               </>
                             )}
                           </div>

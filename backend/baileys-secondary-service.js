@@ -44,6 +44,20 @@ function loadBaileys() {
   }
 }
 
+function clearSessionContents(dir = SESSION_DIR) {
+  if (!dir || !fs.existsSync(dir)) return;
+  // Em volumes Docker no Linux, rmSync no diretório-raiz (mountpoint) falha com EBUSY.
+  // Apagar apenas os arquivos/subpastas internos limpa a sessão com segurança.
+  for (const entry of fs.readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    try {
+      fs.rmSync(full, { recursive: true, force: true });
+    } catch (e) {
+      console.warn(`[Baileys-Secondary] Aviso ao remover ${entry}:`, e.message);
+    }
+  }
+}
+
 // ──────────────────────────────────────────────────────────
 // CONNECT — inicia ou reconecta a sessão
 // ──────────────────────────────────────────────────────────
@@ -107,16 +121,14 @@ async function connect(db) {
         isConnecting = false; // Libera a trava — já temos um socket ativo esperando scan
         lastError    = null;  // Limpa erro anterior — QR foi gerado com sucesso
         console.log('[Baileys-Secondary] 📲 QR Code gerado! Escaneie pelo WhatsApp Secundário.');
-        lastQR = qr;
         try {
           const QRCode = require('qrcode');
-          const dataUrl = await QRCode.toDataURL(qr);
-          // Só substitui se o QR atual ainda é o mesmo (evita race condition)
-          if (lastQR === qr) {
-            lastQR = dataUrl;
-          }
+          const dataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+          lastQR = dataUrl;
         } catch (e) {
-          console.warn('[Baileys-Secondary] Falha ao converter QR para base64, usando raw:', e.message);
+          console.warn('[Baileys-Secondary] Falha ao converter QR para base64:', e.message);
+          lastError = `Falha ao gerar imagem do QR Code: ${e.message}`;
+          lastQR = null;
         }
       }
 
@@ -177,9 +189,9 @@ async function connect(db) {
         } catch (e) {}
 
         if (isLoggedOut) {
-          console.warn('[Baileys-Secondary] 🧹 Sessão desvinculada pelo usuário (loggedOut). Apagando pasta de sessão. Aguardando novo pareamento manual.');
-          try { fs.rmSync(SESSION_DIR, { recursive: true, force: true }); } catch(e) {}
-          lastError = 'Desconectado (loggedOut). Gere novo QR Code na tela para conectar.';
+          console.warn('[Baileys-Secondary] 🧹 Sessão desvinculada pelo usuário (loggedOut). Limpando arquivos da sessão. Aguardando novo pareamento manual.');
+          clearSessionContents(SESSION_DIR);
+          lastError = 'Desconectado (loggedOut). Clique em Gerar QR para conectar novamente.';
           lastQR = null;
           isConnecting = false;
           if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -558,6 +570,7 @@ async function sendDirectImageUrl(jidOrNumber, imageUrl, caption = '') {
 module.exports = {
   connect,
   disconnect,
+  clearSessionContents,
   getStatus,
   sendTextToGroup,
   sendImageToGroup,
