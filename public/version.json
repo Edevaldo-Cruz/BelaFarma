@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "34ba8df",
-  "commitMessage": "build(frontend): atualiza dist com painel da Ponte Claudio (Configuracoes)",
-  "buildTime": "17/12/2026, 13:46:21",
+  "commitHash": "9906054",
+  "commitMessage": "feat(claudio): trava obrigatoria de estoque, variacao de emojis e long-polling (?waitMs) no inbox",
+  "buildTime": "17/12/2026, 15:23:42",
   "recentCommits": [
+    {
+      "hash": "9906054",
+      "date": "17/12/2026",
+      "message": "feat(claudio): trava obrigatoria de estoque, variacao de emojis e long-polling (?waitMs) no inbox"
+    },
+    {
+      "hash": "8489ad3",
+      "date": "17/12/2026",
+      "message": "build(frontend): atualiza dist com fix do QR Code do WhatsApp Secundario"
+    },
+    {
+      "hash": "e9420de",
+      "date": "17/12/2026",
+      "message": "fix(whatsapp): corrige EBUSY ao limpar sessao secundaria no Docker, QR base64 e botao Gerar QR"
+    },
     {
       "hash": "34ba8df",
       "date": "17/12/2026",
@@ -88,21 +103,6 @@
       "hash": "0c63cb9",
       "date": "15/12/2026",
       "message": "feat(caju): rotas somente leitura do app do Diretor e fix Firebird em pedidos-recentes (Closes #48)"
-    },
-    {
-      "hash": "71da8f6",
-      "date": "15/12/2026",
-      "message": "feat(caju): adiciona API somente leitura /api/caju para cotacoes na nuvem"
-    },
-    {
-      "hash": "b884712",
-      "date": "15/12/2026",
-      "message": "build(frontend): atualiza dist com PR #47 (correcoes inventario rotativo)"
-    },
-    {
-      "hash": "0645a32",
-      "date": "15/12/2026",
-      "message": "Merge pull request #47 from Edevaldo-Cruz/muse/inventario-correcoes"
     }
   ]
 }
