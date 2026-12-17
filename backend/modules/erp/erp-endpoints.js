@@ -311,6 +311,36 @@ router.patch('/pedidos-atendimento/:id/status', (req, res) => {
   }
 });
 
+// Chamados de intervenção humana (Claudio -> Equipe PDV)
+router.get('/claudio-chamados', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const dados = claudioPedidosService.listarChamadosHumanos({
+      status: req.query.status || 'abertos',
+      limit: req.query.limit || 40
+    });
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    console.error('[PDV Chamados Claudio] Erro ao listar chamados:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/claudio-chamados/:id/status', (req, res) => {
+  try {
+    const chamado = claudioPedidosService.atualizarStatusChamadoHumano(req.params.id, {
+      status: req.body?.status,
+      operador: req.body?.operador || req.user?.name || 'Operador PDV',
+      observacao: req.body?.observacao || ''
+    });
+    res.json({ success: true, chamado });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('[PDV Chamados Claudio] Erro ao atualizar chamado:', err.message);
+    res.status(status).json({ success: false, error: err.message });
+  }
+});
+
 router.get('/products/:code', async (req, res) => {
   try {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

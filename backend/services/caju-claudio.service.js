@@ -131,6 +131,26 @@ function ensureClaudioSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_pedidos_atend_status ON pedidos_atendimento(status, recebido_em DESC);
     CREATE INDEX IF NOT EXISTS idx_pedidos_atend_itens_ped ON pedidos_atendimento_itens(pedido_id);
     CREATE INDEX IF NOT EXISTS idx_pedidos_atend_hist_ped ON pedidos_atendimento_historico(pedido_id);
+
+    CREATE TABLE IF NOT EXISTS claudio_chamados_humanos (
+      id TEXT PRIMARY KEY,
+      chamado_externo_id TEXT UNIQUE,
+      reply_jid TEXT,
+      cliente_nome TEXT NOT NULL,
+      cliente_telefone TEXT,
+      motivo TEXT NOT NULL,
+      resumo TEXT NOT NULL,
+      ultima_mensagem TEXT,
+      prioridade TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'aberto',
+      operador TEXT,
+      observacao_resolucao TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL,
+      resolvido_em TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_claudio_chamados_status ON claudio_chamados_humanos(status, criado_em DESC);
   `);
 }
 
@@ -731,13 +751,194 @@ function createCajuClaudioService(db, deps = {}) {
     return obterPedidoAtendimento(pedidoId);
   }
 
+  /**
+   * Intervenção humana solicitada pelo Claudio (ex.: enviar foto de produto, dúvida clínica/farmacêutico,
+   * comprovante Pix, receita controlada ou pedido expresso de atendente).
+   */
+  function criarChamadoHumano(body = {}) {
+    if (!db) throw criarErro(500, 'Banco de dados indisponível.');
+    if (!body || typeof body !== 'object') {
+      throw criarErro(400, 'Corpo JSON obrigatório.');
+    }
+
+    const chamadoExternoId = body.chamadoExternoId ? String(body.chamadoExternoId).trim().slice(0, 120) : null;
+    if (chamadoExternoId) {
+      const dup = db.prepare('SELECT * FROM claudio_chamados_humanos WHERE chamado_externo_id = ? LIMIT 1').get(chamadoExternoId);
+      if (dup) {
+        return {
+          chamadoId: dup.id,
+          duplicado: true,
+          status: dup.status,
+          motivo: dup.motivo,
+          criadoEm: dup.criado_em
+        };
+      }
+    }
+
+    const MOTIVOS_VALIDOS = new Set([
+      'foto_produto',
+      'farmaceutico',
+      'comprovante_pix',
+      'receita',
+      'cliente_pediu',
+      'estoque_divergente',
+      'outro'
+    ]);
+
+    const motivoRaw = String(body.motivo || 'outro').trim().toLowerCase();
+    const motivo = MOTIVOS_VALIDOS.has(motivoRaw) ? motivoRaw : 'outro';
+    const resumo = String(body.resumo || '').trim();
+    if (resumo.length < 3 || resumo.length > 500) {
+      throw criarErro(400, 'Campo "resumo" é obrigatório (3 a 500 caracteres).');
+    }
+
+    const clienteNome = String(body.clienteNome || 'Cliente WhatsApp').trim().slice(0, 120) || 'Cliente WhatsApp';
+    const clienteTelefone = String(body.clienteTelefone || '').trim().slice(0, 30) || null;
+    const replyJid = String(body.replyJid || '').trim().slice(0, 120) || null;
+    const ultimaMensagem = String(body.ultimaMensagem || '').trim().slice(0, 500) || null;
+    const prioridade = String(body.prioridade || 'normal').trim().toLowerCase() === 'alta' ? 'alta' : 'normal';
+
+    const now = nowFn().toISOString();
+    const id = `ch_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+    db.prepare(`
+      INSERT INTO claudio_chamados_humanos (
+        id, chamado_externo_id, reply_jid, cliente_nome, cliente_telefone,
+        motivo, resumo, ultima_mensagem, prioridade, status, criado_em, atualizado_em
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'aberto', ?, ?)
+    `).run(
+      id,
+      chamadoExternoId,
+      replyJid,
+      clienteNome,
+      clienteTelefone,
+      motivo,
+      resumo,
+      ultimaMensagem,
+      prioridade,
+      now,
+      now
+    );
+
+    return {
+      chamadoId: id,
+      duplicado: false,
+      status: 'aberto',
+      motivo,
+      prioridade,
+      criadoEm: now
+    };
+  }
+
+  function listarChamadosHumanos({ status = 'abertos', limit = 40 } = {}) {
+    if (!db) return { abertosCount: 0, emAtendimentoCount: 0, chamados: [] };
+    const lim = Math.max(1, Math.min(100, Number(limit) || 40));
+    const filtro = String(status || 'abertos').trim().toLowerCase();
+
+    let where = '1=1';
+    const params = [];
+    if (filtro === 'abertos') {
+      where = "status IN ('aberto', 'em_atendimento')";
+    } else if (['aberto', 'em_atendimento', 'resolvido'].includes(filtro)) {
+      where = 'status = ?';
+      params.push(filtro);
+    }
+
+    const rows = db.prepare(`
+      SELECT *
+      FROM claudio_chamados_humanos
+      WHERE ${where}
+      ORDER BY
+        CASE WHEN status = 'aberto' THEN 0 WHEN status = 'em_atendimento' THEN 1 ELSE 2 END ASC,
+        CASE WHEN prioridade = 'alta' THEN 0 ELSE 1 END ASC,
+        criado_em DESC
+      LIMIT ?
+    `).all(...params, lim);
+
+    const counts = db.prepare(`
+      SELECT
+        SUM(CASE WHEN status = 'aberto' THEN 1 ELSE 0 END) AS abertos,
+        SUM(CASE WHEN status = 'em_atendimento' THEN 1 ELSE 0 END) AS em_atendimento
+      FROM claudio_chamados_humanos
+    `).get();
+
+    return {
+      abertosCount: Number(counts?.abertos || 0),
+      emAtendimentoCount: Number(counts?.em_atendimento || 0),
+      chamados: rows.map(r => ({
+        id: r.id,
+        chamadoExternoId: r.chamado_externo_id,
+        replyJid: r.reply_jid,
+        clienteNome: r.cliente_nome,
+        clienteTelefone: r.cliente_telefone,
+        motivo: r.motivo,
+        resumo: r.resumo,
+        ultimaMensagem: r.ultima_mensagem,
+        prioridade: r.prioridade,
+        status: r.status,
+        operador: r.operador,
+        observacaoResolucao: r.observacao_resolucao,
+        criadoEm: r.criado_em,
+        atualizadoEm: r.atualizado_em,
+        resolvidoEm: r.resolvido_em
+      }))
+    };
+  }
+
+  function atualizarStatusChamadoHumano(id, { status, operador = 'Operador PDV', observacao = '' } = {}) {
+    if (!db) throw criarErro(500, 'Banco de dados indisponível.');
+    const cid = String(id || '').trim();
+    const nextStatus = String(status || '').trim().toLowerCase();
+    if (!['em_atendimento', 'resolvido'].includes(nextStatus)) {
+      throw criarErro(400, 'Status inválido. Use "em_atendimento" ou "resolvido".');
+    }
+
+    const atual = db.prepare('SELECT * FROM claudio_chamados_humanos WHERE id = ?').get(cid);
+    if (!atual) throw criarErro(404, 'Chamado não encontrado.');
+
+    const op = String(operador || 'Operador PDV').trim().slice(0, 80) || 'Operador PDV';
+    const obs = String(observacao || '').trim().slice(0, 300) || null;
+    const agora = nowFn().toISOString();
+
+    db.prepare(`
+      UPDATE claudio_chamados_humanos
+      SET status = ?,
+          operador = ?,
+          observacao_resolucao = COALESCE(?, observacao_resolucao),
+          atualizado_em = ?,
+          resolvido_em = CASE WHEN ? = 'resolvido' THEN ? ELSE resolvido_em END
+      WHERE id = ?
+    `).run(nextStatus, op, obs, agora, nextStatus, agora, cid);
+
+    const updated = db.prepare('SELECT * FROM claudio_chamados_humanos WHERE id = ?').get(cid);
+    return {
+      id: updated.id,
+      replyJid: updated.reply_jid,
+      clienteNome: updated.cliente_nome,
+      clienteTelefone: updated.cliente_telefone,
+      motivo: updated.motivo,
+      resumo: updated.resumo,
+      ultimaMensagem: updated.ultima_mensagem,
+      prioridade: updated.prioridade,
+      status: updated.status,
+      operador: updated.operador,
+      observacaoResolucao: updated.observacao_resolucao,
+      criadoEm: updated.criado_em,
+      atualizadoEm: updated.atualizado_em,
+      resolvidoEm: updated.resolvido_em
+    };
+  }
+
   return {
     ensureClaudioSchema,
     registrarFaltaClaudio,
     receberPedidoClaudio,
     listarPedidosAtendimento,
     obterPedidoAtendimento,
-    atualizarStatusPedido
+    atualizarStatusPedido,
+    criarChamadoHumano,
+    listarChamadosHumanos,
+    atualizarStatusChamadoHumano
   };
 }
 

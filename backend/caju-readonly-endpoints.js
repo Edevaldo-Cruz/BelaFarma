@@ -5,8 +5,13 @@ const { createCajuDiretorService } = require('./services/caju-diretor.service');
 const { createCajuClaudioService } = require('./services/caju-claudio.service');
 const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52 e Ponte WhatsApp)
-const ALLOWED_SCOPED_POST_PATHS = new Set(['/faltas-registrar', '/pedidos', '/whatsapp/outbox']);
+// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52, Ponte WhatsApp e Chamado Humano)
+const ALLOWED_SCOPED_POST_PATHS = new Set([
+  '/faltas-registrar',
+  '/pedidos',
+  '/whatsapp/outbox',
+  '/atendimento/chamar-humano'
+]);
 
 /**
  * Comparação em tempo constante para evitar timing attacks
@@ -78,7 +83,8 @@ function createCajuReadonlyRouter(db, deps = {}) {
       escritaEscopada: [
         'POST /api/caju/faltas-registrar',
         'POST /api/caju/pedidos',
-        'POST /api/caju/whatsapp/outbox'
+        'POST /api/caju/whatsapp/outbox',
+        'POST /api/caju/atendimento/chamar-humano'
       ],
       timestamp: new Date().toISOString(),
       geradoEm: new Date().toISOString(),
@@ -99,6 +105,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/whatsapp/status',
         'GET /api/caju/whatsapp/inbox?status=novo&limit=30',
         'POST /api/caju/whatsapp/outbox',
+        'POST /api/caju/atendimento/chamar-humano',
         'POST /api/caju/faltas-registrar',
         'POST /api/caju/pedidos'
       ]
@@ -335,6 +342,18 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('[ClaudioBridge] Erro em POST /whatsapp/outbox:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 15) Sinal de intervenção humana no PDV (foto de produto, farmacêutico, Pix, receita, etc.)
+  router.post('/atendimento/chamar-humano', (req, res) => {
+    try {
+      const dados = claudioService.criarChamadoHumano(req.body || {});
+      return res.status(dados.duplicado ? 200 : 201).json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuClaudio] Erro em POST /atendimento/chamar-humano:', err.message);
       return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });

@@ -69,6 +69,17 @@ function subirAppTeste(db) {
         res.status(err.statusCode || 500).json({ success: false, error: err.message });
       }
     });
+    app.get('/api/erp/claudio-chamados', (req, res) => {
+      res.json({ success: true, ...claudioService.listarChamadosHumanos({ status: req.query.status || 'abertos' }) });
+    });
+    app.patch('/api/erp/claudio-chamados/:id/status', (req, res) => {
+      try {
+        const chamado = claudioService.atualizarStatusChamadoHumano(req.params.id, req.body || {});
+        res.json({ success: true, chamado });
+      } catch (err) {
+        res.status(err.statusCode || 500).json({ success: false, error: err.message });
+      }
+    });
 
     const server = http.createServer(app);
     server.listen(0, '127.0.0.1', () => {
@@ -297,6 +308,65 @@ test('Issue #52 — POST /api/caju/pedidos (valido, idempotencia, divergencias, 
     const filaFinal = await reqJson(baseUrl, '/api/erp/pedidos-atendimento?status=ativos');
     assert.equal(filaFinal.body.novosCount, 0);
     assert.equal(filaFinal.body.ativosCount, 1);
+  } finally {
+    server.close();
+    db.close();
+  }
+});
+
+test('Chamado humano — POST /api/caju/atendimento/chamar-humano acende banner e operador assume/resolve', async () => {
+  const db = criarDbClaudioTeste();
+  const { server, baseUrl } = await subirAppTeste(db);
+  try {
+    const ch1 = await reqJson(baseUrl, '/api/caju/atendimento/chamar-humano', {
+      method: 'POST',
+      headers: { 'X-Caju-Token': VALID_TOKEN },
+      body: {
+        chamadoExternoId: 'ch-foto-gelatina-1',
+        replyJid: '998877@lid',
+        clienteNome: 'Cliente Gelatina',
+        motivo: 'foto_produto',
+        resumo: 'Cliente pediu foto das gelatinas capilares',
+        ultimaMensagem: 'tem foto delas?',
+        prioridade: 'alta'
+      }
+    });
+    assert.equal(ch1.status, 201);
+    assert.equal(ch1.body.duplicado, false);
+    assert.equal(ch1.body.status, 'aberto');
+
+    // Idempotência
+    const chDup = await reqJson(baseUrl, '/api/caju/atendimento/chamar-humano', {
+      method: 'POST',
+      headers: { 'X-Caju-Token': VALID_TOKEN },
+      body: {
+        chamadoExternoId: 'ch-foto-gelatina-1',
+        resumo: 'Cliente pediu foto das gelatinas capilares'
+      }
+    });
+    assert.equal(chDup.status, 200);
+    assert.equal(chDup.body.duplicado, true);
+
+    const list1 = await reqJson(baseUrl, '/api/erp/claudio-chamados?status=abertos');
+    assert.equal(list1.body.abertosCount, 1);
+
+    const assumir = await reqJson(baseUrl, `/api/erp/claudio-chamados/${ch1.body.chamadoId}/status`, {
+      method: 'PATCH',
+      body: { status: 'em_atendimento', operador: 'Edevaldo' }
+    });
+    assert.equal(assumir.status, 200);
+    assert.equal(assumir.body.chamado.status, 'em_atendimento');
+
+    const list2 = await reqJson(baseUrl, '/api/erp/claudio-chamados?status=abertos');
+    assert.equal(list2.body.abertosCount, 0);
+    assert.equal(list2.body.emAtendimentoCount, 1);
+
+    const resolver = await reqJson(baseUrl, `/api/erp/claudio-chamados/${ch1.body.chamadoId}/status`, {
+      method: 'PATCH',
+      body: { status: 'resolvido', operador: 'Edevaldo' }
+    });
+    assert.equal(resolver.status, 200);
+    assert.equal(resolver.body.chamado.status, 'resolvido');
   } finally {
     server.close();
     db.close();

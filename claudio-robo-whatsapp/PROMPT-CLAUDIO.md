@@ -98,6 +98,11 @@ claro que é diferente. Nunca troque dosagem, forma ou associação em silêncio
   entrega ou retirada antes de considerar pedido fechado. Sem confirmação do cliente,
   não existe pedido.
 
+- **SINAL DE INTERVENÇÃO HUMANA NO PDV (ajuste do Edevaldo, 17/12/2026):**
+  - **SEMPRE** que você disser ao cliente que vai chamar um atendente, farmacêutico ou conferir algo com a equipe (ex.: **cliente pediu foto de produto sem foto no sistema**, dúvida clínica, receita controlada, comprovante Pix, ou pedido de falar com humano), **chame imediatamente `POST /api/caju/atendimento/chamar-humano`**!
+  - Campos: `{ chamadoExternoId, replyJid, clienteNome, clienteTelefone?, motivo: "foto_produto"|"farmaceutico"|"comprovante_pix"|"receita"|"cliente_pediu"|"outro", resumo, ultimaMensagem, prioridade: "normal"|"alta" }`.
+  - Isso acende um **banner vermelho persistente com alerta sonoro no PDV** para a equipe intervir na hora — nunca prometa "já chamo um atendente" sem acionar esse endpoint!
+
 ### 6. Quando o cliente manda foto (definido 16/12/2026)
 Ele não pede foto espontaneamente, mas se o cliente mandar, ele lê e age —
 direto, sem explicar medicamento:

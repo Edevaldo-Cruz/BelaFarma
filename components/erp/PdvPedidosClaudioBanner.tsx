@@ -79,6 +79,31 @@ export interface PedidoAtendimento {
   historico: PedidoAtendimentoHistorico[];
 }
 
+export interface ChamadoHumano {
+  id: string;
+  replyJid: string | null;
+  clienteNome: string;
+  clienteTelefone: string | null;
+  motivo: string;
+  resumo: string;
+  ultimaMensagem: string | null;
+  prioridade: 'normal' | 'alta';
+  status: 'aberto' | 'em_atendimento' | 'resolvido';
+  operador: string | null;
+  observacaoResolucao: string | null;
+  criadoEm: string;
+}
+
+const MOTIVO_CHAMADO_LABEL: Record<string, string> = {
+  foto_produto: 'Foto de produto',
+  farmaceutico: 'Dúvida clínica / Farmacêutico',
+  comprovante_pix: 'Conferir comprovante Pix',
+  receita: 'Receita / Controlado',
+  cliente_pediu: 'Cliente pediu atendente',
+  estoque_divergente: 'Divergência de estoque',
+  outro: 'Atendimento humano'
+};
+
 interface PdvPedidosClaudioBannerProps {
   operatorName: string;
   onLoadPedidoToCart: (pedido: PedidoAtendimento) => void;
@@ -136,6 +161,9 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
   const [pedidos, setPedidos] = useState<PedidoAtendimento[]>([]);
   const [novosCount, setNovosCount] = useState(0);
   const [ativosCount, setAtivosCount] = useState(0);
+  const [chamados, setChamados] = useState<ChamadoHumano[]>([]);
+  const [chamadosAbertosCount, setChamadosAbertosCount] = useState(0);
+  const [isChamadosModalOpen, setIsChamadosModalOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ativos' | 'novo' | 'todos'>('ativos');
   const [selectedPedidoId, setSelectedPedidoId] = useState<string | null>(null);
@@ -154,37 +182,59 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
   });
 
   const knownNewIdsRef = useRef<Set<string>>(new Set());
+  const knownChamadoIdsRef = useRef<Set<string>>(new Set());
   const firstLoadRef = useRef<boolean>(true);
 
   const fetchPedidos = useCallback(async (filterOverride?: 'ativos' | 'novo' | 'todos') => {
     const filtro = filterOverride || (isModalOpen ? statusFilter : 'ativos');
     try {
       setIsLoading(true);
-      const res = await fetch(`/api/erp/pedidos-atendimento?status=${encodeURIComponent(filtro)}&limit=50`, {
-        cache: 'no-store'
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      if (!json.success) return;
+      const [res, chRes] = await Promise.all([
+        fetch(`/api/erp/pedidos-atendimento?status=${encodeURIComponent(filtro)}&limit=50`, {
+          cache: 'no-store'
+        }),
+        fetch('/api/erp/claudio-chamados?status=abertos&limit=30', {
+          cache: 'no-store'
+        })
+      ]);
 
-      const list: PedidoAtendimento[] = Array.isArray(json.pedidos) ? json.pedidos : [];
-      setPedidos(list);
-      setNovosCount(Number(json.novosCount || 0));
-      setAtivosCount(Number(json.ativosCount || 0));
-
-      const currentNewIds = new Set(list.filter(p => p.status === 'novo').map(p => p.id));
       let hasBrandNew = false;
-      currentNewIds.forEach(id => {
-        if (!knownNewIdsRef.current.has(id)) {
-          hasBrandNew = true;
+
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) {
+          const list: PedidoAtendimento[] = Array.isArray(json.pedidos) ? json.pedidos : [];
+          setPedidos(list);
+          setNovosCount(Number(json.novosCount || 0));
+          setAtivosCount(Number(json.ativosCount || 0));
+
+          const currentNewIds = new Set(list.filter(p => p.status === 'novo').map(p => p.id));
+          currentNewIds.forEach(id => {
+            if (!knownNewIdsRef.current.has(id)) hasBrandNew = true;
+          });
+          knownNewIdsRef.current = currentNewIds;
         }
-      });
+      }
+
+      if (chRes.ok) {
+        const chJson = await chRes.json();
+        if (chJson.success) {
+          const chList: ChamadoHumano[] = Array.isArray(chJson.chamados) ? chJson.chamados : [];
+          setChamados(chList);
+          setChamadosAbertosCount(Number(chJson.abertosCount || 0));
+
+          const currentChIds = new Set(chList.filter(c => c.status === 'aberto').map(c => c.id));
+          currentChIds.forEach(id => {
+            if (!knownChamadoIdsRef.current.has(id)) hasBrandNew = true;
+          });
+          knownChamadoIdsRef.current = currentChIds;
+        }
+      }
 
       if (!firstLoadRef.current && hasBrandNew && soundEnabled) {
         playShortChime();
       }
       firstLoadRef.current = false;
-      knownNewIdsRef.current = currentNewIds;
     } catch (_) {
       // Polling silencioso: nunca trava o caixa
     } finally {
@@ -268,8 +318,77 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
     return null;
   };
 
+  const handleUpdateChamadoStatus = async (chamado: ChamadoHumano, nextStatus: 'em_atendimento' | 'resolvido') => {
+    setIsUpdating(true);
+    try {
+      const res = await fetch(`/api/erp/claudio-chamados/${encodeURIComponent(chamado.id)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: nextStatus,
+          operador: operatorName || 'Operador PDV'
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        onNotify(json.error || 'Erro ao atualizar chamado.', 'error');
+        return;
+      }
+      await fetchPedidos();
+      onNotify(
+        nextStatus === 'em_atendimento'
+          ? `Você assumiu o atendimento de ${chamado.clienteNome}!`
+          : `Chamado de ${chamado.clienteNome} marcado como resolvido.`,
+        'success'
+      );
+    } catch {
+      onNotify('Erro de rede ao atualizar chamado.', 'error');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const primeiroChamadoAberto = chamados.find(c => c.status === 'aberto') || null;
+
   return (
     <>
+      {/* BANNER VERMELHO PERSISTENTE: INTERVENÇÃO HUMANA NECESSÁRIA NO WHATSAPP */}
+      {chamadosAbertosCount > 0 && (
+        <div className="bg-rose-600 text-white px-3 py-1.5 border-b-2 border-rose-800 flex items-center justify-between gap-2 shrink-0 shadow-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 animate-pulse text-amber-300" />
+            <span className="text-xs font-black truncate">
+              {chamadosAbertosCount === 1 && primeiroChamadoAberto ? (
+                <>
+                  Intervenção no WhatsApp ({MOTIVO_CHAMADO_LABEL[primeiroChamadoAberto.motivo] || 'Atendimento'}) —{' '}
+                  {primeiroChamadoAberto.clienteNome}: {primeiroChamadoAberto.resumo}
+                </>
+              ) : (
+                <>{chamadosAbertosCount} atendimentos no WhatsApp aguardando intervenção humana</>
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? 'Silenciar alerta sonoro' : 'Ativar alerta sonoro'}
+              className="p-1 rounded bg-rose-800/60 hover:bg-rose-800 text-white cursor-pointer"
+            >
+              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsChamadosModalOpen(true)}
+              className="px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 text-rose-800 text-xs font-black cursor-pointer flex items-center gap-1"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Atender agora</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* BANNER PERSISTENTE NO TOPO DO PDV QUANDO HÁ PEDIDO NOVO */}
       {novosCount > 0 ? (
         <div className="bg-amber-500 text-slate-950 px-3 py-1.5 border-b-2 border-amber-700 flex items-center justify-between gap-2 shrink-0 shadow-sm">
@@ -745,6 +864,109 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
                   </>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CHAMADOS DE INTERVENÇÃO HUMANA (CLAUDIO -> EQUIPE PDV) */}
+      {isChamadosModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-white rounded-2xl border border-rose-300 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="bg-rose-700 text-white px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-300" />
+                <h2 className="text-sm font-black uppercase tracking-wide">
+                  Intervenção Humana Necessária — WhatsApp (Claudio)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChamadosModalOpen(false)}
+                className="p-1.5 rounded-lg bg-rose-900/60 hover:bg-rose-900 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-3">
+              {chamados.length === 0 ? (
+                <div className="text-center text-slate-500 text-xs py-8">
+                  Nenhum chamado humano em aberto no momento.
+                </div>
+              ) : (
+                chamados.map(ch => {
+                  const digits = String(ch.clienteTelefone || '').replace(/\D/g, '');
+                  const waLink = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : `55${digits}`}` : null;
+                  return (
+                    <div
+                      key={ch.id}
+                      className={`p-3.5 rounded-xl border space-y-2 ${
+                        ch.status === 'aberto'
+                          ? 'bg-rose-50/70 border-rose-300'
+                          : 'bg-blue-50/60 border-blue-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black uppercase">
+                            {MOTIVO_CHAMADO_LABEL[ch.motivo] || ch.motivo}
+                          </span>
+                          <span className="font-black text-sm text-slate-900">{ch.clienteNome}</span>
+                          <span className="text-[11px] font-mono text-slate-500">{formatHoraBrt(ch.criadoEm)}</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                          ch.status === 'aberto' ? 'bg-amber-200 text-amber-950' : 'bg-blue-200 text-blue-950'
+                        }`}>
+                          {ch.status === 'aberto' ? 'Aguardando' : `Assumido por ${ch.operador || 'Equipe'}`}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-800 font-semibold">{ch.resumo}</div>
+                      {ch.ultimaMensagem && (
+                        <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded px-2.5 py-1.5 italic">
+                          Cliente: "{ch.ultimaMensagem}"
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="text-[11px] text-slate-600 font-mono">
+                          {ch.clienteTelefone ? `Tel: ${ch.clienteTelefone}` : (ch.replyJid || '')}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {waLink && (
+                            <a
+                              href={waLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                            >
+                              Abrir WhatsApp
+                            </a>
+                          )}
+                          {ch.status === 'aberto' && (
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              onClick={() => handleUpdateChamadoStatus(ch, 'em_atendimento')}
+                              className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-black cursor-pointer"
+                            >
+                              Assumir atendimento
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isUpdating}
+                            onClick={() => handleUpdateChamadoStatus(ch, 'resolvido')}
+                            className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-black cursor-pointer"
+                          >
+                            Marcar Resolvido
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
