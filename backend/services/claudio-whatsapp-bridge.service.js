@@ -10,8 +10,11 @@
  */
 
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 
 const CONFIG_KEY = 'claudio_whatsapp_bridge_config';
+const inboxEvents = new EventEmitter();
+inboxEvents.setMaxListeners(50);
 
 const DEFAULT_CONFIG = {
   enabled: true,
@@ -417,6 +420,7 @@ function createClaudioWhatsappBridgeService(db, deps = {}) {
     );
 
     console.log(`[ClaudioBridge] 📥 Mensagem capturada (${info.tipo}) de ${maskPhone(senderPhone || remoteJid)} -> id=${id}`);
+    inboxEvents.emit('new_message', { id });
     return { captured: true, duplicate: false, id };
   }
 
@@ -669,12 +673,40 @@ function createClaudioWhatsappBridgeService(db, deps = {}) {
     return { inbox, outbox };
   }
 
+  /**
+   * Suporte a long-polling (waitMs até 25000ms) para reduzir latência do Caju para < 1s.
+   */
+  async function aguardarNovasMensagens({ status = 'novo', limit = 30, waitMs = 0 } = {}) {
+    const inicial = listarInbox({ status, limit });
+    const wait = Math.max(0, Math.min(25000, Number(waitMs) || 0));
+    if (inicial.total > 0 || wait === 0 || String(status || 'novo').toLowerCase() !== 'novo') {
+      return inicial;
+    }
+
+    await new Promise((resolve) => {
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        inboxEvents.off('new_message', onNew);
+        resolve();
+      };
+      const onNew = () => done();
+      const timer = setTimeout(done, wait);
+      inboxEvents.on('new_message', onNew);
+    });
+
+    return listarInbox({ status, limit });
+  }
+
   return {
     getConfig,
     saveConfig,
     handleIncomingMessage,
     obterStatus,
     listarInbox,
+    aguardarNovasMensagens,
     enviarOutbox,
     listarHistoricoAdmin
   };

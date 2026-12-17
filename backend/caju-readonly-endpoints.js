@@ -314,11 +314,12 @@ function createCajuReadonlyRouter(db, deps = {}) {
     }
   });
 
-  router.get('/whatsapp/inbox', (req, res) => {
+  router.get('/whatsapp/inbox', async (req, res) => {
     try {
-      const dados = whatsappBridge.listarInbox({
+      const dados = await whatsappBridge.aguardarNovasMensagens({
         status: req.query.status || 'novo',
-        limit: req.query.limit || 30
+        limit: req.query.limit || 30,
+        waitMs: req.query.waitMs || 0
       });
       return res.json({ sucesso: true, ...dados });
     } catch (err) {
