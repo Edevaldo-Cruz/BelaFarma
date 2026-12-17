@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "dd98afe",
-  "commitMessage": "Merge pull request #54 from Edevaldo-Cruz/muse/claudio-robo-whatsapp-piloto",
-  "buildTime": "17/12/2026, 10:03:28",
+  "commitHash": "34ba8df",
+  "commitMessage": "build(frontend): atualiza dist com painel da Ponte Claudio (Configuracoes)",
+  "buildTime": "17/12/2026, 13:46:21",
   "recentCommits": [
+    {
+      "hash": "34ba8df",
+      "date": "17/12/2026",
+      "message": "build(frontend): atualiza dist com painel da Ponte Claudio (Configuracoes)"
+    },
+    {
+      "hash": "b472aa8",
+      "date": "17/12/2026",
+      "message": "feat(claudio): ponte WhatsApp 24/7 no Baileys Secundario com whitelist, @lid e transcricao de audio"
+    },
     {
       "hash": "dd98afe",
       "date": "17/12/2026",
@@ -93,16 +103,6 @@
       "hash": "0645a32",
       "date": "15/12/2026",
       "message": "Merge pull request #47 from Edevaldo-Cruz/muse/inventario-correcoes"
-    },
-    {
-      "hash": "ec6d238",
-      "date": "15/12/2026",
-      "message": "fix(inventario): corrige finalizacao, compensacao, permissoes e relatorio do inventario rotativo"
-    },
-    {
-      "hash": "93d6894",
-      "date": "14/12/2026",
-      "message": "docs(agents): adiciona regras obrigatorias de auditoria de algoritmo, testes e analise de consequencias"
     }
   ]
 }
