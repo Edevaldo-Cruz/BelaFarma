@@ -5461,6 +5461,47 @@ app.get('/api/whatsapp/secondary/status', (req, res) => {
   res.json(baileysSecondary.getStatus());
 });
 
+// Ponte WhatsApp 24/7 Belinha <-> Caju (Claudio) — Configuração de Whitelist e Monitoramento (Admin)
+const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
+const claudioWhatsappBridgeAdmin = createClaudioWhatsappBridgeService(db, {
+  getBaileys: () => baileysSecondary
+});
+
+app.get('/api/whatsapp/secondary/claudio-bridge/config', security.requireAdmin, (req, res) => {
+  try {
+    res.json({
+      success: true,
+      config: claudioWhatsappBridgeAdmin.getConfig(),
+      status: claudioWhatsappBridgeAdmin.obterStatus()
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/whatsapp/secondary/claudio-bridge/config', security.requireAdmin, (req, res) => {
+  try {
+    const config = claudioWhatsappBridgeAdmin.saveConfig(req.body || {});
+    res.json({
+      success: true,
+      config,
+      status: claudioWhatsappBridgeAdmin.obterStatus()
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/whatsapp/secondary/claudio-bridge/messages', security.requireAdmin, (req, res) => {
+  try {
+    const limit = Number(req.query.limit) || 30;
+    const historico = claudioWhatsappBridgeAdmin.listarHistoricoAdmin(limit);
+    res.json({ success: true, ...historico });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // GET /api/whatsapp/secondary/qrcode — Retorna o QR Code atual (base64)
 app.get('/api/whatsapp/secondary/qrcode', (req, res) => {
   if (!baileysSecondary) return res.status(503).json({ error: 'Serviço Baileys Secundário não disponível.' });

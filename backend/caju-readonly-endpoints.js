@@ -3,9 +3,10 @@ const crypto = require('crypto');
 const { createCajuReadonlyService } = require('./services/caju-readonly.service');
 const { createCajuDiretorService } = require('./services/caju-diretor.service');
 const { createCajuClaudioService } = require('./services/caju-claudio.service');
+const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50 e #52)
-const ALLOWED_SCOPED_POST_PATHS = new Set(['/faltas-registrar', '/pedidos']);
+// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52 e Ponte WhatsApp)
+const ALLOWED_SCOPED_POST_PATHS = new Set(['/faltas-registrar', '/pedidos', '/whatsapp/outbox']);
 
 /**
  * Comparação em tempo constante para evitar timing attacks
@@ -64,6 +65,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const service = deps.service || createCajuReadonlyService(db, deps);
   const diretorService = deps.diretorService || createCajuDiretorService(db, deps);
   const claudioService = deps.claudioService || createCajuClaudioService(db, deps);
+  const whatsappBridge = deps.whatsappBridge || createClaudioWhatsappBridgeService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -73,7 +75,11 @@ function createCajuReadonlyRouter(db, deps = {}) {
     res.json({
       sucesso: true,
       modo: 'READ_ONLY',
-      escritaEscopada: ['POST /api/caju/faltas-registrar', 'POST /api/caju/pedidos'],
+      escritaEscopada: [
+        'POST /api/caju/faltas-registrar',
+        'POST /api/caju/pedidos',
+        'POST /api/caju/whatsapp/outbox'
+      ],
       timestamp: new Date().toISOString(),
       geradoEm: new Date().toISOString(),
       fonte: 'belafarma_api_caju',
@@ -90,6 +96,9 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/vendas-resumo?dataInicio=YYYY-MM-DD&dataFim=YYYY-MM-DD',
         'GET /api/caju/crediario-resumo',
         'GET /api/caju/estoque-resumo',
+        'GET /api/caju/whatsapp/status',
+        'GET /api/caju/whatsapp/inbox?status=novo&limit=30',
+        'POST /api/caju/whatsapp/outbox',
         'POST /api/caju/faltas-registrar',
         'POST /api/caju/pedidos'
       ]
@@ -290,6 +299,41 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('[CajuClaudio] Erro em POST /pedidos:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 14) Ponte WhatsApp 24/7 (Belinha <-> Caju): status, inbox e outbox com whitelist
+  router.get('/whatsapp/status', (req, res) => {
+    try {
+      const dados = whatsappBridge.obterStatus();
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[ClaudioBridge] Erro em GET /whatsapp/status:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.get('/whatsapp/inbox', (req, res) => {
+    try {
+      const dados = whatsappBridge.listarInbox({
+        status: req.query.status || 'novo',
+        limit: req.query.limit || 30
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[ClaudioBridge] Erro em GET /whatsapp/inbox:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.post('/whatsapp/outbox', async (req, res) => {
+    try {
+      const dados = await whatsappBridge.enviarOutbox(req.body || {});
+      return res.status(dados.duplicado ? 200 : 201).json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[ClaudioBridge] Erro em POST /whatsapp/outbox:', err.message);
       return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });

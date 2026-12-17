@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { ClaudioWhatsappBridgeCard } from './ClaudioWhatsappBridgeCard';
 import { 
   User as UserIcon, 
   Bell, 
@@ -894,6 +895,9 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
             </div>
 
           </div>
+
+          {/* 🤖 PONTE CLAUDIO (WHATSAPP SECUNDÁRIO 24/7 ↔ CAJU) */}
+          <ClaudioWhatsappBridgeCard />
         </div>
       )}
 

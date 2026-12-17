@@ -305,7 +305,28 @@ async function connect(db) {
 
       sock.ev.on('messages.upsert', async (m) => {
         try {
-          console.log(`[Baileys-Secondary] 📨 messages.upsert: tipo=${m.type}, msgId=${m.messages?.[0]?.key?.id}, fromMe=${m.messages?.[0]?.key?.fromMe}`);
+          console.log(`[Baileys-Secondary] 📨 messages.upsert: tipo=${m.type}, qtd=${m.messages?.length || 0}, msgId=${m.messages?.[0]?.key?.id}, fromMe=${m.messages?.[0]?.key?.fromMe}`);
+
+          // Ponte 24/7 Belinha <-> Caju (Claudio): captura texto/ephemeral/áudio transcrito dos números autorizados na whitelist
+          let claudioHandledFirst = false;
+          if (db && Array.isArray(m.messages) && m.messages.length > 0) {
+            try {
+              const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service.js');
+              const bridge = createClaudioWhatsappBridgeService(db);
+              for (let idx = 0; idx < m.messages.length; idx++) {
+                const resBridge = await bridge.handleIncomingMessage(m.messages[idx], {
+                  type: m.type,
+                  downloadMediaMessage
+                });
+                if (idx === 0 && resBridge?.captured) {
+                  claudioHandledFirst = true;
+                }
+              }
+            } catch (bridgeErr) {
+              console.warn('[Baileys-Secondary] Erro na ponte Claudio:', bridgeErr.message);
+            }
+          }
+
           if (m.type !== 'notify') return;
           const msg = m.messages[0];
           if (!msg.message) return;
@@ -345,13 +366,12 @@ async function connect(db) {
             }
           }
 
-
-          // Se a mensagem foi enviada por nós (fromMe), não processa
-          if (msg.key.fromMe) return;
+          // Se a mensagem foi enviada por nós (fromMe) ou já foi capturada pela ponte do Claudio, não dispara cotações
+          if (msg.key.fromMe || claudioHandledFirst) return;
 
           // NOVO: Fluxo de Cotações (Quotations)
           const quotationService = require('./services/quotation.service.js');
-          await quotationService.processIncomingMessage(db, phone, cleanText, pushName, sock);
+          await quotationService.processIncomingMessage(db, phone, cleanText, msg.pushName || '', sock);
         } catch (err) {
           console.error('[Baileys-Secondary] Erro ao processar mensagem recebida:', err.message);
         }
@@ -502,11 +522,46 @@ async function listGroups() {
   }));
 }
 
+// ──────────────────────────────────────────────────────────
+// ENVIO DIRETO (suporta @lid e @s.whatsapp.net — usado pela ponte Claudio)
+// ──────────────────────────────────────────────────────────
+function normalizeDirectJid(jidOrNumber) {
+  const raw = String(jidOrNumber || '').trim();
+  if (!raw) throw new Error('Destino de WhatsApp vazio.');
+  if (raw.includes('@')) return raw;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 8) throw new Error('Número de WhatsApp inválido.');
+  return `${digits}@s.whatsapp.net`;
+}
+
+async function sendDirectText(jidOrNumber, text) {
+  if (!isConnected || !sock) {
+    throw new Error('Baileys Secundário não está conectado.');
+  }
+  const jid = normalizeDirectJid(jidOrNumber);
+  const sent = await sock.sendMessage(jid, { text: String(text || '') });
+  return { success: true, jid, messageId: sent?.key?.id || null };
+}
+
+async function sendDirectImageUrl(jidOrNumber, imageUrl, caption = '') {
+  if (!isConnected || !sock) {
+    throw new Error('Baileys Secundário não está conectado.');
+  }
+  const jid = normalizeDirectJid(jidOrNumber);
+  const sent = await sock.sendMessage(jid, {
+    image: { url: String(imageUrl) },
+    caption: caption ? String(caption) : undefined
+  });
+  return { success: true, jid, messageId: sent?.key?.id || null };
+}
+
 module.exports = {
   connect,
   disconnect,
   getStatus,
   sendTextToGroup,
   sendImageToGroup,
+  sendDirectText,
+  sendDirectImageUrl,
   listGroups
 };
