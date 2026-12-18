@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "9906054",
-  "commitMessage": "feat(claudio): trava obrigatoria de estoque, variacao de emojis e long-polling (?waitMs) no inbox",
-  "buildTime": "17/12/2026, 15:23:42",
+  "commitHash": "a9ff13f",
+  "commitMessage": "build(frontend): atualiza dist com banner vermelho de intervencao humana no PDV",
+  "buildTime": "18/12/2026, 10:11:26",
   "recentCommits": [
+    {
+      "hash": "a9ff13f",
+      "date": "17/12/2026",
+      "message": "build(frontend): atualiza dist com banner vermelho de intervencao humana no PDV"
+    },
+    {
+      "hash": "8258754",
+      "date": "17/12/2026",
+      "message": "feat(claudio): sinal de intervencao humana (POST /api/caju/atendimento/chamar-humano) + banner vermelho no PDV"
+    },
     {
       "hash": "9906054",
       "date": "17/12/2026",
@@ -93,16 +103,6 @@
       "hash": "6f5988b",
       "date": "16/12/2026",
       "message": "feat(crediario): padronizar precos (+20% final 00/50/75) e ativar robo fiscalizador a cada 3 dias"
-    },
-    {
-      "hash": "75d7746",
-      "date": "16/12/2026",
-      "message": "fix(controlados): evitar reset de estado ao confirmar selecao de lote na modal"
-    },
-    {
-      "hash": "0c63cb9",
-      "date": "15/12/2026",
-      "message": "feat(caju): rotas somente leitura do app do Diretor e fix Firebird em pedidos-recentes (Closes #48)"
     }
   ]
 }
