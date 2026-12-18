@@ -76,7 +76,7 @@ import { imprimirCupomVenda, imprimirDanfeNfce, imprimirComprovanteMovimentacaoC
 import { ControlledRecipeModal, ControlledProductItem, ControlledRecipeData } from './ControlledRecipeModal';
 import { useThermalPrintSpooler } from './useThermalPrintSpooler';
 import { TIERED_PRICING_SEED } from './tieredPricingSeed';
-import { PdvPedidosClaudioBanner, PedidoAtendimento } from './PdvPedidosClaudioBanner';
+import { PdvPedidosClaudioBanner, PedidoAtendimento, PENDING_CLAUDIO_PEDIDO_KEY } from './PdvPedidosClaudioBanner';
 
 interface CartItem {
   code: string;
@@ -3594,6 +3594,57 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
     ))
   );
 
+  const applyClaudioPedidoToCart = useCallback((pedido: PedidoAtendimento) => {
+    const novosItens: CartItem[] = pedido.itens.map((it, idx) => ({
+      code: it.produtoId || it.ean || `CLAUDIO-${pedido.id}-${idx}`,
+      barcode: it.ean || '',
+      name: it.nome,
+      unit_price: it.precoUnitario,
+      unit_cost: 0,
+      quantity: it.quantidade,
+      discount: 0,
+      total_price: Math.round((it.quantidade * it.precoUnitario + Number.EPSILON) * 100) / 100,
+      is_unregistered: !it.produtoEncontrado
+    }));
+    setCart(novosItens);
+    if (pedido.cliente?.nome) {
+      setCustomerNameInput(pedido.cliente.nome);
+    }
+    if (pedido.entrega?.tipo === 'entrega') {
+      setIsDeliverySale(true);
+      setDeliveryChannel('WHATSAPP');
+      if (pedido.entrega.bairro) {
+        setDeliveryNeighborhood(pedido.entrega.bairro);
+      }
+    } else {
+      setIsDeliverySale(false);
+    }
+    if (pedido.pagamento?.forma === 'pix') {
+      setSelectedMethod('PIX_DIRETO');
+    } else if (pedido.pagamento?.forma === 'cartao') {
+      setSelectedMethod('CARTAO_CREDITO');
+    } else {
+      setSelectedMethod('DINHEIRO');
+      if (pedido.pagamento?.trocoPara) {
+        setCashReceived(String(pedido.pagamento.trocoPara));
+      }
+    }
+    setActivePdvTab('PDV');
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(PENDING_CLAUDIO_PEDIDO_KEY);
+      if (raw) {
+        sessionStorage.removeItem(PENDING_CLAUDIO_PEDIDO_KEY);
+        const parsed = JSON.parse(raw) as PedidoAtendimento;
+        if (parsed && Array.isArray(parsed.itens) && parsed.itens.length > 0) {
+          applyClaudioPedidoToCart(parsed);
+        }
+      }
+    } catch (_) {}
+  }, [applyClaudioPedidoToCart]);
+
   return (
     <div className={`flex flex-col ${isPdvAppMode ? 'h-screen w-screen rounded-none border-0' : 'h-[calc(100vh-4.25rem)] sm:h-[calc(100vh-4.5rem)] w-full rounded-xl border border-slate-300'} bg-[#e8eef5] text-slate-800 font-sans select-none overflow-hidden shadow-xl`}>
       
@@ -3792,43 +3843,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       <PdvPedidosClaudioBanner
         operatorName={currentSeller?.name || userName || 'Operador PDV'}
         onNotify={(msg, type = 'info') => addToast(msg, type)}
-        onLoadPedidoToCart={(pedido: PedidoAtendimento) => {
-          const novosItens: CartItem[] = pedido.itens.map((it, idx) => ({
-            code: it.produtoId || it.ean || `CLAUDIO-${pedido.id}-${idx}`,
-            barcode: it.ean || '',
-            name: it.nome,
-            unit_price: it.precoUnitario,
-            unit_cost: 0,
-            quantity: it.quantidade,
-            discount: 0,
-            total_price: Math.round((it.quantidade * it.precoUnitario + Number.EPSILON) * 100) / 100,
-            is_unregistered: !it.produtoEncontrado
-          }));
-          setCart(novosItens);
-          if (pedido.cliente?.nome) {
-            setCustomerNameInput(pedido.cliente.nome);
-          }
-          if (pedido.entrega?.tipo === 'entrega') {
-            setIsDeliverySale(true);
-            setDeliveryChannel('WHATSAPP');
-            if (pedido.entrega.bairro) {
-              setDeliveryNeighborhood(pedido.entrega.bairro);
-            }
-          } else {
-            setIsDeliverySale(false);
-          }
-          if (pedido.pagamento?.forma === 'pix') {
-            setSelectedMethod('PIX_DIRETO');
-          } else if (pedido.pagamento?.forma === 'cartao') {
-            setSelectedMethod('CARTAO_CREDITO');
-          } else {
-            setSelectedMethod('DINHEIRO');
-            if (pedido.pagamento?.trocoPara) {
-              setCashReceived(String(pedido.pagamento.trocoPara));
-            }
-          }
-          setActivePdvTab('PDV');
-        }}
+        onLoadPedidoToCart={applyClaudioPedidoToCart}
       />
 
       {/* NÍVEL 2: BARRA DE ATALHOS RÁPIDOS DE VENDA & MENU DESKTOP "MAIS OPÇÕES" */}

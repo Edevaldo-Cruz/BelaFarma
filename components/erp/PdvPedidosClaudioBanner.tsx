@@ -106,11 +106,13 @@ const MOTIVO_CHAMADO_LABEL: Record<string, string> = {
 
 interface PdvPedidosClaudioBannerProps {
   operatorName: string;
-  onLoadPedidoToCart: (pedido: PedidoAtendimento) => void;
+  onLoadPedidoToCart?: (pedido: PedidoAtendimento) => void;
+  onOpenPdvWithPedido?: (pedido: PedidoAtendimento) => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
 const SOUND_STORAGE_KEY = 'belinha_pdv_claudio_sound_enabled';
+export const PENDING_CLAUDIO_PEDIDO_KEY = 'belinha_pending_claudio_pedido';
 
 const STATUS_LABEL: Record<PedidoAtendimento['status'], { label: string; badge: string }> = {
   novo: { label: 'Novo', badge: 'bg-amber-100 text-amber-900 border-amber-300' },
@@ -122,22 +124,53 @@ const STATUS_LABEL: Record<PedidoAtendimento['status'], { label: string; badge: 
   cancelado: { label: 'Cancelado', badge: 'bg-rose-100 text-rose-900 border-rose-300' }
 };
 
-function playShortChime() {
+function playShortChime(urgent = false) {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.11);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.36);
+    osc.type = urgent ? 'triangle' : 'sine';
+    const now = ctx.currentTime;
+    if (urgent) {
+      osc.frequency.setValueAtTime(987.77, now);
+      osc.frequency.setValueAtTime(1318.51, now + 0.12);
+      osc.frequency.setValueAtTime(987.77, now + 0.24);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 0.46);
+    } else {
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.setValueAtTime(1174.66, now + 0.11);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(now + 0.36);
+    }
+  } catch (_) {}
+}
+
+function showBrowserNotification(title: string, body: string, tag: string, onClick?: () => void) {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    const n = new Notification(title, {
+      body,
+      tag,
+      icon: '/pwa-192x192.png',
+      requireInteraction: true
+    });
+    n.onclick = () => {
+      try { window.focus(); } catch (_) {}
+      n.close();
+      if (onClick) onClick();
+    };
   } catch (_) {}
 }
 
@@ -156,6 +189,7 @@ function formatHoraBrt(iso: string) {
 export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = ({
   operatorName,
   onLoadPedidoToCart,
+  onOpenPdvWithPedido,
   onNotify
 }) => {
   const [pedidos, setPedidos] = useState<PedidoAtendimento[]>([]);
@@ -171,6 +205,37 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
   const [cancelReason, setCancelReason] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [notifPerm, setNotifPerm] = useState<string>(() => {
+    try {
+      return typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+    } catch {
+      return 'unsupported';
+    }
+  });
+
+  const handleRequestBrowserNotif = async () => {
+    try {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      const perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+      if (perm === 'granted') {
+        onNotify('Notificações do Windows/navegador ativadas para pedidos e solicitações!', 'success');
+      } else {
+        onNotify('Notificação do navegador não autorizada — o banner e o som na Belinha continuam ativos.', 'info');
+      }
+    } catch (_) {}
+  };
+
+  const triggerLoadIntoPdv = (pedido: PedidoAtendimento) => {
+    if (onLoadPedidoToCart) {
+      onLoadPedidoToCart(pedido);
+    } else if (onOpenPdvWithPedido) {
+      try {
+        sessionStorage.setItem(PENDING_CLAUDIO_PEDIDO_KEY, JSON.stringify(pedido));
+      } catch (_) {}
+      onOpenPdvWithPedido(pedido);
+    }
+  };
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -198,7 +263,8 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
         })
       ]);
 
-      let hasBrandNew = false;
+      let newOrdersArrived: PedidoAtendimento[] = [];
+      let newChamadosArrived: ChamadoHumano[] = [];
 
       if (res.ok) {
         const json = await res.json();
@@ -208,10 +274,12 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
           setNovosCount(Number(json.novosCount || 0));
           setAtivosCount(Number(json.ativosCount || 0));
 
-          const currentNewIds = new Set(list.filter(p => p.status === 'novo').map(p => p.id));
-          currentNewIds.forEach(id => {
-            if (!knownNewIdsRef.current.has(id)) hasBrandNew = true;
-          });
+          const currentNewIds = new Set<string>();
+          for (const p of list) {
+            if (p.status !== 'novo') continue;
+            currentNewIds.add(p.id);
+            if (!knownNewIdsRef.current.has(p.id)) newOrdersArrived.push(p);
+          }
           knownNewIdsRef.current = currentNewIds;
         }
       }
@@ -223,16 +291,39 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
           setChamados(chList);
           setChamadosAbertosCount(Number(chJson.abertosCount || 0));
 
-          const currentChIds = new Set(chList.filter(c => c.status === 'aberto').map(c => c.id));
-          currentChIds.forEach(id => {
-            if (!knownChamadoIdsRef.current.has(id)) hasBrandNew = true;
-          });
+          const currentChIds = new Set<string>();
+          for (const c of chList) {
+            if (c.status !== 'aberto') continue;
+            currentChIds.add(c.id);
+            if (!knownChamadoIdsRef.current.has(c.id)) newChamadosArrived.push(c);
+          }
           knownChamadoIdsRef.current = currentChIds;
         }
       }
 
-      if (!firstLoadRef.current && hasBrandNew && soundEnabled) {
-        playShortChime();
+      if (!firstLoadRef.current) {
+        if (newChamadosArrived.length > 0) {
+          if (soundEnabled) playShortChime(true);
+          const ch = newChamadosArrived[0];
+          showBrowserNotification(
+            `🚨 Solicitação WhatsApp (${MOTIVO_CHAMADO_LABEL[ch.motivo] || 'Atendimento'})`,
+            `${ch.clienteNome}: ${ch.resumo}`,
+            `claudio-ch-${ch.id}`,
+            () => setIsChamadosModalOpen(true)
+          );
+        } else if (newOrdersArrived.length > 0) {
+          if (soundEnabled) playShortChime(false);
+          const p = newOrdersArrived[0];
+          showBrowserNotification(
+            '🔔 Novo pedido fechado no WhatsApp',
+            `${p.cliente.nome} • ${p.itens.length} item(ns) • R$ ${p.totalCalculado.toFixed(2).replace('.', ',')} • ${p.entrega.tipo}`,
+            `claudio-ped-${p.id}`,
+            () => {
+              setSelectedPedidoId(p.id);
+              setIsModalOpen(true);
+            }
+          );
+        }
       }
       firstLoadRef.current = false;
     } catch (_) {
@@ -287,7 +378,7 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
       await fetchPedidos();
 
       if (loadIntoCart) {
-        onLoadPedidoToCart(updated);
+        triggerLoadIntoPdv(updated);
         setIsModalOpen(false);
         onNotify(`Pedido de ${updated.cliente.nome} aceito e carregado no PDV!`, 'success');
       } else {
@@ -369,6 +460,17 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {notifPerm === 'default' && (
+              <button
+                type="button"
+                onClick={handleRequestBrowserNotif}
+                title="Ativar notificações nativas no Windows"
+                className="px-2 py-1 rounded-md bg-rose-800/80 hover:bg-rose-900 text-white text-[11px] font-bold cursor-pointer hidden sm:inline-flex items-center gap-1"
+              >
+                <Bell className="w-3 h-3" />
+                <span>Avisar no Windows</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleSound}
@@ -409,6 +511,17 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {notifPerm === 'default' && (
+              <button
+                type="button"
+                onClick={handleRequestBrowserNotif}
+                title="Ativar notificações nativas no Windows"
+                className="px-2 py-1 rounded-md bg-amber-600/60 hover:bg-amber-700/70 text-slate-950 text-[11px] font-black cursor-pointer hidden sm:inline-flex items-center gap-1"
+              >
+                <Bell className="w-3 h-3" />
+                <span>Avisar no Windows</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleSound}
@@ -785,7 +898,7 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
                             <button
                               type="button"
                               onClick={() => {
-                                onLoadPedidoToCart(selectedPedido);
+                                triggerLoadIntoPdv(selectedPedido);
                                 setIsModalOpen(false);
                                 onNotify(`Itens de ${selectedPedido.cliente.nome} carregados no PDV.`, 'info');
                               }}

@@ -85,6 +85,7 @@ import { VitrineAniversario } from "./components/vitrine/VitrineAniversario";
 import { BioLinksPage } from "./components/vitrine/BioLinksPage";
 import { isPublicVitrineRoute, isPublicBioRoute } from "./components/vitrine/vitrineTypes";
 import { BelinhaPDV } from "./components/erp/BelinhaPDV";
+import { PdvPedidosClaudioBanner } from "./components/erp/PdvPedidosClaudioBanner";
 import { SalesHistory } from "./components/erp/SalesHistory";
 import { ProductsCatalog } from "./components/erp/ProductsCatalog";
 import { ExpressProductsManagement } from "./components/erp/ExpressProductsManagement";
@@ -1628,6 +1629,12 @@ const App: React.FC = () => {
         budgetStatus={currentMonthBudgetStatus}
       />
       <main className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col">
+        {/* Notificação Global do Claudio (Pedidos Fechados + Solicitações de Foto/Intervenção) */}
+        <PdvPedidosClaudioBanner
+          operatorName={user?.name || 'Operador'}
+          onOpenPdvWithPedido={() => handleNavigate('belinha-pdv')}
+          onNotify={(msg, type = 'info') => addToast(msg, type)}
+        />
         <div className={`flex-1 ${currentView === 'belinha-pdv' ? 'p-1 sm:p-2 w-full' : 'p-4 md:p-8 w-full'}`}>
           <div className={`${currentView === 'belinha-pdv' ? 'w-full h-full' : 'max-w-7xl mx-auto pb-10 w-full'}`}>
           {isLoading ? (
