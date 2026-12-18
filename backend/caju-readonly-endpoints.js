@@ -1,17 +1,19 @@
 const express = require('express');
 const crypto = require('crypto');
+const path = require('path');
 const { createCajuReadonlyService } = require('./services/caju-readonly.service');
 const { createCajuDiretorService } = require('./services/caju-diretor.service');
 const { createCajuClaudioService } = require('./services/caju-claudio.service');
 const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
 const { createClaudioTrainingService } = require('./services/claudio-training.service');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52, Ponte WhatsApp e Chamado Humano)
+// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
 const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/faltas-registrar',
   '/pedidos',
   '/whatsapp/outbox',
-  '/atendimento/chamar-humano'
+  '/atendimento/chamar-humano',
+  '/treinamento/responder'
 ]);
 
 /**
@@ -86,7 +88,8 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/faltas-registrar',
         'POST /api/caju/pedidos',
         'POST /api/caju/whatsapp/outbox',
-        'POST /api/caju/atendimento/chamar-humano'
+        'POST /api/caju/atendimento/chamar-humano',
+        'POST /api/caju/treinamento/responder'
       ],
       timestamp: new Date().toISOString(),
       geradoEm: new Date().toISOString(),
@@ -107,6 +110,9 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/whatsapp/status',
         'GET /api/caju/whatsapp/inbox?status=novo&limit=30',
         'GET /api/caju/treinamento',
+        'GET /api/caju/treinamento/pendentes?limit=10&incluirRefazer=true',
+        'GET /api/caju/treinamento/media/:filename',
+        'POST /api/caju/treinamento/responder',
         'POST /api/caju/whatsapp/outbox',
         'POST /api/caju/atendimento/chamar-humano',
         'POST /api/caju/faltas-registrar',
@@ -361,7 +367,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
     }
   });
 
-  // 16) Laboratório de Treinamento do Claudio (somente leitura, ZERO PII)
+  // 16) Laboratório de Treinamento do Claudio (Sandbox 90d, ZERO PII, zero envio WhatsApp)
   router.get('/treinamento', (req, res) => {
     try {
       const dados = trainingService.obterResumoTreinamentoCaju();
@@ -369,6 +375,46 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       console.error('[CajuTraining] Erro em GET /treinamento:', err.message);
       return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.get('/treinamento/pendentes', (req, res) => {
+    try {
+      const incluirRefazer = req.query.incluirRefazer === undefined
+        ? true
+        : String(req.query.incluirRefazer).toLowerCase() !== 'false';
+      const dados = trainingService.listarPendentesParaClaudio({
+        limit: req.query.limit || 10,
+        incluirRefazer
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuTraining] Erro em GET /treinamento/pendentes:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.get('/treinamento/media/:filename', (req, res) => {
+    try {
+      const fullPath = trainingService.resolveSafeMediaPath(req.params.filename);
+      if (!fullPath) {
+        return res.status(404).json({ sucesso: false, erro: 'Mídia não encontrada.' });
+      }
+      return res.sendFile(path.resolve(fullPath));
+    } catch (err) {
+      console.error('[CajuTraining] Erro em GET /treinamento/media:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.post('/treinamento/responder', (req, res) => {
+    try {
+      const dados = trainingService.registrarRespostaClaudioSandbox(req.body || {});
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuTraining] Erro em POST /treinamento/responder:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });
 

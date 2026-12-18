@@ -190,3 +190,161 @@ test('Helpers de anonimização e filtro trivial', () => {
   assert.equal(isTrivialConversation([{ text: 'Obrigado!' }]), true);
   assert.equal(isTrivialConversation([{ text: 'Tem dipirona 1g?' }]), false);
 });
+
+test('Sandbox real do Claudio (Caju) — fila pendentes, leitura de foto, POST responder sem WhatsApp e retorno automatico apos 👎 + opiniao', async () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE products (
+      id TEXT PRIMARY KEY, code TEXT, barcode TEXT, name TEXT,
+      sale_price REAL, promotional_price REAL, stock_quantity REAL
+    );
+  `);
+  const tmpMediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claudio-sandbox-media-'));
+  let currentNow = new Date('2026-12-18T11:00:00-03:00');
+
+  const trainingSvc = createClaudioTrainingService(db, {
+    mediaDir: tmpMediaDir,
+    now: () => currentNow
+  });
+
+  const ingest = await trainingSvc.ingestBaileysMessages([
+    {
+      key: { id: 'sb1', remoteJid: '5532988887777@s.whatsapp.net', fromMe: false },
+      messageTimestamp: Math.floor((currentNow.getTime() - 60000) / 1000),
+      message: {
+        imageMessage: { mimetype: 'image/jpeg', caption: 'Tem 5 caixas desse? Meu CPF 123.456.789-00' }
+      }
+    },
+    {
+      key: { id: 'sb2', remoteJid: '5532988887777@s.whatsapp.net', fromMe: true },
+      messageTimestamp: Math.floor((currentNow.getTime() - 30000) / 1000),
+      message: { conversation: 'Resposta antiga da farmacia que deve ser ignorada' }
+    }
+  ], {
+    days: 90,
+    downloadMediaMessage: async () => Buffer.from('fake-jpeg-sandbox')
+  });
+  assert.equal(ingest.conversationsTouched, 1);
+  assert.equal(ingest.mediaSaved, 1);
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/caju', createCajuReadonlyRouter(db, {
+    getToken: () => VALID_TOKEN,
+    trainingService: trainingSvc,
+    now: () => currentNow
+  }));
+
+  const server = http.createServer(app);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}/api/caju`;
+
+    // 1) Auth fail-closed
+    const unauthPend = await fetch(`${base}/treinamento/pendentes`);
+    assert.equal(unauthPend.status, 401);
+
+    // 2) Método não permitido em POST escopado
+    const delResp = await fetch(`${base}/treinamento/responder`, {
+      method: 'DELETE',
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    assert.equal(delResp.status, 405);
+
+    // 3) Lista fila de pendentes sem PII e com mediaUrl tokenizada
+    const pendRes = await fetch(`${base}/treinamento/pendentes?limit=10`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    assert.equal(pendRes.status, 200);
+    const pendBody = await pendRes.json();
+    assert.equal(pendBody.sucesso, true);
+    assert.equal(pendBody.modo, 'SANDBOX_SEM_ENVIO_WHATSAPP');
+    assert.equal(pendBody.whatsappRealEnviado, false);
+    assert.equal(pendBody.pendentes.length, 1);
+    const item = pendBody.pendentes[0];
+    assert.equal(item.precisaRefazer, false);
+    assert.ok(!JSON.stringify(item).includes('5532988887777'));
+    assert.ok(!JSON.stringify(item).includes('123.456.789-00'));
+    assert.ok(!JSON.stringify(item).includes('Resposta antiga da farmacia'));
+    assert.ok(item.messages[0].mediaUrl.startsWith('/api/caju/treinamento/media/img_'));
+
+    // 4) Download de mídia protegido por token Caju
+    const unauthMedia = await fetch(`http://127.0.0.1:${port}${item.messages[0].mediaUrl}`);
+    assert.equal(unauthMedia.status, 401);
+    const okMedia = await fetch(`http://127.0.0.1:${port}${item.messages[0].mediaUrl}`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    assert.equal(okMedia.status, 200);
+
+    // 5) Caju responde no Sandbox (ZERO envio de WhatsApp real)
+    const postRes = await fetch(`${base}/treinamento/responder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Caju-Token': VALID_TOKEN },
+      body: JSON.stringify({
+        conversationId: item.conversationId,
+        turnos: [
+          { cliente: item.messages[0].text, claudio: 'Vi a foto aqui! Conferindo nosso estoque antes de separar.' }
+        ],
+        acoesRecomendadas: ['chamar humano para confirmar foto'],
+        observacaoClaudio: 'Cliente enviou foto e pediu 5 unidades.'
+      })
+    });
+    assert.equal(postRes.status, 200);
+    const postBody = await postRes.json();
+    assert.equal(postBody.sucesso, true);
+    assert.equal(postBody.simulationModel, 'claudio-caju');
+    assert.equal(postBody.whatsappRealEnviado, false);
+
+    // Confirma filtro claudio_real no painel
+    const listaClaudio = trainingSvc.listarConversas({ filter: 'claudio_real' });
+    assert.equal(listaClaudio.stats.respondidasClaudio, 1);
+    assert.equal(listaClaudio.conversations.length, 1);
+    assert.equal(listaClaudio.conversations[0].respondidoPeloClaudio, true);
+
+    // Fila de pendentes fica vazia após responder
+    const pendDepois = await (await fetch(`${base}/treinamento/pendentes`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    })).json();
+    assert.equal(pendDepois.pendentes.length, 0);
+
+    // 6) Gestor marca 👎 Negativo + Opinião (avança relógio) -> conversa volta para fila com precisaRefazer: true
+    currentNow = new Date('2026-12-18T11:05:00-03:00');
+    trainingSvc.avaliarConversa(item.conversationId, {
+      rating: 'negative',
+      opinion: 'Faltou travar estoque para no máximo 2 caixas.',
+      operador: 'Edevaldo'
+    });
+
+    const pendRefazer = await (await fetch(`${base}/treinamento/pendentes`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    })).json();
+    assert.equal(pendRefazer.pendentes.length, 1);
+    assert.equal(pendRefazer.pendentes[0].precisaRefazer, true);
+    assert.equal(pendRefazer.pendentes[0].opiniaoAnteriorGestor, 'Faltou travar estoque para no máximo 2 caixas.');
+    assert.equal(pendRefazer.resumoFila.aguardandoRefazer, 1);
+
+    // 7) Claudio refaz seguindo a opinião -> sai da fila novamente
+    currentNow = new Date('2026-12-18T11:08:00-03:00');
+    const redoRes = await fetch(`${base}/treinamento/responder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Caju-Token': VALID_TOKEN },
+      body: JSON.stringify({
+        conversationId: item.conversationId,
+        resposta: 'Temos apenas 2 caixas disponíveis no estoque agora! Posso separar essas 2 para você?'
+      })
+    });
+    assert.equal(redoRes.status, 200);
+
+    const pendFinal = await (await fetch(`${base}/treinamento/pendentes`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    })).json();
+    assert.equal(pendFinal.pendentes.length, 0);
+    assert.equal(pendFinal.resumoFila.respondidasClaudio, 1);
+    assert.equal(pendFinal.resumoFila.aguardandoRefazer, 0);
+  } finally {
+    server.close();
+    db.close();
+    fs.rmSync(tmpMediaDir, { recursive: true, force: true });
+  }
+});

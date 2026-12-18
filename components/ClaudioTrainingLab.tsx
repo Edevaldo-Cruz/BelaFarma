@@ -23,6 +23,7 @@ interface TrainingStats {
   negativas: number;
   comFoto: number;
   simuladas: number;
+  respondidasClaudio?: number;
 }
 
 interface TrainingSummary {
@@ -35,6 +36,8 @@ interface TrainingSummary {
   preview: string;
   simulated: boolean;
   simulatedAt: string | null;
+  simulationModel?: string | null;
+  respondidoPeloClaudio?: boolean;
   rating: 'positive' | 'negative' | null;
   opinion: string;
   evaluatedAt: string | null;
@@ -49,9 +52,11 @@ interface TrainingMessage {
 }
 
 interface TrainingSimulation {
+  modo?: string;
   lacunasDetectadas?: string[];
   turnos: Array<{ cliente: string; claudio: string }>;
   acoesRecomendadas?: string[];
+  observacaoClaudio?: string;
 }
 
 interface TrainingDetail extends TrainingSummary {
@@ -83,9 +88,10 @@ export const ClaudioTrainingLab: React.FC = () => {
     positivas: 0,
     negativas: 0,
     comFoto: 0,
-    simuladas: 0
+    simuladas: 0,
+    respondidasClaudio: 0
   });
-  const [filter, setFilter] = useState<'todas' | 'pendentes' | 'positivas' | 'negativas' | 'com_foto'>('todas');
+  const [filter, setFilter] = useState<'todas' | 'aguardando_claudio' | 'claudio_real' | 'pendentes' | 'positivas' | 'negativas' | 'com_foto'>('todas');
   const [list, setList] = useState<TrainingSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<TrainingDetail | null>(null);
@@ -291,7 +297,7 @@ export const ClaudioTrainingLab: React.FC = () => {
             </h1>
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Somente falas e fotos dos clientes (suas respostas são ignoradas; dados anonimizados).</span>
+              <span>Sandbox do Claudio: somente falas e fotos dos clientes (anonimizadas; zero envio no WhatsApp real).</span>
             </p>
           </div>
         </div>
@@ -331,7 +337,9 @@ export const ClaudioTrainingLab: React.FC = () => {
         <div className="flex flex-wrap gap-1.5">
           {([
             { id: 'todas', label: `Todas (${stats.total})` },
-            { id: 'pendentes', label: `Pendentes (${stats.pendentes})` },
+            { id: 'aguardando_claudio', label: 'Aguardando Claudio' },
+            { id: 'claudio_real', label: `🤖 Claudio Real (${stats.respondidasClaudio || 0})` },
+            { id: 'pendentes', label: `Pendentes Avaliação (${stats.pendentes})` },
             { id: 'positivas', label: `👍 Positivas (${stats.positivas})` },
             { id: 'negativas', label: `👎 Negativas (${stats.negativas})` },
             { id: 'com_foto', label: `📷 Com Foto (${stats.comFoto})` }
@@ -387,7 +395,15 @@ export const ClaudioTrainingLab: React.FC = () => {
                     <span className="font-mono text-xs font-black text-slate-800">{c.clientHash}</span>
                     <div className="flex items-center gap-1">
                       {c.hasMedia && <ImageIcon className="w-3.5 h-3.5 text-blue-600" />}
-                      {c.simulated && <Sparkles className="w-3.5 h-3.5 text-indigo-500" />}
+                      {(c.respondidoPeloClaudio || c.simulationModel === 'claudio-caju') ? (
+                        <span title="Respondida pelo Claudio (Caju) no Sandbox">
+                          <Bot className="w-3.5 h-3.5 text-emerald-600" />
+                        </span>
+                      ) : c.simulated ? (
+                        <span title="Simulação local por IA">
+                          <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                        </span>
+                      ) : null}
                       {c.rating === 'positive' && <ThumbsUp className="w-3.5 h-3.5 text-emerald-600" />}
                       {c.rating === 'negative' && <ThumbsDown className="w-3.5 h-3.5 text-rose-600" />}
                     </div>
@@ -494,17 +510,31 @@ export const ClaudioTrainingLab: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Simulação da IA */}
+                    {/* Resposta do Claudio (Caju Sandbox) ou Simulação local da IA */}
                     {detail.simulation ? (
                       <div className="space-y-2.5">
-                        <div className="text-[11px] font-black uppercase text-indigo-700 flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Atendimento Simulado pelo Claudio ({detail.simulationModel || 'IA'})</span>
-                        </div>
+                        {detail.simulationModel === 'claudio-caju' ? (
+                          <div className="text-[11px] font-black uppercase text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5">
+                            <Bot className="w-3.5 h-3.5" />
+                            <span>Resposta REAL do Claudio (Caju) — Modo Sandbox (sem envio WhatsApp)</span>
+                          </div>
+                        ) : (
+                          <div className="text-[11px] font-black uppercase text-indigo-700 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Simulação local (IA) — {detail.simulationModel || 'IA'}</span>
+                          </div>
+                        )}
+
+                        {detail.simulation.observacaoClaudio && (
+                          <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-900">
+                            <strong className="block mb-0.5">Observação do Claudio (raciocínio / estoque):</strong>
+                            {detail.simulation.observacaoClaudio}
+                          </div>
+                        )}
 
                         {detail.simulation.lacunasDetectadas && detail.simulation.lacunasDetectadas.length > 0 && (
                           <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900">
-                            <strong className="block mb-1">Lacunas preenchidas pela IA:</strong>
+                            <strong className="block mb-1">Lacunas preenchidas:</strong>
                             {detail.simulation.lacunasDetectadas.map((l, idx) => (
                               <div key={idx}>• {l}</div>
                             ))}
@@ -522,7 +552,9 @@ export const ClaudioTrainingLab: React.FC = () => {
                               </div>
                               <div className="flex justify-end">
                                 <div className="max-w-[85%] bg-emerald-50 border border-emerald-200 rounded-2xl rounded-tr-sm px-3 py-2 text-xs text-emerald-950">
-                                  <div className="text-[10px] font-black text-emerald-700 mb-0.5">Claudio (Simulado)</div>
+                                  <div className="text-[10px] font-black text-emerald-700 mb-0.5">
+                                    {detail.simulationModel === 'claudio-caju' ? 'Claudio (Caju - Sandbox)' : 'Claudio (Simulado)'}
+                                  </div>
                                   {t.claudio}
                                 </div>
                               </div>
@@ -558,8 +590,13 @@ export const ClaudioTrainingLab: React.FC = () => {
                         </div>
                       </div>
                     ) : (
-                      <div className="p-6 rounded-xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-500">
-                        Clique em <strong>Simular com IA</strong> acima para preencher lacunas e ver como o Claudio atenderia esta conversa.
+                      <div className="p-6 rounded-xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-500 space-y-1.5">
+                        <div>
+                          Esta conversa está na fila do <strong>Claudio (Caju)</strong> (<code className="px-1 py-0.5 bg-slate-100 rounded text-[11px]">GET /api/caju/treinamento/pendentes</code>) para ele responder aqui no Sandbox sem enviar nada no WhatsApp real.
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Se quiser testar rápido agora, você também pode clicar em <strong>Simular com IA</strong> acima.
+                        </div>
                       </div>
                     )}
                   </>
@@ -598,6 +635,9 @@ export const ClaudioTrainingLab: React.FC = () => {
                       <label className="block text-xs font-black text-slate-800 uppercase">
                         Sua Opinião / Orientação para o Claudio:
                       </label>
+                      <p className="text-[11px] text-slate-500">
+                        Ao salvar como <strong>Negativo (Precisa Melhorar)</strong> com sua opinião, a conversa volta automaticamente para a fila prioritária do Claudio (Caju) refazer o atendimento seguindo sua orientação.
+                      </p>
                       <textarea
                         rows={5}
                         value={opinionDraft}

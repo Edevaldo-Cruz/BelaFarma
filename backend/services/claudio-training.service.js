@@ -480,6 +480,10 @@ function createClaudioTrainingService(db, deps = {}) {
     else if (filter === 'negativas') where = "rating = 'negative'";
     else if (filter === 'com_foto') where = 'has_media = 1';
     else if (filter === 'simuladas') where = 'simulated_json IS NOT NULL';
+    else if (filter === 'claudio_real') where = "simulation_model = 'claudio-caju'";
+    else if (filter === 'aguardando_claudio') {
+      where = "(simulation_model IS NULL OR simulation_model <> 'claudio-caju') OR (rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at))";
+    }
 
     const rows = db.prepare(`
       SELECT *
@@ -496,7 +500,8 @@ function createClaudioTrainingService(db, deps = {}) {
         SUM(CASE WHEN rating = 'positive' THEN 1 ELSE 0 END) AS positivas,
         SUM(CASE WHEN rating = 'negative' THEN 1 ELSE 0 END) AS negativas,
         SUM(CASE WHEN has_media = 1 THEN 1 ELSE 0 END) AS comFoto,
-        SUM(CASE WHEN simulated_json IS NOT NULL THEN 1 ELSE 0 END) AS simuladas
+        SUM(CASE WHEN simulated_json IS NOT NULL THEN 1 ELSE 0 END) AS simuladas,
+        SUM(CASE WHEN simulation_model = 'claudio-caju' THEN 1 ELSE 0 END) AS respondidasClaudio
       FROM claudio_training_conversations
     `).get();
 
@@ -507,7 +512,8 @@ function createClaudioTrainingService(db, deps = {}) {
         positivas: Number(stats?.positivas || 0),
         negativas: Number(stats?.negativas || 0),
         comFoto: Number(stats?.comFoto || 0),
-        simuladas: Number(stats?.simuladas || 0)
+        simuladas: Number(stats?.simuladas || 0),
+        respondidasClaudio: Number(stats?.respondidasClaudio || 0)
       },
       conversations: rows.map(r => ({
         id: r.id,
@@ -519,6 +525,8 @@ function createClaudioTrainingService(db, deps = {}) {
         preview: r.preview,
         simulated: Boolean(r.simulated_json),
         simulatedAt: r.simulated_at,
+        simulationModel: r.simulation_model || null,
+        respondidoPeloClaudio: r.simulation_model === 'claudio-caju',
         rating: r.rating || null,
         opinion: r.opinion || '',
         evaluatedAt: r.evaluated_at
@@ -811,6 +819,144 @@ function createClaudioTrainingService(db, deps = {}) {
     };
   }
 
+  function listarPendentesParaClaudio({ limit = 10, incluirRefazer = true } = {}) {
+    const lim = Math.max(1, Math.min(30, Number(limit) || 10));
+    const whereClause = incluirRefazer
+      ? "(simulation_model IS NULL OR simulation_model <> 'claudio-caju') OR (rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at))"
+      : "(simulation_model IS NULL OR simulation_model <> 'claudio-caju')";
+
+    const rows = db.prepare(`
+      SELECT *
+      FROM claudio_training_conversations
+      WHERE ${whereClause}
+      ORDER BY
+        CASE WHEN rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at) THEN 0 ELSE 1 END ASC,
+        has_media DESC,
+        ended_at DESC
+      LIMIT ?
+    `).all(lim);
+
+    const resumoFila = db.prepare(`
+      SELECT
+        COUNT(*) AS totalConversas,
+        SUM(CASE WHEN simulation_model = 'claudio-caju' THEN 1 ELSE 0 END) AS respondidasClaudio,
+        SUM(CASE WHEN (simulation_model IS NULL OR simulation_model <> 'claudio-caju') THEN 1 ELSE 0 END) AS aguardandoPrimeiraResposta,
+        SUM(CASE WHEN rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at) THEN 1 ELSE 0 END) AS aguardandoRefazer
+      FROM claudio_training_conversations
+    `).get();
+
+    const stmtMsgs = db.prepare(`
+      SELECT id, msg_type, text, media_filename, media_mimetype, timestamp_ms
+      FROM claudio_training_messages
+      WHERE conversation_id = ?
+      ORDER BY timestamp_ms ASC
+    `);
+
+    const pendentes = rows.map(r => {
+      const msgs = stmtMsgs.all(r.id);
+      const precisaRefazer = r.rating === 'negative' && (!r.simulated_at || (r.evaluated_at && r.evaluated_at > r.simulated_at));
+      return {
+        conversationId: r.id,
+        clientHash: r.client_hash,
+        startedAt: r.started_at,
+        endedAt: r.ended_at,
+        messageCount: r.message_count,
+        hasMedia: Boolean(r.has_media),
+        preview: r.preview,
+        precisaRefazer,
+        opiniaoAnteriorGestor: precisaRefazer ? (r.opinion || '') : null,
+        messages: msgs.map(m => ({
+          id: m.id,
+          type: m.msg_type,
+          text: m.text,
+          mediaUrl: m.media_filename ? `/api/caju/treinamento/media/${encodeURIComponent(m.media_filename)}` : null,
+          mediaMimetype: m.media_mimetype || null,
+          timestamp: new Date(m.timestamp_ms).toISOString()
+        }))
+      };
+    });
+
+    return {
+      modo: 'SANDBOX_SEM_ENVIO_WHATSAPP',
+      whatsappRealEnviado: false,
+      resumoFila: {
+        totalConversas: Number(resumoFila?.totalConversas || 0),
+        respondidasClaudio: Number(resumoFila?.respondidasClaudio || 0),
+        aguardandoPrimeiraResposta: Number(resumoFila?.aguardandoPrimeiraResposta || 0),
+        aguardandoRefazer: Number(resumoFila?.aguardandoRefazer || 0)
+      },
+      pendentes
+    };
+  }
+
+  function registrarRespostaClaudioSandbox(payload = {}) {
+    const convId = String(payload.conversationId || payload.id || '').trim();
+    if (!convId) {
+      throw criarErro(400, 'conversationId é obrigatório.');
+    }
+
+    const conv = db.prepare('SELECT * FROM claudio_training_conversations WHERE id = ?').get(convId);
+    if (!conv) {
+      throw criarErro(404, 'Conversa de treinamento não encontrada.');
+    }
+
+    let turnos = [];
+    if (Array.isArray(payload.turnos) && payload.turnos.length > 0) {
+      turnos = payload.turnos
+        .map(t => ({
+          cliente: String(t?.cliente || '').trim(),
+          claudio: String(t?.claudio || t?.resposta || '').trim()
+        }))
+        .filter(t => t.claudio);
+    } else if (typeof payload.resposta === 'string' && payload.resposta.trim()) {
+      const msgs = db.prepare(`
+        SELECT text
+        FROM claudio_training_messages
+        WHERE conversation_id = ?
+        ORDER BY timestamp_ms ASC
+      `).all(convId);
+      const falaResumo = msgs.map(m => String(m.text || '').trim()).filter(Boolean).join(' / ') || '[Foto enviada pelo cliente]';
+      turnos = [{
+        cliente: falaResumo,
+        claudio: payload.resposta.trim()
+      }];
+    }
+
+    if (turnos.length === 0) {
+      throw criarErro(400, 'Envie "turnos" (array com cliente/claudio) ou "resposta" (texto do Claudio).');
+    }
+
+    const simulationObj = {
+      modo: 'SANDBOX_SEM_ENVIO_WHATSAPP',
+      lacunasDetectadas: Array.isArray(payload.lacunasDetectadas)
+        ? payload.lacunasDetectadas.map(x => String(x || '').trim()).filter(Boolean)
+        : [],
+      turnos,
+      acoesRecomendadas: Array.isArray(payload.acoesRecomendadas)
+        ? payload.acoesRecomendadas.map(x => String(x || '').trim()).filter(Boolean)
+        : []
+    };
+    const obs = String(payload.observacaoClaudio || '').trim();
+    if (obs) simulationObj.observacaoClaudio = obs;
+
+    const agora = nowFn().toISOString();
+    db.prepare(`
+      UPDATE claudio_training_conversations
+      SET simulated_json = ?, simulated_at = ?, simulation_model = 'claudio-caju', updated_at = ?
+      WHERE id = ?
+    `).run(JSON.stringify(simulationObj), agora, agora, convId);
+
+    return {
+      conversationId: convId,
+      clientHash: conv.client_hash,
+      simulationModel: 'claudio-caju',
+      simulatedAt: agora,
+      modo: 'SANDBOX_SEM_ENVIO_WHATSAPP',
+      whatsappRealEnviado: false,
+      conversa: obterConversaDetalhe(convId)
+    };
+  }
+
   function resolveSafeMediaPath(filename) {
     const clean = path.basename(String(filename || ''));
     if (!clean || clean.includes('..') || !/^img_[a-zA-Z0-9_]+\.(jpg|jpeg|png|webp)$/.test(clean)) {
@@ -830,6 +976,8 @@ function createClaudioTrainingService(db, deps = {}) {
     avaliarConversa,
     consolidarRegras,
     obterResumoTreinamentoCaju,
+    listarPendentesParaClaudio,
+    registrarRespostaClaudioSandbox,
     resolveSafeMediaPath
   };
 }
