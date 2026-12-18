@@ -1,5 +1,6 @@
 import React from 'react';
 import { 
+  Bot,
   LayoutDashboard, 
   ShoppingCart, 
   Settings as SettingsIcon, // Renamed Settings to SettingsIcon

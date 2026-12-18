@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "69a7c18",
-  "commitMessage": "build(frontend): atualiza dist com alerta global do Claudio + notificacao Windows",
-  "buildTime": "18/12/2026, 10:41:08",
+  "commitHash": "ca8ad6d",
+  "commitMessage": "build(frontend): atualiza dist com Laboratorio de Treinamento do Claudio e selo Somente Leitura",
+  "buildTime": "18/12/2026, 11:17:04",
   "recentCommits": [
+    {
+      "hash": "ca8ad6d",
+      "date": "18/12/2026",
+      "message": "build(frontend): atualiza dist com Laboratorio de Treinamento do Claudio e selo Somente Leitura"
+    },
+    {
+      "hash": "fca515c",
+      "date": "18/12/2026",
+      "message": "feat(claudio-training): trava Somente Leitura no WhatsApp Principal, coleta 90d com fotos e Laboratorio de Treinamento"
+    },
     {
       "hash": "69a7c18",
       "date": "18/12/2026",
@@ -93,16 +103,6 @@
       "hash": "0d94801",
       "date": "16/12/2026",
       "message": "feat(caju): anexa imagemUrl do Napp (scraped_images) e filtro apenasComImagem em /api/caju/produtos-atendimento"
-    },
-    {
-      "hash": "a64f5da",
-      "date": "16/12/2026",
-      "message": "Merge pull request #51 from Edevaldo-Cruz/muse/pdv-busca-equivalentes"
-    },
-    {
-      "hash": "6429df8",
-      "date": "16/12/2026",
-      "message": "feat(pdv): busca principal com equivalentes, fuzzy local zero IA e marcar falta em 1 clique (Issue #49)"
     }
   ]
 }
