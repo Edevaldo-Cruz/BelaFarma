@@ -348,3 +348,129 @@ test('Sandbox real do Claudio (Caju) — fila pendentes, leitura de foto, POST r
     fs.rmSync(tmpMediaDir, { recursive: true, force: true });
   }
 });
+
+test('IA local do Raspberry Pi (Ollama) — preenche lacunas em paralelo sem bloquear Claudio e nunca sobrescreve resposta/avaliação', async () => {
+  const db = new Database(':memory:');
+  const tmpMediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claudio-pi-ctx-'));
+  let contextCalls = 0;
+
+  const trainingSvc = createClaudioTrainingService(db, {
+    mediaDir: tmpMediaDir,
+    now: () => FIXED_NOW,
+    callContextAI: async () => {
+      contextCalls += 1;
+      return {
+        model: 'ollama:qwen2.5-coder:3b',
+        text: JSON.stringify({
+          resumoSolicitacao: 'Cliente pediu cotação de 10 caixas de ácido mefenâmico para entrega em Bicas.',
+          intencaoPrincipal: 'pedido_entrega',
+          lacunasDetectadas: ['Farmácia perguntou o endereço completo antes da confirmação do cliente.'],
+          conversaReconstruida: [
+            { papel: 'cliente', texto: 'tem acido mefanamico?' },
+            { papel: 'lacuna_inferida', texto: 'Farmácia informou valor e perguntou se seria entrega ou retirada.' },
+            { papel: 'cliente', texto: 'sim é para entrega na Rua A 327' }
+          ]
+        })
+      };
+    }
+  });
+
+  const nowSec = Math.floor(FIXED_NOW.getTime() / 1000);
+  await trainingSvc.ingestBaileysMessages([
+    {
+      key: { id: 'pi1_1', remoteJid: '5532988001111@s.whatsapp.net', fromMe: false },
+      messageTimestamp: nowSec - 120,
+      message: { conversation: 'tem acido mefanamico?' }
+    },
+    {
+      key: { id: 'pi1_2', remoteJid: '5532988001111@s.whatsapp.net', fromMe: false },
+      messageTimestamp: nowSec - 60,
+      message: { conversation: 'sim é para entrega na Rua A 327' }
+    },
+    {
+      key: { id: 'pi2_1', remoteJid: '5532988002222@s.whatsapp.net', fromMe: false },
+      messageTimestamp: nowSec - 30,
+      message: { conversation: 'ola tem gelatina capilar skala?' }
+    }
+  ], { days: 90 });
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/caju', createCajuReadonlyRouter(db, {
+    getToken: () => VALID_TOKEN,
+    trainingService: trainingSvc,
+    now: () => FIXED_NOW
+  }));
+
+  const server = http.createServer(app);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}/api/caju`;
+
+    // 1) Conversas já aparecem em pendentes imediatamente com contextoMontadoPi: null (Claudio não fica travado)
+    const pendInicial = await (await fetch(`${base}/treinamento/pendentes?limit=10`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    })).json();
+    assert.equal(pendInicial.pendentes.length, 2);
+    assert.equal(pendInicial.resumoFila.comContextoPi, 0);
+    const convA = pendInicial.pendentes.find(p => p.messages[0].text.includes('acido'));
+    const convB = pendInicial.pendentes.find(p => p.messages[0].text.includes('gelatina'));
+    assert.equal(convA.contextoMontadoPi, null);
+    assert.equal(convB.contextoMontadoPi, null);
+
+    // 2) Claudio já responde convA antes mesmo da IA do Pi rodar, e gestor aprova 👍
+    const respRes = await fetch(`${base}/treinamento/responder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Caju-Token': VALID_TOKEN },
+      body: JSON.stringify({
+        conversationId: convA.conversationId,
+        resposta: 'Temos sim! Conferindo nosso estoque agora para separar.'
+      })
+    });
+    assert.equal(respRes.status, 200);
+    trainingSvc.avaliarConversa(convA.conversationId, {
+      rating: 'positive',
+      opinion: 'Atendimento ótimo!',
+      operador: 'Edevaldo'
+    });
+
+    // 3) Monta contexto individual com force:true em convA -> grava contextPi e NÃO sobrescreve resposta/avaliação do Claudio
+    const detComPi = await trainingSvc.montarContextoConversa(convA.conversationId, { force: true });
+    assert.equal(detComPi.contextModel, 'ollama:qwen2.5-coder:3b');
+    assert.equal(detComPi.contextPi.intencaoPrincipal, 'pedido_entrega');
+    assert.equal(detComPi.contextPi.lacunasDetectadas.length, 1);
+    assert.equal(detComPi.contextPi.conversaReconstruida.length, 3);
+    assert.equal(detComPi.simulationModel, 'claudio-caju');
+    assert.equal(detComPi.simulation.turnos[0].claudio, 'Temos sim! Conferindo nosso estoque agora para separar.');
+    assert.equal(detComPi.rating, 'positive');
+    assert.equal(detComPi.opinion, 'Atendimento ótimo!');
+
+    // 4) montarContextoLote(5) processa apenas convB (convA já tem contexto) e expõe contextoMontadoPi em /treinamento/pendentes
+    const lote1 = await trainingSvc.montarContextoLote(5);
+    assert.equal(lote1.processadas, 1);
+    assert.equal(lote1.sucesso, 1);
+    assert.equal(contextCalls, 2);
+
+    const pendPosPi = await (await fetch(`${base}/treinamento/pendentes?limit=10`, {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    })).json();
+    assert.equal(pendPosPi.pendentes.length, 1);
+    assert.equal(pendPosPi.resumoFila.comContextoPi, 2);
+    assert.equal(pendPosPi.pendentes[0].conversationId, convB.conversationId);
+    assert.equal(pendPosPi.pendentes[0].contextoMontadoPi.model, 'ollama:qwen2.5-coder:3b');
+    assert.equal(pendPosPi.pendentes[0].contextoMontadoPi.lacunasDetectadas.length, 1);
+
+    // 5) Idempotência do lote: segunda chamada não reprocessa nenhuma
+    const lote2 = await trainingSvc.montarContextoLote(5);
+    assert.equal(lote2.processadas, 0);
+    assert.equal(contextCalls, 2);
+
+    const lista = trainingSvc.listarConversas({ filter: 'todas' });
+    assert.equal(lista.stats.contextoPiMontado, 2);
+  } finally {
+    server.close();
+    db.close();
+    fs.rmSync(tmpMediaDir, { recursive: true, force: true });
+  }
+});

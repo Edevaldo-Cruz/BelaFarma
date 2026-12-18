@@ -88,6 +88,9 @@ function ensureTrainingSchema(db) {
       simulated_json TEXT,
       simulated_at TEXT,
       simulation_model TEXT,
+      context_json TEXT,
+      context_model TEXT,
+      context_generated_at TEXT,
       rating TEXT,
       opinion TEXT,
       evaluated_at TEXT,
@@ -121,6 +124,15 @@ function ensureTrainingSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_claudio_train_conv_rating ON claudio_training_conversations(rating, ended_at DESC);
     CREATE INDEX IF NOT EXISTS idx_claudio_train_msg_conv ON claudio_training_messages(conversation_id, timestamp_ms ASC);
   `);
+
+  const existingCols = new Set(
+    db.prepare('PRAGMA table_info(claudio_training_conversations)').all().map(c => c.name)
+  );
+  for (const col of ['context_json', 'context_model', 'context_generated_at']) {
+    if (!existingCols.has(col)) {
+      db.exec(`ALTER TABLE claudio_training_conversations ADD COLUMN ${col} TEXT`);
+    }
+  }
 }
 
 function loadPromptClaudio() {
@@ -238,13 +250,103 @@ async function defaultCallSimulationAI({ systemPrompt, userPrompt, imageParts = 
     }
   }
 
-  throw criarErro(503, 'Nenhum provedor de IA configurado (defina OPENAI_API_KEY ou GEMINI_API_KEY no .env).');
+  try {
+    return await callPiOllama({ systemPrompt, userPrompt, imageParts });
+  } catch (_) {}
+
+  throw criarErro(503, 'Nenhum provedor de IA configurado (defina OPENAI_API_KEY ou GEMINI_API_KEY no .env ou inicie o Ollama no Raspberry Pi).');
+}
+
+/**
+ * Chama o Ollama local do Raspberry Pi (qwen2.5-coder:3b por padrão + moondream opcional para fotos).
+ */
+async function callPiOllama({ systemPrompt, userPrompt, imageParts = [] }) {
+  const baseUrl = String(process.env.OLLAMA_BASE_URL || 'http://192.168.1.70:11434').replace(/\/+$/, '');
+  const model = String(process.env.OLLAMA_MODEL || 'qwen2.5-coder:3b').trim();
+  const visionModel = String(process.env.OLLAMA_VISION_MODEL || 'moondream:latest').trim();
+
+  let promptComVisao = userPrompt;
+  if (Array.isArray(imageParts) && imageParts.length > 0 && visionModel) {
+    try {
+      const controllerVis = new AbortController();
+      const timerVis = setTimeout(() => controllerVis.abort(), 45000);
+      try {
+        const resVis = await fetch(`${baseUrl}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controllerVis.signal,
+          body: JSON.stringify({
+            model: visionModel,
+            prompt: 'Descreva em português de forma objetiva qual medicamento, produto farmacêutico ou receita aparece nesta imagem (nome, dosagem ou embalagem visível).',
+            images: [imageParts[0].base64],
+            stream: false,
+            options: { temperature: 0.1, num_predict: 200 }
+          })
+        });
+        if (resVis.ok) {
+          const dataVis = await resVis.json();
+          const desc = String(dataVis?.response || '').trim();
+          if (desc) {
+            promptComVisao += `\n\n[Descrição visual da foto pelo modelo local (${visionModel}): ${desc}]`;
+          }
+        }
+      } finally {
+        clearTimeout(timerVis);
+      }
+    } catch (_) {
+      // Falha opcional de visão nunca impede a reconstrução do texto
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const res = await fetch(`${baseUrl}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        prompt: `${systemPrompt}\n\n${promptComVisao}`,
+        stream: false,
+        format: 'json',
+        options: {
+          temperature: 0.2,
+          num_predict: 900
+        }
+      })
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Ollama retornou HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    const raw = String(data?.response || '').trim();
+    if (!raw) throw new Error('Ollama retornou resposta vazia.');
+    return { text: raw, model: `ollama:${model}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function defaultCallContextAI(params) {
+  try {
+    return await callPiOllama(params);
+  } catch (ollamaErr) {
+    try {
+      return await defaultCallSimulationAI(params);
+    } catch (_) {
+      throw criarErro(503, `IA local do Raspberry Pi indisponível (${ollamaErr.message}) e nenhum provedor de backup respondeu.`);
+    }
+  }
 }
 
 function createClaudioTrainingService(db, deps = {}) {
   const mediaDir = deps.mediaDir || MEDIA_DIR;
   const callAI = deps.callAI || defaultCallSimulationAI;
+  const callContextAI = deps.callContextAI || defaultCallContextAI;
   const nowFn = deps.now || (() => new Date());
+  let piContextRunning = false;
 
   ensureTrainingSchema(db);
   try {
@@ -501,7 +603,8 @@ function createClaudioTrainingService(db, deps = {}) {
         SUM(CASE WHEN rating = 'negative' THEN 1 ELSE 0 END) AS negativas,
         SUM(CASE WHEN has_media = 1 THEN 1 ELSE 0 END) AS comFoto,
         SUM(CASE WHEN simulated_json IS NOT NULL THEN 1 ELSE 0 END) AS simuladas,
-        SUM(CASE WHEN simulation_model = 'claudio-caju' THEN 1 ELSE 0 END) AS respondidasClaudio
+        SUM(CASE WHEN simulation_model = 'claudio-caju' THEN 1 ELSE 0 END) AS respondidasClaudio,
+        SUM(CASE WHEN context_json IS NOT NULL THEN 1 ELSE 0 END) AS contextoPiMontado
       FROM claudio_training_conversations
     `).get();
 
@@ -513,7 +616,8 @@ function createClaudioTrainingService(db, deps = {}) {
         negativas: Number(stats?.negativas || 0),
         comFoto: Number(stats?.comFoto || 0),
         simuladas: Number(stats?.simuladas || 0),
-        respondidasClaudio: Number(stats?.respondidasClaudio || 0)
+        respondidasClaudio: Number(stats?.respondidasClaudio || 0),
+        contextoPiMontado: Number(stats?.contextoPiMontado || 0)
       },
       conversations: rows.map(r => ({
         id: r.id,
@@ -527,6 +631,8 @@ function createClaudioTrainingService(db, deps = {}) {
         simulatedAt: r.simulated_at,
         simulationModel: r.simulation_model || null,
         respondidoPeloClaudio: r.simulation_model === 'claudio-caju',
+        contextoPiMontado: Boolean(r.context_json),
+        contextModel: r.context_model || null,
         rating: r.rating || null,
         opinion: r.opinion || '',
         evaluatedAt: r.evaluated_at
@@ -550,6 +656,11 @@ function createClaudioTrainingService(db, deps = {}) {
       if (conv.simulated_json) simulation = JSON.parse(conv.simulated_json);
     } catch (_) {}
 
+    let contextPi = null;
+    try {
+      if (conv.context_json) contextPi = JSON.parse(conv.context_json);
+    } catch (_) {}
+
     return {
       id: conv.id,
       clientHash: conv.client_hash,
@@ -565,6 +676,9 @@ function createClaudioTrainingService(db, deps = {}) {
       simulatedAt: conv.simulated_at,
       simulationModel: conv.simulation_model,
       simulation,
+      contextPi,
+      contextModel: conv.context_model || null,
+      contextGeneratedAt: conv.context_generated_at || null,
       messages: msgs.map(m => ({
         id: m.id,
         type: m.msg_type,
@@ -695,6 +809,155 @@ function createClaudioTrainingService(db, deps = {}) {
       falhas: results.filter(r => !r.ok).length,
       resultados: results
     };
+  }
+
+  async function montarContextoConversa(id, { force = false } = {}) {
+    const detail = obterConversaDetalhe(id);
+    if (!detail) throw criarErro(404, 'Conversa de treinamento não encontrada.');
+    if (!force && detail.contextPi) {
+      return detail;
+    }
+
+    const imageParts = [];
+    const rawMsgs = db.prepare(`
+      SELECT media_filename, media_mimetype
+      FROM claudio_training_messages
+      WHERE conversation_id = ? AND media_filename IS NOT NULL
+      ORDER BY timestamp_ms ASC
+      LIMIT 1
+    `).all(detail.id);
+    for (const rm of rawMsgs) {
+      const full = path.join(mediaDir, path.basename(rm.media_filename));
+      if (fs.existsSync(full)) {
+        try {
+          imageParts.push({
+            mimeType: rm.media_mimetype || 'image/jpeg',
+            base64: fs.readFileSync(full).toString('base64')
+          });
+        } catch (_) {}
+      }
+    }
+
+    const falasCliente = detail.messages
+      .map((m, idx) => `${idx + 1}. [${m.type}] ${m.text}${m.mediaUrl ? ' (contém foto anexada)' : ''}`)
+      .join('\n');
+
+    const systemPrompt = [
+      'Você analisa conversas incompletas do WhatsApp de uma farmácia onde APENAS as falas do cliente foram capturadas (as respostas antigas da farmácia foram omitidas de propósito).',
+      'Sua tarefa é reconstruir o provável diálogo preenchendo as lacunas implícitas (sem inventar preço ou quantidade em estoque).',
+      'Responda ESTRITAMENTE em JSON válido com este formato:',
+      '{',
+      '  "resumoSolicitacao": "resumo curto em 1 frase do que o cliente quer",',
+      '  "intencaoPrincipal": "cotacao_preco | pedido_entrega | retirada | duvida_produto | foto_receita | outro",',
+      '  "lacunasDetectadas": ["ex.: Farmácia provavelmente perguntou se seria entrega ou retirada antes do cliente passar o endereço"],',
+      '  "conversaReconstruida": [',
+      '    { "papel": "cliente", "texto": "fala do cliente" },',
+      '    { "papel": "lacuna_inferida", "texto": "[Pergunta/resposta provável que faltava entre as falas]" }',
+      '  ]',
+      '}'
+    ].join('\n');
+
+    const userPrompt = [
+      `Conversa anonimizada (${detail.clientHash}) — SOMENTE falas do cliente:`,
+      falasCliente
+    ].join('\n');
+
+    const { text, model } = await callContextAI({ systemPrompt, userPrompt, imageParts });
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      const m = String(text || '').match(/\{[\s\S]*\}/);
+      if (m) {
+        try {
+          parsed = JSON.parse(m[0]);
+        } catch (_) {}
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw criarErro(502, 'A IA local retornou um formato inválido ao montar a conversa.');
+    }
+
+    const lacunasDetectadas = Array.isArray(parsed.lacunasDetectadas)
+      ? parsed.lacunasDetectadas.map(x => String(x || '').trim()).filter(Boolean)
+      : [];
+
+    let conversaReconstruida = Array.isArray(parsed.conversaReconstruida)
+      ? parsed.conversaReconstruida
+          .map(item => ({
+            papel: item?.papel === 'lacuna_inferida' ? 'lacuna_inferida' : 'cliente',
+            texto: String(item?.texto || '').trim()
+          }))
+          .filter(item => item.texto)
+      : [];
+
+    if (conversaReconstruida.length === 0) {
+      conversaReconstruida = detail.messages
+        .map(m => ({ papel: 'cliente', texto: m.text || '[Foto enviada]' }));
+      for (const lac of lacunasDetectadas) {
+        conversaReconstruida.push({ papel: 'lacuna_inferida', texto: lac });
+      }
+    }
+
+    const allowedIntents = new Set(['cotacao_preco', 'pedido_entrega', 'retirada', 'duvida_produto', 'foto_receita', 'outro']);
+    const rawIntent = String(parsed.intencaoPrincipal || '').trim();
+    const intencaoPrincipal = allowedIntents.has(rawIntent) ? rawIntent : 'outro';
+
+    const contextObj = {
+      resumoSolicitacao: String(parsed.resumoSolicitacao || detail.preview || '').trim() || 'Solicitação do cliente capturada via WhatsApp.',
+      intencaoPrincipal,
+      lacunasDetectadas,
+      conversaReconstruida
+    };
+
+    const agora = nowFn().toISOString();
+    // Atualiza APENAS colunas de contexto do Pi — NUNCA sobrescreve simulated_json, simulation_model, rating ou opinion
+    db.prepare(`
+      UPDATE claudio_training_conversations
+      SET context_json = ?, context_model = ?, context_generated_at = ?, updated_at = ?
+      WHERE id = ?
+    `).run(JSON.stringify(contextObj), model || 'ollama:local', agora, agora, detail.id);
+
+    return obterConversaDetalhe(detail.id);
+  }
+
+  async function montarContextoLote(limit = 5, { silentIfBusy = false } = {}) {
+    if (piContextRunning) {
+      if (silentIfBusy) {
+        return { processadas: 0, sucesso: 0, falhas: 0, busy: true, resultados: [] };
+      }
+      throw criarErro(409, 'Já existe uma montagem de contexto pela IA do Raspberry Pi em andamento.');
+    }
+
+    piContextRunning = true;
+    try {
+      const lim = Math.max(1, Math.min(15, Number(limit) || 5));
+      const pendentes = db.prepare(`
+        SELECT id
+        FROM claudio_training_conversations
+        WHERE context_json IS NULL
+        ORDER BY message_count DESC, has_media DESC, ended_at DESC
+        LIMIT ?
+      `).all(lim);
+
+      const results = [];
+      for (const row of pendentes) {
+        try {
+          await montarContextoConversa(row.id);
+          results.push({ id: row.id, ok: true });
+        } catch (err) {
+          results.push({ id: row.id, ok: false, error: err.message });
+        }
+      }
+      return {
+        processadas: results.length,
+        sucesso: results.filter(r => r.ok).length,
+        falhas: results.filter(r => !r.ok).length,
+        resultados: results
+      };
+    } finally {
+      piContextRunning = false;
+    }
   }
 
   function avaliarConversa(id, { rating, opinion = '', operador = 'Admin' } = {}) {
@@ -841,7 +1104,8 @@ function createClaudioTrainingService(db, deps = {}) {
         COUNT(*) AS totalConversas,
         SUM(CASE WHEN simulation_model = 'claudio-caju' THEN 1 ELSE 0 END) AS respondidasClaudio,
         SUM(CASE WHEN (simulation_model IS NULL OR simulation_model <> 'claudio-caju') THEN 1 ELSE 0 END) AS aguardandoPrimeiraResposta,
-        SUM(CASE WHEN rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at) THEN 1 ELSE 0 END) AS aguardandoRefazer
+        SUM(CASE WHEN rating = 'negative' AND (simulated_at IS NULL OR evaluated_at > simulated_at) THEN 1 ELSE 0 END) AS aguardandoRefazer,
+        SUM(CASE WHEN context_json IS NOT NULL THEN 1 ELSE 0 END) AS comContextoPi
       FROM claudio_training_conversations
     `).get();
 
@@ -855,6 +1119,10 @@ function createClaudioTrainingService(db, deps = {}) {
     const pendentes = rows.map(r => {
       const msgs = stmtMsgs.all(r.id);
       const precisaRefazer = r.rating === 'negative' && (!r.simulated_at || (r.evaluated_at && r.evaluated_at > r.simulated_at));
+      let parsedContext = null;
+      try {
+        if (r.context_json) parsedContext = JSON.parse(r.context_json);
+      } catch (_) {}
       return {
         conversationId: r.id,
         clientHash: r.client_hash,
@@ -865,6 +1133,11 @@ function createClaudioTrainingService(db, deps = {}) {
         preview: r.preview,
         precisaRefazer,
         opiniaoAnteriorGestor: precisaRefazer ? (r.opinion || '') : null,
+        contextoMontadoPi: parsedContext ? {
+          ...parsedContext,
+          model: r.context_model || null,
+          generatedAt: r.context_generated_at || null
+        } : null,
         messages: msgs.map(m => ({
           id: m.id,
           type: m.msg_type,
@@ -883,7 +1156,8 @@ function createClaudioTrainingService(db, deps = {}) {
         totalConversas: Number(resumoFila?.totalConversas || 0),
         respondidasClaudio: Number(resumoFila?.respondidasClaudio || 0),
         aguardandoPrimeiraResposta: Number(resumoFila?.aguardandoPrimeiraResposta || 0),
-        aguardandoRefazer: Number(resumoFila?.aguardandoRefazer || 0)
+        aguardandoRefazer: Number(resumoFila?.aguardandoRefazer || 0),
+        comContextoPi: Number(resumoFila?.comContextoPi || 0)
       },
       pendentes
     };
@@ -973,6 +1247,8 @@ function createClaudioTrainingService(db, deps = {}) {
     obterConversaDetalhe,
     simularConversa,
     simularLote,
+    montarContextoConversa,
+    montarContextoLote,
     avaliarConversa,
     consolidarRegras,
     obterResumoTreinamentoCaju,

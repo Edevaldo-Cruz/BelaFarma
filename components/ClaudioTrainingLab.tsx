@@ -12,7 +12,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
-  Copy
+  Copy,
+  Cpu
 } from 'lucide-react';
 import { useToast } from './ToastContext';
 
@@ -24,6 +25,7 @@ interface TrainingStats {
   comFoto: number;
   simuladas: number;
   respondidasClaudio?: number;
+  contextoPiMontado?: number;
 }
 
 interface TrainingSummary {
@@ -38,6 +40,8 @@ interface TrainingSummary {
   simulatedAt: string | null;
   simulationModel?: string | null;
   respondidoPeloClaudio?: boolean;
+  contextoPiMontado?: boolean;
+  contextModel?: string | null;
   rating: 'positive' | 'negative' | null;
   opinion: string;
   evaluatedAt: string | null;
@@ -59,10 +63,20 @@ interface TrainingSimulation {
   observacaoClaudio?: string;
 }
 
+interface TrainingContextPi {
+  resumoSolicitacao?: string;
+  intencaoPrincipal?: string;
+  lacunasDetectadas?: string[];
+  conversaReconstruida?: Array<{ papel: string; texto: string }>;
+}
+
 interface TrainingDetail extends TrainingSummary {
   evaluatedBy: string | null;
   simulationModel: string | null;
   simulation: TrainingSimulation | null;
+  contextPi?: TrainingContextPi | null;
+  contextModel?: string | null;
+  contextGeneratedAt?: string | null;
   messages: TrainingMessage[];
 }
 
@@ -89,7 +103,8 @@ export const ClaudioTrainingLab: React.FC = () => {
     negativas: 0,
     comFoto: 0,
     simuladas: 0,
-    respondidasClaudio: 0
+    respondidasClaudio: 0,
+    contextoPiMontado: 0
   });
   const [filter, setFilter] = useState<'todas' | 'aguardando_claudio' | 'claudio_real' | 'pendentes' | 'positivas' | 'negativas' | 'com_foto'>('todas');
   const [list, setList] = useState<TrainingSummary[]>([]);
@@ -104,6 +119,8 @@ export const ClaudioTrainingLab: React.FC = () => {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
+  const [buildingContext, setBuildingContext] = useState(false);
+  const [buildingContextBatch, setBuildingContextBatch] = useState(false);
   const [importing, setImporting] = useState(false);
   const [savingEval, setSavingEval] = useState(false);
   const [rulesMarkdown, setRulesMarkdown] = useState<string | null>(null);
@@ -177,6 +194,53 @@ export const ClaudioTrainingLab: React.FC = () => {
       addToast('Erro de rede ao importar histórico.', 'error');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleBuildContextBatch = async () => {
+    setBuildingContextBatch(true);
+    try {
+      const res = await fetch('/api/claudio-training/montar-contexto-lote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit: 5 })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        addToast(`IA do Pi montou o contexto de ${json.sucesso}/${json.processadas} conversa(s)!`, 'success');
+        await loadList(filter);
+        if (selectedId) await loadDetail(selectedId);
+      } else {
+        addToast(json.error || 'Falha ao montar contexto no Raspberry Pi.', 'error');
+      }
+    } catch {
+      addToast('Erro de rede ao acionar IA local do Pi.', 'error');
+    } finally {
+      setBuildingContextBatch(false);
+    }
+  };
+
+  const handleBuildContextOne = async (force = false) => {
+    if (!detail) return;
+    setBuildingContext(true);
+    try {
+      const res = await fetch(`/api/claudio-training/conversations/${encodeURIComponent(detail.id)}/montar-contexto`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setDetail(json.conversation);
+        addToast('Conversa montada e lacunas preenchidas pela IA do Raspberry Pi!', 'success');
+        await loadList(filter);
+      } else {
+        addToast(json.error || 'Não foi possível montar esta conversa na IA local.', 'error');
+      }
+    } catch {
+      addToast('Erro de rede ao acionar IA do Raspberry Pi.', 'error');
+    } finally {
+      setBuildingContext(false);
     }
   };
 
@@ -314,6 +378,19 @@ export const ClaudioTrainingLab: React.FC = () => {
           </button>
           <button
             type="button"
+            disabled={buildingContextBatch}
+            onClick={handleBuildContextBatch}
+            className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+          >
+            <Cpu className={`w-3.5 h-3.5 ${buildingContextBatch ? 'animate-spin' : ''}`} />
+            <span>
+              {buildingContextBatch
+                ? 'Montando na IA Pi...'
+                : `Preencher Lacunas (IA Pi${stats.contextoPiMontado ? ` · ${stats.contextoPiMontado}` : ''})`}
+            </span>
+          </button>
+          <button
+            type="button"
             disabled={batchRunning}
             onClick={handleSimulateBatch}
             className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
@@ -395,6 +472,11 @@ export const ClaudioTrainingLab: React.FC = () => {
                     <span className="font-mono text-xs font-black text-slate-800">{c.clientHash}</span>
                     <div className="flex items-center gap-1">
                       {c.hasMedia && <ImageIcon className="w-3.5 h-3.5 text-blue-600" />}
+                      {c.contextoPiMontado && (
+                        <span title="Lacunas preenchidas pela IA do Raspberry Pi">
+                          <Cpu className="w-3.5 h-3.5 text-amber-600" />
+                        </span>
+                      )}
                       {(c.respondidoPeloClaudio || c.simulationModel === 'claudio-caju') ? (
                         <span title="Respondida pelo Claudio (Caju) no Sandbox">
                           <Bot className="w-3.5 h-3.5 text-emerald-600" />
@@ -475,19 +557,36 @@ export const ClaudioTrainingLab: React.FC = () => {
                   <>
                     {/* Falas e Fotos originais do Cliente */}
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-black uppercase text-slate-500">
                           Falas e fotos originais do cliente (suas respostas ignoradas)
                         </span>
-                        <button
-                          type="button"
-                          disabled={simulating}
-                          onClick={() => handleSimulateOne(false)}
-                          className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Sparkles className={`w-3.5 h-3.5 ${simulating ? 'animate-spin' : ''}`} />
-                          <span>{simulating ? 'Simulando...' : detail.simulation ? 'Re-simular com IA' : 'Simular com IA'}</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={buildingContext}
+                            onClick={() => handleBuildContextOne(Boolean(detail.contextPi))}
+                            className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Cpu className={`w-3.5 h-3.5 ${buildingContext ? 'animate-spin' : ''}`} />
+                            <span>
+                              {buildingContext
+                                ? 'Montando...'
+                                : detail.contextPi
+                                  ? 'Remontar (IA Pi)'
+                                  : 'Montar Conversa (IA Pi)'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={simulating}
+                            onClick={() => handleSimulateOne(false)}
+                            className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Sparkles className={`w-3.5 h-3.5 ${simulating ? 'animate-spin' : ''}`} />
+                            <span>{simulating ? 'Simulando...' : detail.simulation ? 'Re-simular com IA' : 'Simular com IA'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
@@ -509,6 +608,60 @@ export const ClaudioTrainingLab: React.FC = () => {
                         ))}
                       </div>
                     </div>
+
+                    {/* Conversa Montada & Lacunas Preenchidas (IA local do Raspberry Pi) */}
+                    {detail.contextPi && (
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-black uppercase text-amber-800 flex items-center gap-1.5">
+                            <Cpu className="w-3.5 h-3.5" />
+                            <span>
+                              Conversa Montada & Lacunas Preenchidas (IA do Raspberry Pi{detail.contextModel ? ` · ${detail.contextModel}` : ''})
+                            </span>
+                          </div>
+                          {detail.contextPi.intencaoPrincipal && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[10px] font-black uppercase">
+                              {detail.contextPi.intencaoPrincipal.replace(/_/g, ' ')}
+                            </span>
+                          )}
+                        </div>
+
+                        {detail.contextPi.resumoSolicitacao && (
+                          <div className="text-xs text-slate-800 bg-white/90 border border-amber-200/80 rounded-xl px-3 py-2">
+                            <strong className="text-amber-900">Resumo:</strong> {detail.contextPi.resumoSolicitacao}
+                          </div>
+                        )}
+
+                        {detail.contextPi.lacunasDetectadas && detail.contextPi.lacunasDetectadas.length > 0 && (
+                          <div className="text-xs text-amber-950 space-y-0.5">
+                            <strong className="block text-[11px] uppercase text-amber-800">Lacunas inferidas pela IA do Pi:</strong>
+                            {detail.contextPi.lacunasDetectadas.map((lac, idx) => (
+                              <div key={idx}>• {lac}</div>
+                            ))}
+                          </div>
+                        )}
+
+                        {detail.contextPi.conversaReconstruida && detail.contextPi.conversaReconstruida.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {detail.contextPi.conversaReconstruida.map((passo, idx) => (
+                              <div
+                                key={idx}
+                                className={`rounded-xl px-3 py-2 text-xs border ${
+                                  passo.papel === 'lacuna_inferida'
+                                    ? 'bg-amber-100/80 border-amber-300 text-amber-950 ml-4'
+                                    : 'bg-white border-slate-200 text-slate-800 mr-4'
+                                }`}
+                              >
+                                <div className="text-[10px] font-black uppercase mb-0.5 text-slate-500">
+                                  {passo.papel === 'lacuna_inferida' ? 'Lacuna inferida (IA Pi)' : 'Cliente'}
+                                </div>
+                                {passo.texto}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Resposta do Claudio (Caju Sandbox) ou Simulação local da IA */}
                     {detail.simulation ? (

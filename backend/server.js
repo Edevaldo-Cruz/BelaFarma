@@ -5520,6 +5520,48 @@ app.post('/api/claudio-training/consolidate-rules', security.requireAdmin, (req,
   }
 });
 
+app.post('/api/claudio-training/conversations/:id/montar-contexto', security.requireAdmin, async (req, res) => {
+  try {
+    const conversation = await claudioTrainingAdmin.montarContextoConversa(req.params.id, {
+      force: Boolean(req.body?.force)
+    });
+    res.json({ success: true, conversation });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/claudio-training/montar-contexto-lote', security.requireAdmin, async (req, res) => {
+  try {
+    const limit = Number(req.body?.limit) || 5;
+    const result = await claudioTrainingAdmin.montarContextoLote(limit);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+if (process.env.PI_TRAINING_AUTO_CONTEXT !== 'false') {
+  let piContextBackoffUntil = 0;
+  const runPiContextStep = async () => {
+    if (Date.now() < piContextBackoffUntil) return;
+    try {
+      const r = await claudioTrainingAdmin.montarContextoLote(1, { silentIfBusy: true });
+      if (r.falhas > 0 && r.sucesso === 0) {
+        piContextBackoffUntil = Date.now() + 10 * 60 * 1000;
+        console.warn('[ClaudioTraining][Pi] Falha ao montar contexto automático; aplicando backoff de 10 minutos.');
+      }
+    } catch (err) {
+      piContextBackoffUntil = Date.now() + 10 * 60 * 1000;
+      console.warn('[ClaudioTraining][Pi] Worker em backoff (10 min):', err.message);
+    }
+  };
+  setTimeout(() => {
+    runPiContextStep();
+    setInterval(runPiContextStep, 120000);
+  }, 45000);
+}
+
 // POST /api/whatsapp/baileys/varrer-pix-hoje — Varre mensagens de hoje e audita comprovantes PIX em background
 app.post('/api/whatsapp/baileys/varrer-pix-hoje', async (req, res) => {
   if (!baileys) return res.status(503).json({ error: 'Serviço Baileys não disponível.' });
