@@ -5,6 +5,7 @@ import { TopMenuBar, MenuLayoutMode } from "./components/TopMenuBar";
 import { Dashboard } from "./components/Dashboard";
 import { Orders } from "./components/Orders";
 import { Settings } from "./components/Settings";
+import { ClaudioTrainingLab } from "./components/ClaudioTrainingLab";
 import { Financial } from "./components/Financial";
 import { Users } from "./components/Users";
 import { ProductShortages } from "./components/ProductShortages";
@@ -1928,6 +1929,7 @@ const App: React.FC = () => {
               {currentView === 'liquidacao-caixa' && user.role === UserRole.ADM && (
                 <LiquidacaoCaixa user={user} />
               )}
+              {currentView === "claudio-training" && user.role === UserRole.ADM && <ClaudioTrainingLab />}
               {currentView === "settings" && <Settings user={user} limits={monthlyLimits} onSaveLimit={handleSaveLimit} />}
               {currentView === "about" && (
                 <AboutProject onOpenVersionModal={() => setIsVersionModalOpen(true)} />

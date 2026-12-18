@@ -367,6 +367,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'price-manager', label: 'Gestão de Preços', icon: TrendingUp },
     { id: 'levantamento-proffer', label: 'Levantamento Proffer', icon: Scale },
     { id: 'liquidacao-caixa', label: 'Liquidação & Caixa', icon: Flame },
+    { id: 'claudio-training', label: 'Treinar Claudio (90d)', icon: Bot },
     { id: 'settings', label: 'Configurações', icon: SettingsIcon },
     { id: 'about', label: 'Sobre o Projeto', icon: Info },
   ];

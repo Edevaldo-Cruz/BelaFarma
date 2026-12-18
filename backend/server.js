@@ -5399,21 +5399,124 @@ app.post('/api/whatsapp/baileys/reconnect', async (req, res) => {
   if (!baileys) return res.status(503).json({ error: 'Serviço Baileys não disponível.' });
   try {
     await baileys.disconnect();
-    const fs = require('fs');
-    const sessionDir = baileys.getStatus().sessionDir;
-    if (sessionDir && fs.existsSync(sessionDir)) {
-      try {
-        fs.rmSync(sessionDir, { recursive: true, force: true });
-        console.log('[Baileys] 🧹 Pasta de sessão apagada para forçar novo QR Code.');
-      } catch (err) {
-        console.error('[Baileys] Erro ao apagar pasta de sessão no reconnect:', err.message);
-      }
+    if (typeof baileys.clearSessionContents === 'function') {
+      baileys.clearSessionContents();
+      console.log('[Baileys] 🧹 Arquivos da sessão principal limpos para gerar novo QR Code.');
     }
-    await new Promise(r => setTimeout(r, 1000));
+    await new Promise(r => setTimeout(r, 800));
     baileys.connect(db).catch(e => console.error('[Baileys] Erro ao reconectar:', e.message));
-    res.json({ success: true, message: 'Sessão resetada e reconexão iniciada! Aguarde o QR Code.' });
+    res.json({ success: true, message: 'Sessão principal limpa e reconexão iniciada! Aguarde o QR Code.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Trava de Segurança Somente Leitura do WhatsApp Principal (Admin)
+app.get('/api/whatsapp/baileys/readonly', security.requireAdmin, (req, res) => {
+  const readOnly = baileys && typeof baileys.isPrincipalReadOnly === 'function'
+    ? baileys.isPrincipalReadOnly(db)
+    : true;
+  res.json({ success: true, readOnlyMode: readOnly });
+});
+
+app.put('/api/whatsapp/baileys/readonly', security.requireAdmin, (req, res) => {
+  try {
+    if (!baileys || typeof baileys.setPrincipalReadOnly !== 'function') {
+      return res.status(503).json({ success: false, error: 'Serviço Baileys indisponível.' });
+    }
+    const readOnly = req.body?.readOnlyMode !== false;
+    const saved = baileys.setPrincipalReadOnly(db, readOnly);
+    res.json({ success: true, readOnlyMode: saved });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// LABORATÓRIO DE TREINAMENTO DO CLAUDIO (CONVERSAS 90 DIAS + FOTOS - ADMIN)
+// =========================================================================
+const { createClaudioTrainingService } = require('./services/claudio-training.service');
+const claudioTrainingAdmin = createClaudioTrainingService(db);
+
+app.get('/api/claudio-training/conversations', security.requireAdmin, (req, res) => {
+  try {
+    const dados = claudioTrainingAdmin.listarConversas({
+      filter: req.query.filter || 'todas',
+      limit: req.query.limit || 80
+    });
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/claudio-training/conversations/:id', security.requireAdmin, (req, res) => {
+  try {
+    const detail = claudioTrainingAdmin.obterConversaDetalhe(req.params.id);
+    if (!detail) return res.status(404).json({ success: false, error: 'Conversa não encontrada.' });
+    res.json({ success: true, conversation: detail });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/claudio-training/media/:filename', security.requireAdmin, (req, res) => {
+  const fullPath = claudioTrainingAdmin.resolveSafeMediaPath(req.params.filename);
+  if (!fullPath) return res.status(404).json({ success: false, error: 'Mídia não encontrada.' });
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.sendFile(fullPath);
+});
+
+app.post('/api/claudio-training/import-existing', security.requireAdmin, async (req, res) => {
+  try {
+    const days = Number(req.body?.days) || 90;
+    const result = await claudioTrainingAdmin.importarExistentesSqlite(days);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/claudio-training/conversations/:id/simulate', security.requireAdmin, async (req, res) => {
+  try {
+    const conversation = await claudioTrainingAdmin.simularConversa(req.params.id, {
+      feedbackAdicional: req.body?.feedbackAdicional || ''
+    });
+    res.json({ success: true, conversation });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/claudio-training/simulate-batch', security.requireAdmin, async (req, res) => {
+  try {
+    const limit = Number(req.body?.limit) || 10;
+    const result = await claudioTrainingAdmin.simularLote(limit);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/claudio-training/conversations/:id/evaluate', security.requireAdmin, (req, res) => {
+  try {
+    const conversation = claudioTrainingAdmin.avaliarConversa(req.params.id, {
+      rating: req.body?.rating,
+      opinion: req.body?.opinion || '',
+      operador: req.user?.name || 'Admin'
+    });
+    res.json({ success: true, conversation });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/claudio-training/consolidate-rules', security.requireAdmin, (req, res) => {
+  try {
+    const result = claudioTrainingAdmin.consolidarRegras();
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

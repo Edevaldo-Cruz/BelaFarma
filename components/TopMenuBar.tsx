@@ -443,6 +443,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         { id: 'team-schedule', label: 'Escala & Equipe', icon: CalendarClock },
         { id: 'escala-5x2', label: 'Simulador 5x2 (EC 141)', icon: CalendarClock },
         { id: 'backups', label: 'Backups', icon: Database, adminOnly: true },
+        { id: 'claudio-training', label: 'Treinar Claudio (90d)', icon: Bot, adminOnly: true },
         { id: 'settings', label: 'Configurações', icon: SettingsIcon },
         { id: 'about', label: 'Sobre o Projeto', icon: Info },
       ],

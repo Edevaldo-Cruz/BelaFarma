@@ -25,6 +25,59 @@ let connectedPhone = null;  // Telefone conectado
 let reconnectTimer = null;  // Timer de reconexão
 let savedDb       = null;   // Referência salva do banco de dados
 
+const READONLY_SETTING_KEY = 'wa_principal_readonly';
+
+/**
+ * Trava global FAIL-CLOSED do WhatsApp Principal (Prioridade Zero):
+ * Por padrão (se não configurado no banco), retorna TRUE (100% SOMENTE LEITURA / ZERO DISPARO).
+ */
+function isPrincipalReadOnly(db = savedDb) {
+  if (String(process.env.WA_PRINCIPAL_READONLY || '').toLowerCase() === 'true') {
+    return true;
+  }
+  if (!db) return true;
+  try {
+    const row = db.prepare('SELECT value FROM system_settings WHERE key = ?').get(READONLY_SETTING_KEY);
+    if (!row || row.value === null || row.value === undefined || row.value === '') {
+      return true;
+    }
+    return String(row.value).toLowerCase() !== 'false';
+  } catch (_) {
+    return true;
+  }
+}
+
+function setPrincipalReadOnly(db = savedDb, readOnly = true) {
+  if (!db) throw new Error('Banco de dados indisponível para alterar trava do WhatsApp Principal.');
+  const val = readOnly ? 'true' : 'false';
+  db.prepare(`
+    INSERT INTO system_settings (key, value)
+    VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(READONLY_SETTING_KEY, val);
+  console.log(`[Baileys] ${readOnly ? '🔒 MODO SOMENTE LEITURA ATIVADO (ZERO DISPARO)' : '🔓 Envios no WhatsApp Principal liberados pelo Admin'}.`);
+  return readOnly;
+}
+
+function assertCanSendPrincipal(origem = 'envio') {
+  if (isPrincipalReadOnly(savedDb)) {
+    console.warn(`[Baileys][READONLY-LOCK] 🚫 Bloqueado (${origem}): WhatsApp Principal está em MODO SOMENTE LEITURA (zero disparo).`);
+    throw new Error('WhatsApp Principal está em MODO SOMENTE LEITURA (todos os disparos e envios estão bloqueados por segurança).');
+  }
+}
+
+function clearSessionContents(dir = SESSION_DIR) {
+  if (!dir || !fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    try {
+      fs.rmSync(full, { recursive: true, force: true });
+    } catch (e) {
+      console.warn(`[Baileys] Aviso ao remover ${entry}:`, e.message);
+    }
+  }
+}
+
 // ──────────────────────────────────────────────────────────
 // Inicialização lazy: carrega o Baileys somente quando
 // o módulo já foi instalado (evita crash se faltou npm install)
@@ -76,15 +129,13 @@ async function connect(db) {
         const raw = fs.readFileSync(credsFile);
         if (raw.length === 0 || raw[0] === 0) {
           console.warn('[Baileys] ⚠️ creds.json corrompido com bytes nulos. Limpando sessão para novo pareamento...');
-          fs.rmSync(SESSION_DIR, { recursive: true, force: true });
-          fs.mkdirSync(SESSION_DIR, { recursive: true });
+          clearSessionContents(SESSION_DIR);
         } else {
           JSON.parse(raw.toString('utf8'));
         }
       } catch (parseErr) {
         console.warn('[Baileys] ⚠️ creds.json inválido/ilegível. Limpando sessão corrompida...');
-        fs.rmSync(SESSION_DIR, { recursive: true, force: true });
-        fs.mkdirSync(SESSION_DIR, { recursive: true });
+        clearSessionContents(SESSION_DIR);
       }
     }
 
@@ -104,6 +155,7 @@ async function connect(db) {
     sock = makeWASocket({
       version,
       auth: state,
+      syncFullHistory: true,         // Traz histórico completo (90 dias) para treinamento do Claudio
       printQRInTerminal: true,       // Imprime QR no log do Docker tb
       browser: Browsers ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4'],
       connectTimeoutMs: 60000,
@@ -119,6 +171,13 @@ async function connect(db) {
       }
     });
 
+    // DEFESA EM PROFUNDIDADE: envolve o próprio sock.sendMessage para impedir QUALQUER envio em modo somente leitura
+    const rawSendMessage = sock.sendMessage.bind(sock);
+    sock.sendMessage = async (...args) => {
+      assertCanSendPrincipal('sock.sendMessage');
+      return rawSendMessage(...args);
+    };
+
     // ── Eventos de credenciais ──────────────────────────
     sock.ev.on('creds.update', saveCreds);
 
@@ -131,18 +190,14 @@ async function connect(db) {
         isConnecting = false; // Libera a trava — já temos um socket ativo esperando scan
         lastError    = null;  // Limpa erro anterior — QR foi gerado com sucesso
         console.log('[Baileys] 📲 QR Code gerado! Escaneie pelo WhatsApp → Aparelhos Conectados.');
-        // Gera imagem base64 para a interface web (guarda raw como fallback imediato)
-        lastQR = qr;
         try {
           const QRCode = require('qrcode');
-          const dataUrl = await QRCode.toDataURL(qr);
-          // Só substitui se o QR atual ainda é o mesmo (evita race condition)
-          if (lastQR === qr) {
-            lastQR = dataUrl;
-          }
+          const dataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+          lastQR = dataUrl;
         } catch (e) {
-          // Mantém o QR raw como fallback — será exibido como texto, mas não trava
-          console.warn('[Baileys] Falha ao converter QR para base64, usando raw:', e.message);
+          console.warn('[Baileys] Falha ao converter QR para base64:', e.message);
+          lastError = `Falha ao gerar imagem do QR Code: ${e.message}`;
+          lastQR = null;
         }
       }
 
@@ -300,6 +355,20 @@ async function connect(db) {
         console.log(`[Baileys] ✅ Sincronização de histórico concluída: ${totalSaved} mensagens recentes (últimas 48h) salvas/atualizadas.`);
         sock.importHistory = false;
 
+        // Coleta dos últimos 90 dias (somente falas e fotos dos clientes, ignorando fromMe) para o Laboratório de Treinamento do Claudio
+        try {
+          const { createClaudioTrainingService } = require('./services/claudio-training.service.js');
+          const trainingSvc = createClaudioTrainingService(db);
+          const trainRes = await trainingSvc.ingestBaileysMessages(messages, {
+            sock,
+            downloadMediaMessage,
+            days: 90
+          });
+          console.log(`[Baileys][Treinamento 90d] 📚 Ingeridas ${trainRes.ingested} falas de clientes (${trainRes.mediaSaved} fotos) em ${trainRes.conversationsTouched} conversas.`);
+        } catch (trErr) {
+          console.warn('[Baileys][Treinamento 90d] Erro na ingestão do histórico:', trErr.message);
+        }
+
         // Se mensagens foram sincronizadas, dispara a varredura automática de Deliveries
         if (totalSaved > 0) {
           setTimeout(async () => {
@@ -385,8 +454,15 @@ async function connect(db) {
             }
           }
 
-          // Se a mensagem foi enviada por nós (fromMe), não processa para PixBot
+          // Se a mensagem foi enviada por nós (fromMe), não processa para PixBot nem Treinamento
           if (msg.key.fromMe) return;
+
+          if (db) {
+            try {
+              const { createClaudioTrainingService } = require('./services/claudio-training.service.js');
+              createClaudioTrainingService(db).ingestBaileysMessages([msg], { sock, downloadMediaMessage, days: 90 }).catch(() => {});
+            } catch (_) {}
+          }
 
           // Verifica se é imagem ou documento de imagem/pdf
           const isImage = !!(
@@ -471,7 +547,8 @@ function getStatus() {
     qrCode:      lastQR,       // base64 data URL da imagem do QR
     phone:       connectedPhone,
     error:       lastError,
-    sessionDir:  SESSION_DIR
+    sessionDir:  SESSION_DIR,
+    readOnlyMode: isPrincipalReadOnly(savedDb)
   };
 }
 
@@ -504,6 +581,7 @@ async function resolveGroupJid(groupName) {
 // SEND TEXT — envia mensagem de texto para um grupo
 // ──────────────────────────────────────────────────────────
 async function sendTextToGroup(groupName, text) {
+  assertCanSendPrincipal('sendTextToGroup');
   if (!isConnected || !sock) {
     throw new Error('Baileys não está conectado ao WhatsApp.');
   }
@@ -518,6 +596,7 @@ async function sendTextToGroup(groupName, text) {
 // SEND IMAGE — envia imagem com legenda para um grupo
 // ──────────────────────────────────────────────────────────
 async function sendImageToGroup(groupName, imagePath, caption = '') {
+  assertCanSendPrincipal('sendImageToGroup');
   if (!isConnected || !sock) {
     throw new Error('Baileys não está conectado ao WhatsApp.');
   }
@@ -558,6 +637,7 @@ async function listGroups() {
 // SEND STATUS — posta no status do WhatsApp (My Status)
 // ──────────────────────────────────────────────────────────
 async function sendStatus(imagePath, caption = '', statusJidList = null) {
+  assertCanSendPrincipal('sendStatus');
   if (!isConnected || !sock) {
     throw new Error('Baileys não está conectado ao WhatsApp.');
   }
@@ -646,6 +726,7 @@ async function sendStatus(imagePath, caption = '', statusJidList = null) {
 // SEND TEXT — envia mensagem de texto para qualquer número de contato
 // ──────────────────────────────────────────────────────────
 async function sendText(phoneOrJid, text) {
+  assertCanSendPrincipal('sendText');
   if (!isConnected || !sock) {
     throw new Error('Baileys não está conectado ao WhatsApp.');
   }
@@ -794,6 +875,7 @@ async function varrerPixDoDia() {
 // SEND DOCUMENT — envia PDF ou arquivo para qualquer número de contato
 // ──────────────────────────────────────────────────────────
 async function sendDocument(phoneOrJid, docBufferOrPath, fileName = 'Fatura_BelaFarma.pdf', caption = '') {
+  assertCanSendPrincipal('sendDocument');
   if (!isConnected || !sock) {
     throw new Error('Baileys não está conectado ao WhatsApp.');
   }
@@ -820,6 +902,9 @@ async function sendDocument(phoneOrJid, docBufferOrPath, fileName = 'Fatura_Bela
 module.exports = {
   connect,
   disconnect,
+  clearSessionContents,
+  isPrincipalReadOnly,
+  setPrincipalReadOnly,
   getStatus,
   sendTextToGroup,
   sendImageToGroup,

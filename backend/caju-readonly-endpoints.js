@@ -4,6 +4,7 @@ const { createCajuReadonlyService } = require('./services/caju-readonly.service'
 const { createCajuDiretorService } = require('./services/caju-diretor.service');
 const { createCajuClaudioService } = require('./services/caju-claudio.service');
 const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
+const { createClaudioTrainingService } = require('./services/claudio-training.service');
 
 // Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52, Ponte WhatsApp e Chamado Humano)
 const ALLOWED_SCOPED_POST_PATHS = new Set([
@@ -71,6 +72,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const diretorService = deps.diretorService || createCajuDiretorService(db, deps);
   const claudioService = deps.claudioService || createCajuClaudioService(db, deps);
   const whatsappBridge = deps.whatsappBridge || createClaudioWhatsappBridgeService(db, deps);
+  const trainingService = deps.trainingService || createClaudioTrainingService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -104,6 +106,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/estoque-resumo',
         'GET /api/caju/whatsapp/status',
         'GET /api/caju/whatsapp/inbox?status=novo&limit=30',
+        'GET /api/caju/treinamento',
         'POST /api/caju/whatsapp/outbox',
         'POST /api/caju/atendimento/chamar-humano',
         'POST /api/caju/faltas-registrar',
@@ -355,6 +358,17 @@ function createCajuReadonlyRouter(db, deps = {}) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('[CajuClaudio] Erro em POST /atendimento/chamar-humano:', err.message);
       return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 16) Laboratório de Treinamento do Claudio (somente leitura, ZERO PII)
+  router.get('/treinamento', (req, res) => {
+    try {
+      const dados = trainingService.obterResumoTreinamentoCaju();
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuTraining] Erro em GET /treinamento:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
     }
   });
 

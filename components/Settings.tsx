@@ -289,13 +289,12 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
   }, [user.role, baileysStatus?.connected, secondaryStatus?.connected, comprasStatus?.connected]);
 
   const handleBaileysReconnect = async () => {
-    if (!confirm('Deseja realmente desconectar a sessão do WhatsApp Principal (PIX dos clientes) e gerar um novo QR Code?')) return;
     setBaileysReconnecting(true);
-    setBaileysStatus({ connected: false, connecting: true, hasQR: false, qrCode: null });
+    setBaileysStatus({ connected: false, connecting: true, hasQR: false, qrCode: null, readOnlyMode: baileysStatus?.readOnlyMode ?? true });
     try {
       const res = await fetch('/api/whatsapp/baileys/reconnect', { method: 'POST' });
       if (res.ok) {
-        addToast('Sessão Principal desconectada. Aguardando novo QR Code...', 'success');
+        addToast('Gerando novo QR Code do WhatsApp Principal (Modo Somente Leitura ativo)...', 'info');
         setTimeout(() => {
           fetchBaileysStatus();
         }, 2000);
@@ -303,7 +302,7 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
         throw new Error('Failed to reconnect');
       }
     } catch (err) {
-      addToast('Erro ao desconectar sessão principal.', 'error');
+      addToast('Erro ao gerar QR Code do WhatsApp Principal.', 'error');
     } finally {
       setBaileysReconnecting(false);
     }
@@ -635,7 +634,13 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-emerald-950 text-xs font-bold flex items-center justify-between gap-2">
+                        <span>
+                          🔒 <strong>MODO SOMENTE LEITURA ATIVO (ZERO DISPARO)</strong> — Todos os envios, crons e cobranças pelo WhatsApp Principal estão bloqueados no código. Seguro para reconectar e puxar 90 dias de histórico.
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                       <div className="md:col-span-7 space-y-2 text-slate-500 text-xs leading-relaxed">
                         <p className="font-bold text-slate-800">Passos para conectar o WhatsApp Principal:</p>
                         <ol className="list-decimal list-inside space-y-1">
@@ -661,27 +666,28 @@ export const Settings: React.FC<SettingsProps> = ({ user, limits, onSaveLimit })
                         </div>
                       </div>
                       <div className="md:col-span-5 flex justify-center pt-2 md:pt-0">
-                        {baileysStatus?.hasQR && baileysStatus?.qrCode ? (
-                          <div className="relative p-2 bg-white border-2 border-slate-100 rounded-2xl shadow-md overflow-hidden flex flex-col items-center">
+                        {baileysStatus?.hasQR && baileysStatus?.qrCode && String(baileysStatus.qrCode).startsWith('data:image/') ? (
+                          <div className="relative p-2 bg-white border-2 border-slate-200 rounded-2xl shadow-md overflow-hidden flex flex-col items-center">
                             <div className="absolute left-0 right-0 h-0.5 bg-emerald-500 opacity-80 animate-scan z-10" />
-                            <img src={baileysStatus.qrCode} alt="QR Code Principal" className="w-32 h-32 object-contain relative" />
-                            <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mt-1">Aguardando Scanner</span>
+                            <img src={baileysStatus.qrCode} alt="QR Code Principal" className="w-40 h-40 object-contain relative" />
+                            <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mt-1">Escaneie no WhatsApp</span>
                           </div>
                         ) : (
-                          <div className="w-32 h-32 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center p-4 text-center text-slate-400 bg-slate-50 gap-1.5">
+                          <div className="w-40 h-40 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center justify-center p-3 text-center text-slate-500 bg-slate-50 gap-1.5">
                             {baileysStatus?.error ? (
                               <>
-                                <span className="text-red-500 text-[8px] font-black uppercase tracking-widest leading-tight">Erro</span>
-                                <span className="text-[7px] text-red-400 leading-tight break-all">{baileysStatus.error}</span>
+                                <span className="text-red-600 text-[10px] font-black uppercase tracking-wide leading-tight">Atenção</span>
+                                <span className="text-[10px] text-red-500 leading-snug">{baileysStatus.error}</span>
                               </>
                             ) : (
                               <>
                                 <RefreshCw className="w-6 h-6 animate-spin text-slate-300" />
-                                <span className="text-[8px] font-black uppercase tracking-widest leading-tight">Carregando...</span>
+                                <span className="text-[10px] font-bold text-slate-400">Aguardando QR...</span>
                               </>
                             )}
                           </div>
                         )}
+                      </div>
                       </div>
                     </div>
                   )}
