@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "056bb78",
-  "commitMessage": "fix(ui): importa icone Bot em TopMenuBar e Sidebar + atualiza dist",
-  "buildTime": "18/12/2026, 11:46:57",
+  "commitHash": "d83b1ad",
+  "commitMessage": "build(frontend): atualiza dist com sandbox real do Claudio",
+  "buildTime": "18/12/2026, 12:09:24",
   "recentCommits": [
+    {
+      "hash": "d83b1ad",
+      "date": "18/12/2026",
+      "message": "build(frontend): atualiza dist com sandbox real do Claudio"
+    },
+    {
+      "hash": "f7b35b4",
+      "date": "18/12/2026",
+      "message": "feat(claudio-training): ambiente sandbox real para Caju responder 90d sem enviar WhatsApp"
+    },
     {
       "hash": "056bb78",
       "date": "18/12/2026",
@@ -93,16 +103,6 @@
       "hash": "bb07b02",
       "date": "16/12/2026",
       "message": "fix(pdv): fechar dropdown da barra de busca ao bipar/pesquisar, clicar fora, Esc ou botao Fechar"
-    },
-    {
-      "hash": "207c7bf",
-      "date": "16/12/2026",
-      "message": "build(frontend): atualiza dist com PR #51 (busca equivalentes PDV) e Issue #52 (banner pedidos Claudio)"
-    },
-    {
-      "hash": "696bbdf",
-      "date": "16/12/2026",
-      "message": "feat(claudio): POST /api/caju/faltas-registrar e recebedor de pedidos no PDV com banner persistente (Closes #50, Closes #52)"
     }
   ]
 }
