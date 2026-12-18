@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "a9ff13f",
-  "commitMessage": "build(frontend): atualiza dist com banner vermelho de intervencao humana no PDV",
-  "buildTime": "18/12/2026, 10:11:26",
+  "commitHash": "69a7c18",
+  "commitMessage": "build(frontend): atualiza dist com alerta global do Claudio + notificacao Windows",
+  "buildTime": "18/12/2026, 10:41:08",
   "recentCommits": [
+    {
+      "hash": "69a7c18",
+      "date": "18/12/2026",
+      "message": "build(frontend): atualiza dist com alerta global do Claudio + notificacao Windows"
+    },
+    {
+      "hash": "d3d724b",
+      "date": "18/12/2026",
+      "message": "feat(claudio): alerta global em toda a Belinha com som, notificacao do Windows e abertura direta no PDV"
+    },
     {
       "hash": "a9ff13f",
       "date": "17/12/2026",
@@ -93,16 +103,6 @@
       "hash": "6429df8",
       "date": "16/12/2026",
       "message": "feat(pdv): busca principal com equivalentes, fuzzy local zero IA e marcar falta em 1 clique (Issue #49)"
-    },
-    {
-      "hash": "733a1a4",
-      "date": "16/12/2026",
-      "message": "feat(caju): adiciona GET /api/caju/produtos-atendimento com foco em estoque e baixo giro"
-    },
-    {
-      "hash": "6f5988b",
-      "date": "16/12/2026",
-      "message": "feat(crediario): padronizar precos (+20% final 00/50/75) e ativar robo fiscalizador a cada 3 dias"
     }
   ]
 }
