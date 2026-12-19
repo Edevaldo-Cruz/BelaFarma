@@ -3646,14 +3646,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   }, [applyClaudioPedidoToCart]);
 
   return (
-    <div className={`flex flex-col ${isPdvAppMode ? 'h-screen w-screen rounded-none border-0' : 'h-[calc(100vh-4.25rem)] sm:h-[calc(100vh-4.5rem)] w-full rounded-xl border border-slate-300'} bg-[#e8eef5] text-slate-800 font-sans select-none overflow-hidden shadow-xl`}>
+    <div className={`flex flex-col ${isPdvAppMode ? 'h-screen w-screen rounded-none border-0' : 'h-[calc(100vh-4.25rem)] sm:h-[calc(100vh-4.5rem)] w-full rounded-xl border border-slate-400'} bg-[#e8eef5] text-slate-800 font-sans select-none overflow-hidden shadow-xl`}>
       
       {/* ========================================================================= */}
       {/* 1. NOVO CABEÇALHO DO PDV EM 2 NÍVEIS (DESIGN SYSTEM MODERNO & ALTO CONTRASTE) */}
       {/* ========================================================================= */}
       
       {/* NÍVEL 1: BARRA DE IDENTIDADE, STATUS UNIFICADO & TOTALIZADOR GIGANTE */}
-      <header className="bg-gradient-to-r from-[#0b2545] via-[#0d2e53] to-[#08201a] border-b border-slate-700/80 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-3 text-xs text-white shadow-md shrink-0">
+      <header className="bg-gradient-to-r from-[#0b2545] via-[#0d2e53] to-[#08201a] border-b border-slate-700/80 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-3 text-sm text-white shadow-md shrink-0">
         {/* Esquerda: Voltar, Identidade, Caixa e Vendedor */}
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <button
@@ -3667,7 +3667,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 window.location.pathname = '/';
               }
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-rose-600/90 text-white font-bold text-xs border border-white/20 hover:border-rose-400 transition-all cursor-pointer shadow-sm group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-rose-600/90 text-white font-bold text-sm border border-white/20 hover:border-rose-400 transition-all cursor-pointer shadow-sm group"
             title="Sair do Caixa e Voltar ao Painel Geral da BelaFarma"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-amber-300 group-hover:text-white transition-colors" />
@@ -3677,18 +3677,18 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="flex items-center gap-2">
             <BelaFarmaLogo size="sm" lightMode showSubtext={false} className="shrink-0 drop-shadow" />
             <div className="leading-tight">
-              <div className="font-black text-sm tracking-tight text-white flex items-center gap-1.5">
+              <div className="font-black text-base tracking-tight text-white flex items-center gap-1.5">
                 <span>BELINHA PDV</span>
-                <span className="text-[9px] font-mono bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 px-1 py-0.2 rounded font-black uppercase">
+                <span className="text-[12px] font-mono bg-emerald-500/25 text-emerald-300 border border-emerald-400/40 px-1 py-0.2 rounded font-black uppercase">
                   PRO v5.0
                 </span>
                 {isPdvAppMode && (
-                  <span className="text-[9px] font-bold bg-sky-500/30 text-sky-200 border border-sky-400/30 px-1 py-0.2 rounded uppercase">
+                  <span className="text-[12px] font-bold bg-sky-500/30 text-sky-200 border border-sky-400/30 px-1 py-0.2 rounded uppercase">
                     DESKTOP
                   </span>
                 )}
               </div>
-              <div className="text-[9px] text-slate-300 font-medium tracking-wide uppercase hidden sm:block">
+              <div className="text-[12px] text-slate-300 font-medium tracking-wide uppercase hidden sm:block">
                 Drogaria Bela Farma Sul
               </div>
             </div>
@@ -3697,7 +3697,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="h-5 w-[1px] bg-white/20 hidden md:block" />
 
           {/* Status do Caixa */}
-          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-black text-[11px] tracking-wide shadow-sm ${
+          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-black text-[14px] tracking-wide shadow-sm ${
             cart.length > 0
               ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
               : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
@@ -3709,7 +3709,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           {/* Vendedor Identificado */}
           <button
             onClick={handleOpenSellerModal}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold transition-all shadow-sm cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-sm font-bold transition-all shadow-sm cursor-pointer ${
               currentSeller
                 ? 'bg-emerald-950/70 border-emerald-400/60 text-emerald-200 hover:bg-emerald-900/80 shadow-emerald-950/40'
                 : 'bg-amber-500 text-slate-950 border-amber-300 hover:bg-amber-400 animate-pulse font-black'
@@ -3718,7 +3718,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           >
             <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
             <span className="truncate max-w-[130px]">{currentSeller ? currentSeller.name : 'Identificar Vendedor'}</span>
-            <kbd className="text-[9px] bg-black/40 text-white px-1 py-0.5 rounded font-mono">F5</kbd>
+            <kbd className="text-[12px] bg-black/40 text-white px-1 py-0.5 rounded font-mono">F5</kbd>
           </button>
         </div>
 
@@ -3728,7 +3728,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="relative" ref={statusMenuRef}>
             <button
               onClick={() => setIsStatusMenuOpen(prev => !prev)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer shadow-sm ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[14px] font-bold transition cursor-pointer shadow-sm ${
                 isOfflineMode
                   ? 'bg-amber-500/25 text-amber-200 border-amber-400/60'
                   : 'bg-white/10 hover:bg-white/15 text-emerald-300 border-white/20'
@@ -3743,12 +3743,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Menu Suspenso de Status do Sistema */}
             {isStatusMenuOpen && (
               <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-72 bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl p-3 z-50 text-slate-200 space-y-2 animate-in fade-in zoom-in-95 duration-150">
-                <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 flex items-center justify-between">
+                <div className="text-[14px] font-black uppercase tracking-wider text-slate-200 border-b border-slate-600 pb-1.5 flex items-center justify-between">
                   <span>Status dos Serviços</span>
-                  <span className="text-[9px] text-emerald-400 font-mono">ONLINE</span>
+                  <span className="text-[12px] text-emerald-400 font-mono">ONLINE</span>
                 </div>
 
-                <div className="space-y-1.5 text-xs">
+                <div className="space-y-1.5 text-sm">
                   {/* SEFAZ-MG */}
                   <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-800/60 border border-slate-700/50">
                     <div className="flex items-center gap-1.5">
@@ -3760,7 +3760,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setIsStatusMenuOpen(false);
                         setIsFiscalSettingsOpen(true);
                       }}
-                      className="text-[10px] bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded border border-emerald-400/30 font-bold"
+                      className="text-[13px] bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded border border-emerald-400/30 font-bold"
                     >
                       Ajustes
                     </button>
@@ -3772,7 +3772,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <Database className="w-4 h-4 text-sky-400" />
                       <span className="font-bold">Digifarma Firebird</span>
                     </div>
-                    <span className="text-[10px] text-sky-300 font-bold">Conectado</span>
+                    <span className="text-[13px] text-sky-300 font-bold">Conectado</span>
                   </div>
 
                   {/* Modo Sem Internet */}
@@ -3783,7 +3783,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     </div>
                     <button
                       onClick={() => toggleOfflineMode(!isOfflineMode)}
-                      className={`text-[10px] px-2 py-0.5 rounded border font-black transition ${
+                      className={`text-[13px] px-2 py-0.5 rounded border font-black transition ${
                         isOfflineMode
                           ? 'bg-amber-500 text-slate-950 border-amber-300'
                           : 'bg-white/10 text-slate-300 border-white/20 hover:text-white'
@@ -3801,7 +3801,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     </div>
                     <button
                       onClick={() => toggleAutoPrint(!autoPrintCupom)}
-                      className="text-[10px] bg-slate-700 hover:bg-slate-600 px-2 py-0.5 rounded border border-slate-600 font-bold text-slate-200"
+                      className="text-[13px] bg-slate-700 hover:bg-slate-600 px-2 py-0.5 rounded border border-slate-600 font-bold text-slate-200"
                     >
                       {autoPrintCupom ? 'Auto' : 'Manual'}
                     </button>
@@ -3812,7 +3812,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           </div>
 
           {/* Relógio Digital */}
-          <div className="hidden xl:flex font-mono text-[11px] font-bold text-white bg-black/40 px-2.5 py-1 rounded-lg border border-white/15 items-center gap-1.5">
+          <div className="hidden xl:flex font-mono text-[14px] font-bold text-white bg-black/40 px-2.5 py-1 rounded-lg border border-white/15 items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-slate-300" />
             <span>{currentTime.toLocaleTimeString('pt-BR')}</span>
           </div>
@@ -3822,16 +3822,16 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           {/* ========================================================= */}
           <div className="bg-gradient-to-br from-slate-950 via-[#07241d] to-[#041a15] border-2 border-emerald-400/90 rounded-xl px-3.5 py-1 sm:py-1.5 shadow-lg shadow-emerald-950/50 flex items-center gap-3">
             <div className="text-right">
-              <div className="text-[9px] font-black uppercase tracking-wider text-emerald-300 flex items-center justify-end gap-1">
+              <div className="text-[13px] font-black uppercase tracking-wider text-emerald-200 flex items-center justify-end gap-1">
                 <ShoppingCart className="w-3 h-3 text-emerald-400" />
                 <span>TOTAL A PAGAR</span>
               </div>
-              <div className="text-[10px] text-slate-300 font-mono font-medium">
+              <div className="text-[13px] text-slate-300 font-mono font-medium">
                 {totalQuantity} un • {cart.length} itens
               </div>
             </div>
             <div className="h-8 w-[2px] bg-emerald-500/30" />
-            <div className="font-mono font-black text-2xl sm:text-3xl text-emerald-400 tracking-tight drop-shadow select-all">
+            <div className="font-mono font-black text-3xl sm:text-4xl text-emerald-300 tracking-tight drop-shadow select-all">
               R$ {totalFinal.toFixed(2)}
             </div>
           </div>
@@ -3859,7 +3859,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 setActivePdvTab('PDV');
                 setTimeout(() => focusBarcodeInput(), 60);
               }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm font-black transition cursor-pointer ${
                 activePdvTab === 'PDV'
                   ? 'bg-emerald-500 text-slate-950 shadow-sm'
                   : 'text-slate-200 hover:bg-white/10'
@@ -3875,7 +3875,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 fetchPreSales();
                 setActivePdvTab('ASSISTENTE');
               }}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm font-black transition cursor-pointer ${
                 activePdvTab === 'ASSISTENTE'
                   ? 'bg-indigo-400 text-slate-950 shadow-sm'
                   : 'text-slate-200 hover:bg-white/10'
@@ -3885,7 +3885,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <FileText size={13} />
               <span>Assistente de Pedido</span>
               {preSalesList.length > 0 && (
-                <span className="bg-indigo-700 text-white font-black px-1.5 py-0.2 rounded-full text-[10px]">
+                <span className="bg-indigo-700 text-white font-black px-1.5 py-0.2 rounded-full text-[13px]">
                   {preSalesList.length}
                 </span>
               )}
@@ -3893,7 +3893,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             <button
               type="button"
               onClick={() => setActivePdvTab('TRIAGEM')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm font-black transition cursor-pointer ${
                 activePdvTab === 'TRIAGEM'
                   ? 'bg-teal-400 text-slate-950 shadow-sm'
                   : 'text-slate-200 hover:bg-white/10'
@@ -3911,20 +3911,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               setIsSearchOpen(true);
               setTimeout(() => searchInputRef.current?.focus(), 100);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold transition shadow-sm cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sm font-bold transition shadow-sm cursor-pointer group"
             title="Abrir Catálogo / Pesquisa Inteligente de Produtos (F2)"
           >
-            <kbd className="bg-black/40 text-emerald-300 font-black px-1.5 py-0.5 rounded text-[10px] font-mono group-hover:bg-emerald-500 group-hover:text-slate-950 transition-colors">F2</kbd>
+            <kbd className="bg-black/40 text-emerald-300 font-black px-1.5 py-0.5 rounded text-[13px] font-mono group-hover:bg-emerald-500 group-hover:text-slate-950 transition-colors">F2</kbd>
             <span>Buscar Produto</span>
           </button>
 
           {/* [F6] Desconto Geral */}
           <button
             onClick={handleOpenDiscountModal}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition shadow-sm cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-sm font-bold transition shadow-sm cursor-pointer group"
             title="Aplicar Desconto Geral no Cupom em % ou R$ (F6)"
           >
-            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F6</kbd>
+            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F6</kbd>
             <span>Desconto</span>
           </button>
 
@@ -3934,13 +3934,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               fetchPreSales();
               setIsPreSaleModalOpen(true);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-bold transition shadow-sm cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-sm font-bold transition shadow-sm cursor-pointer group"
             title="Salvar Carrinho como Orçamento ou Puxar Orçamento Aberto para Venda (F7)"
           >
-            <kbd className="bg-indigo-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F7</kbd>
+            <kbd className="bg-indigo-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F7</kbd>
             <span>Orçamentos</span>
             {preSalesList.length > 0 && (
-              <span className="bg-indigo-500 text-white font-black px-1.5 py-0.2 rounded-full text-[10px]">
+              <span className="bg-indigo-500 text-white font-black px-1.5 py-0.2 rounded-full text-[13px]">
                 {preSalesList.length}
               </span>
             )}
@@ -3953,7 +3953,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               fetchCaderninhoSummary();
               setIsCaderninhoModalOpen(true);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition shadow-sm cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-sm font-bold transition shadow-sm cursor-pointer group"
             title={
               caderninhoSummary.overduePeopleCount > 0
                 ? `Caderninho do PDV (${caderninhoSummary.overduePeopleCount} pessoa(s) com anotação há mais de 2 dias)`
@@ -3964,7 +3964,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             <span>Caderninho</span>
             {caderninhoSummary.openPeopleCount > 0 && (
               <span
-                className={`font-black px-1.5 py-0.2 rounded-full text-[10px] ${
+                className={`font-black px-1.5 py-0.2 rounded-full text-[13px] ${
                   caderninhoSummary.overduePeopleCount > 0
                     ? 'bg-red-500 text-white animate-pulse'
                     : 'bg-amber-500 text-slate-950'
@@ -3979,7 +3979,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <button
             type="button"
             onClick={() => openPosologyModal(null)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-100 text-xs font-bold transition shadow-sm cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/50 text-teal-100 text-sm font-bold transition shadow-sm cursor-pointer"
             title="Abrir Guia Farmacêutico: princípio ativo, posologia, interações, equivalentes em estoque e dúvidas clínicas"
           >
             <Pill size={13} className="text-teal-300" />
@@ -3994,10 +3994,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               fetchRecentMovements();
               setIsCashMovementModalOpen(true);
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-bold transition shadow-sm cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-sm font-bold transition shadow-sm cursor-pointer"
             title="Lançar Suprimento (colocar troco/dinheiro no caixa) ou Sangria (retirada) [F4]"
           >
-            <kbd className="bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F4</kbd>
+            <kbd className="bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F4</kbd>
             <span>Suprimento / Sangria</span>
           </button>
 
@@ -4005,20 +4005,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <button
             onClick={() => handleStartCheckout()}
             disabled={cart.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-black border border-emerald-400 shadow-md transition cursor-pointer group"
+            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-sm font-black border border-emerald-400 shadow-md transition cursor-pointer group"
             title="Finalizar Venda e Receber Pagamento (F8)"
           >
-            <kbd className="bg-white text-emerald-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F8</kbd>
+            <kbd className="bg-white text-emerald-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F8</kbd>
             <span>Finalizar Venda</span>
           </button>
 
           {/* [F9] Histórico de Vendas & Cancelamentos */}
           <button
             onClick={handleOpenRecentSales}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold transition shadow-sm cursor-pointer group"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-sm font-bold transition shadow-sm cursor-pointer group"
             title="Histórico de Vendas, Reimpressão de Cupons e Cancelamentos do Dia (F9)"
           >
-            <kbd className="bg-slate-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F9</kbd>
+            <kbd className="bg-slate-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F9</kbd>
             <span>Vendas do Dia</span>
           </button>
 
@@ -4026,10 +4026,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           {cart.length > 0 && (
             <button
               onClick={() => setIsClearCartModalOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-200 text-xs font-bold transition cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-200 text-sm font-bold transition cursor-pointer"
               title="Cancelar cupom e limpar todos os itens atuais (ESC)"
             >
-              <kbd className="bg-rose-500 text-white font-black px-1.5 py-0.5 rounded text-[10px] font-mono">ESC</kbd>
+              <kbd className="bg-rose-500 text-white font-black px-1.5 py-0.5 rounded text-[13px] font-mono">ESC</kbd>
               <span>Cancelar Cupom</span>
             </button>
           )}
@@ -4039,7 +4039,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <div className="relative flex items-center gap-1.5" ref={moreOptionsMenuRef}>
           <button
             onClick={() => setIsMoreOptionsMenuOpen(prev => !prev)}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-black transition cursor-pointer shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm font-black transition cursor-pointer shadow-sm"
             title="Mais Opções e Configurações do Terminal"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
@@ -4050,7 +4050,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           {/* Dropdown Menu Suspenso estilo Shadcn */}
           {isMoreOptionsMenuOpen && (
             <div className="absolute right-0 top-full mt-2 w-64 bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl p-1.5 z-50 text-slate-200 animate-in fade-in zoom-in-95 duration-150">
-              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400 px-2 py-1.5 border-b border-slate-800">
+              <div className="text-[13px] font-black uppercase tracking-wider text-slate-200 px-2 py-1.5 border-b border-slate-600">
                 Ações Administrativas
               </div>
 
@@ -4064,7 +4064,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     setIsSearchOpen(true);
                   }
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-emerald-300"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-emerald-300"
               >
                 <Package className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Catálogo Geral de Produtos</span>
@@ -4077,14 +4077,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     setIsMoreOptionsMenuOpen(false);
                     onNavigate('erp-express-products');
                   }}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-amber-300"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-amber-300"
                 >
                   <div className="flex items-center gap-2">
                     <Zap className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>Produtos Expressos</span>
                   </div>
                   {pendingExpressCount > 0 && (
-                    <span className="bg-amber-500 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[10px]">
+                    <span className="bg-amber-500 text-slate-950 font-black px-1.5 py-0.2 rounded-full text-[13px]">
                       {pendingExpressCount}
                     </span>
                   )}
@@ -4097,14 +4097,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsMoreOptionsMenuOpen(false);
                   setIsRejectedListOpen(true);
                 }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-amber-300"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-amber-300"
               >
                 <div className="flex items-center gap-2">
                   <ThumbsDown className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>Produtos Recusados (Preço)</span>
                 </div>
                 {rejectedPendingCount > 0 && (
-                  <span className="bg-rose-500 text-white font-black px-1.5 py-0.2 rounded-full text-[10px]">
+                  <span className="bg-rose-500 text-white font-black px-1.5 py-0.2 rounded-full text-[13px]">
                     {rejectedPendingCount}
                   </span>
                 )}
@@ -4116,7 +4116,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsMoreOptionsMenuOpen(false);
                   setIsPromotionsModalOpen(true);
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-amber-300"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-amber-300"
               >
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>Promoções & Escalonados</span>
@@ -4132,7 +4132,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     addToast('Controle Sanitário Portaria 344 / SNGPC Ativo no Caixa.', 'info');
                   }
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-teal-300"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-teal-300"
               >
                 <ShieldCheck className="w-4 h-4 text-teal-400 shrink-0" />
                 <span>Controle SNGPC / Portaria 344</span>
@@ -4147,7 +4147,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   handleSyncDigifarmaCatalog();
                 }}
                 disabled={isSyncingCatalog}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-sky-300 disabled:opacity-50"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-sky-300 disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 text-sky-400 shrink-0 ${isSyncingCatalog ? 'animate-spin' : ''}`} />
                 <span>{isSyncingCatalog ? 'Sincronizando...' : 'Sincronizar Digifarma'}</span>
@@ -4159,7 +4159,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsMoreOptionsMenuOpen(false);
                   setIsInstallAppModalOpen(true);
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200 hover:text-emerald-300"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200 hover:text-emerald-300"
               >
                 <Download className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Instalar no Desktop</span>
@@ -4171,13 +4171,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsMoreOptionsMenuOpen(false);
                   toggleFullscreen();
                 }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-xs font-bold transition text-slate-200"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left text-sm font-bold transition text-slate-200"
               >
                 <div className="flex items-center gap-2">
                   {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-300 shrink-0" /> : <Maximize2 className="w-4 h-4 text-emerald-300 shrink-0" />}
                   <span>{isFullscreen ? 'Sair de Tela Cheia' : 'Modo Tela Cheia'}</span>
                 </div>
-                <kbd className="bg-slate-800 text-slate-400 px-1.5 py-0.5 rounded text-[10px] font-mono">F11</kbd>
+                <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded text-[13px] font-mono">F11</kbd>
               </button>
 
               <div className="h-[1px] bg-slate-800 my-1" />
@@ -4194,7 +4194,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     window.location.pathname = '/';
                   }
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-950/50 text-left text-xs font-bold transition text-rose-300 hover:text-rose-200"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-950/50 text-left text-sm font-bold transition text-rose-300 hover:text-rose-200"
               >
                 <LogOut className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>Sair do Caixa</span>
@@ -4206,14 +4206,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
       {/* AVISO DE OPERAÇÃO SEM INTERNET / CONTINGÊNCIA OFFLINE */}
       {isOfflineMode && (
-        <div className="bg-amber-500 text-slate-950 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-black shadow-md shrink-0 border-b border-amber-600">
+        <div className="bg-amber-500 text-slate-950 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-sm font-black shadow-md shrink-0 border-b border-amber-600">
           <div className="flex items-center gap-2">
             <WifiOff className="w-4 h-4 text-slate-950 shrink-0 animate-pulse" />
             <span>MODO SEM INTERNET ATIVADO: Frente de Caixa operando 100% offline. Cupons fiscais saem direto em Contingência com QR-Code SEFAZ.</span>
           </div>
           <button
             onClick={() => toggleOfflineMode(false)}
-            className="px-2.5 py-0.5 rounded bg-slate-950 hover:bg-slate-800 text-amber-300 text-[10px] font-bold uppercase transition cursor-pointer"
+            className="px-2.5 py-0.5 rounded bg-slate-950 hover:bg-slate-800 text-amber-300 text-[13px] font-bold uppercase transition cursor-pointer"
           >
             Voltar para Modo Online
           </button>
@@ -4222,7 +4222,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
       {/* AVISO DE SESSÃO EXPIRADA (EXIGE REVALIDAÇÃO DE CHAVE NO TERMINAL) */}
       {isSessionExpired && (
-        <div className="bg-rose-600 text-white px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-black shadow-md shrink-0 border-b border-rose-700">
+        <div className="bg-rose-600 text-white px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-sm font-black shadow-md shrink-0 border-b border-rose-700">
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 text-amber-200 shrink-0 animate-pulse" />
             <span>
@@ -4232,7 +4232,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <button
             type="button"
             onClick={handleOpenSellerModal}
-            className="px-3 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-amber-300 text-[11px] font-black uppercase transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+            className="px-3 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-amber-300 text-[14px] font-black uppercase transition cursor-pointer flex items-center gap-1.5 shadow-sm"
           >
             <Key className="w-3.5 h-3.5" />
             Reativar Caixa [F5]
@@ -4246,24 +4246,24 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="flex items-center gap-2.5">
             <span className="text-lg animate-pulse">⚠️</span>
             <div>
-              <p className="text-[10px] uppercase tracking-wider opacity-90">Controle Sanitário & Retenção de Receita (Portaria 344 / Anvisa)</p>
-              <h2 className="text-xs font-black tracking-tight">{dominantRecipe.label}</h2>
+              <p className="text-[13px] uppercase tracking-wider opacity-90">Controle Sanitário & Retenção de Receita (Portaria 344 / Anvisa)</p>
+              <h2 className="text-sm font-black tracking-tight">{dominantRecipe.label}</h2>
             </div>
           </div>
           <div className="flex items-center gap-2">
             {controlledRecipesData ? (
-              <span className="bg-emerald-900/40 text-current px-3 py-1 rounded-lg text-xs font-black uppercase flex items-center gap-1.5 border border-current/20">
+              <span className="bg-emerald-900/40 text-current px-3 py-1 rounded-lg text-sm font-black uppercase flex items-center gap-1.5 border border-current/20">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
                 Receita Vinculada ({controlledRecipesData.length} {controlledRecipesData.length === 1 ? 'item' : 'itens'})
               </span>
             ) : (
-              <span className="bg-black/20 text-current px-3 py-1 rounded-lg text-xs font-black uppercase">
+              <span className="bg-black/20 text-current px-3 py-1 rounded-lg text-sm font-black uppercase">
                 Médico, Lote e Comprador exigidos ao finalizar
               </span>
             )}
             <button
               onClick={() => setIsControlledRecipeOpen(true)}
-              className="px-3 py-1 rounded-lg bg-white/25 hover:bg-white/35 text-current text-xs font-black transition-all border border-current/30 shadow-sm cursor-pointer"
+              className="px-3 py-1 rounded-lg bg-white/25 hover:bg-white/35 text-current text-sm font-black transition-all border border-current/30 shadow-sm cursor-pointer"
             >
               {controlledRecipesData ? 'Editar Receita' : 'Preencher Receita Agora'}
             </button>
@@ -4297,7 +4297,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <section className="lg:col-span-7 xl:col-span-8 flex flex-col gap-2 min-h-0 overflow-hidden">
           
           {/* BLOCO DE BIPAGEM + VISOR DIGITAL DO ÚLTIMO ITEM BIPADO */}
-          <div ref={barcodeBlockRef} className="bg-white rounded-xl border border-slate-300 shadow-sm p-2.5 relative shrink-0">
+          <div ref={barcodeBlockRef} className="bg-white rounded-xl border border-slate-400 shadow-sm p-2.5 relative shrink-0">
             <form onSubmit={handleBarcodeSubmit} className="relative flex items-center gap-2">
               <div className="relative flex-1">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
@@ -4309,13 +4309,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
                   placeholder="Bipe o código de barras (EAN), digite o nome ou use multiplicador (Ex: 3*789...)"
-                  className="w-full pl-11 pr-24 py-2.5 bg-slate-50 focus:bg-white text-[#0b2545] font-mono text-sm sm:text-base rounded-lg border-2 border-[#0f3460]/30 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 placeholder-slate-400 font-black transition-all"
+                  className="w-full pl-11 pr-24 py-2.5 bg-slate-50 focus:bg-white text-[#0b2545] font-mono text-base sm:text-lg rounded-lg border-2 border-[#0f3460]/30 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 placeholder-slate-600 font-black transition-all"
                   autoFocus
                 />
                 <div className="absolute right-1.5 top-1.5 bottom-1.5 flex items-center gap-1">
                   <button
                     type="submit"
-                    className="px-3 h-full bg-[#0f3460] hover:bg-[#164985] text-white rounded-md text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+                    className="px-3 h-full bg-[#0f3460] hover:bg-[#164985] text-white rounded-md text-sm font-black uppercase tracking-wider transition-all cursor-pointer"
                   >
                     Enter
                   </button>
@@ -4328,18 +4328,18 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsSearchOpen(true);
                   setTimeout(() => searchInputRef.current?.focus(), 100);
                 }}
-                className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-lg border border-emerald-700 flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer transition-all"
+                className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black rounded-lg border border-emerald-700 flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer transition-all"
                 title="Abrir Busca de Equivalentes (Referência, Genérico, Similar) e Catálogo (F1/F2)"
               >
                 <Search className="w-4 h-4" />
                 <span className="hidden sm:inline">Equivalentes / Busca</span>
-                <kbd className="text-[10px] bg-black/25 px-1.5 py-0.5 rounded font-mono">F2</kbd>
+                <kbd className="text-[13px] bg-black/25 px-1.5 py-0.5 rounded font-mono">F2</kbd>
               </button>
 
               <button
                 type="button"
                 onClick={() => openPosologyModal(null)}
-                className="px-3 py-2.5 bg-teal-700 hover:bg-teal-600 text-white text-xs font-black rounded-lg border border-teal-800 flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer transition-all"
+                className="px-3 py-2.5 bg-teal-700 hover:bg-teal-600 text-white text-sm font-black rounded-lg border border-teal-800 flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer transition-all"
                 title="Pesquisar princípio ativo, posologia, interações e equivalentes no Guia Farmacêutico"
               >
                 <Pill className="w-4 h-4 text-teal-200" />
@@ -4349,8 +4349,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             {/* Menu Suspenso de Autocomplete Clínico ao Vivo */}
             {autocompleteResults.length > 0 && (
-              <div className="absolute left-2.5 right-2.5 top-14 z-30 bg-white border-2 border-[#0f3460] rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-slate-200 animate-in fade-in zoom-in-95 duration-100">
-                <div className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs px-2.5 py-1 flex items-center justify-between text-[10px] font-bold text-slate-600 border-b border-slate-200">
+              <div className="absolute left-2.5 right-2.5 top-14 z-30 bg-white border-2 border-[#0f3460] rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-slate-300 animate-in fade-in zoom-in-95 duration-100">
+                <div className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-xs px-2.5 py-1 flex items-center justify-between text-[13px] font-bold text-slate-800 border-b border-slate-300">
                   <span>{autocompleteResults.length} resultado(s) — clique fora ou Esc para fechar</span>
                   <button
                     type="button"
@@ -4358,7 +4358,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       closeAutocompleteDropdown();
                       focusBarcodeInput();
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-slate-200 border border-slate-300 text-slate-700 font-black cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-slate-200 border border-slate-400 text-slate-700 font-black cursor-pointer"
                     title="Fechar lista de busca (Esc)"
                   >
                     <X className="w-3 h-3" />
@@ -4379,12 +4379,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   >
                     <div>
                       <div className="flex items-center space-x-2">
-                        <span className="font-black text-[#0b2545] text-xs sm:text-sm group-hover:text-emerald-700">{prod.name}</span>
+                        <span className="font-black text-[#0b2545] text-sm sm:text-base group-hover:text-emerald-700">{prod.name}</span>
                         {prod.curve === 'A' && (
-                          <span className="bg-emerald-100 text-emerald-800 text-[9px] font-black px-1.5 py-0.5 rounded border border-emerald-300 shrink-0">★ TOP VENDA</span>
+                          <span className="bg-emerald-100 text-emerald-800 text-[12px] font-black px-1.5 py-0.5 rounded border border-emerald-300 shrink-0">★ TOP VENDA</span>
                         )}
                         {prod.med_class && prod.med_class !== 'OUTRO' && (
-                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border shrink-0 ${
+                          <span className={`text-[12px] font-black px-1.5 py-0.5 rounded border shrink-0 ${
                             prod.med_class === 'REFERENCIA'
                               ? 'bg-violet-100 text-violet-900 border-violet-300'
                               : prod.med_class === 'GENERICO'
@@ -4395,11 +4395,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           </span>
                         )}
                         {(prod.is_controlado || prod.recipe_type) && (
-                          <span className="bg-rose-100 text-rose-800 text-[9px] font-black px-1.5 py-0.5 rounded border border-rose-300 shrink-0">RECEITA</span>
+                          <span className="bg-rose-100 text-rose-800 text-[12px] font-black px-1.5 py-0.5 rounded border border-rose-300 shrink-0">RECEITA</span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-600 font-mono mt-0.5">
-                        Cód: <strong>{String(prod.code).replace(/\.0+$/, '')}</strong> | EAN: {prod.barcode || 'S/N'} | Estoque: <span className={prod.stock_qty > 0 ? 'text-emerald-700 font-black' : 'text-rose-600 font-bold'}>{prod.stock_qty} un</span>
+                      <div className="text-[14px] text-slate-800 font-mono mt-0.5">
+                        Cód: <strong>{String(prod.code).replace(/\.0+$/, '')}</strong> | EAN: {prod.barcode || 'S/N'} | Estoque: <span className={prod.stock_qty > 0 ? 'text-emerald-700 font-black' : 'text-rose-700 font-bold'}>{prod.stock_qty} un</span>
                         {prod.vendas_30d ? <span className="text-blue-700 font-bold ml-1.5">| {prod.vendas_30d} vend./mês</span> : null}
                       </div>
                     </div>
@@ -4410,7 +4410,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           e.stopPropagation();
                           handleOpenPriceEdit(prod);
                         }}
-                        className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                        className="p-1.5 text-emerald-700 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
                         title="Editar preço e refletir no Digifarma"
                         aria-label={`Editar preço de ${prod.name}`}
                       >
@@ -4421,10 +4421,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         const resolved = resolveProductUnitPrice(prod, selectedMethod);
                         return (
                           <>
-                            <div className={`font-black font-mono text-sm sm:text-base ${resolved.isCrediarioRule ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            <div className={`font-black font-mono text-base sm:text-lg ${resolved.isCrediarioRule ? 'text-amber-700' : 'text-emerald-700'}`}>
                               R$ {resolved.unitPrice.toFixed(2)}
                             </div>
-                            <span className="text-[9px] text-slate-500 uppercase font-bold">
+                            <span className="text-[12px] text-slate-700 uppercase font-bold">
                               {Number(prod.stock_qty) <= 0
                                 ? 'Sem estoque'
                                 : resolved.isCrediarioRule ? 'Preço Crediário • Incluir' : 'Clique para Incluir'}
@@ -4441,7 +4441,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             e.stopPropagation();
                             handleMarkShortage(prod.name, `code:${prod.code}`);
                           }}
-                          className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-[11px] font-black whitespace-nowrap transition-colors cursor-pointer"
+                          className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:bg-slate-300 disabled:text-slate-800 text-white rounded-lg text-[14px] font-black whitespace-nowrap transition-colors cursor-pointer"
                           title={`Marcar falta de ${prod.name}`}
                         >
                           {markedShortages[`code:${prod.code}`] ? 'Falta marcada ✓' : 'Marcar Falta'}
@@ -4459,13 +4459,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       setBarcodeInput('');
                       setAutocompleteResults([]);
                     }}
-                    className="p-2.5 bg-slate-50 hover:bg-slate-100 cursor-pointer flex items-center justify-between transition-colors border-t border-slate-200 text-xs text-slate-700 font-bold"
+                    className="p-2.5 bg-slate-50 hover:bg-slate-100 cursor-pointer flex items-center justify-between transition-colors border-t border-slate-300 text-sm text-slate-700 font-bold"
                   >
                     <div className="flex items-center gap-2">
-                      <Plus className="w-4 h-4 text-emerald-600" />
+                      <Plus className="w-4 h-4 text-emerald-700" />
                       <span>Não é nenhum desses? <strong>Cadastrar "{barcodeInput.trim()}" sem código</strong></span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase">
+                    <span className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] font-black uppercase">
                       + Criar Produto
                     </span>
                   </div>
@@ -4478,10 +4478,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <div className="absolute left-2.5 right-2.5 top-14 z-30 bg-white border-2 border-emerald-600 rounded-xl shadow-2xl p-3 animate-in fade-in zoom-in-95 duration-100">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold text-slate-800">
+                    <p className="text-sm font-bold text-slate-800">
                       Nenhum produto cadastrado com: <strong className="text-emerald-700 font-mono">"{barcodeInput.trim()}"</strong>
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[14px] text-slate-700">
                       Deseja cadastrar agora no PDV e enviar diretamente para o Digifarma?
                     </p>
                   </div>
@@ -4492,7 +4492,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       setBarcodeInput('');
                       setAutocompleteResults([]);
                     }}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer transition shrink-0"
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-black uppercase tracking-wider flex items-center gap-1.5 shadow-md cursor-pointer transition shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     Criar sem código
@@ -4505,28 +4505,28 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             <div className={`mt-2 rounded-lg px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 transition-all ${
               lastScannedItem
                 ? 'bg-gradient-to-r from-[#f0f5ff] via-white to-[#ecfdf5] border-blue-300 shadow-inner'
-                : 'bg-slate-100 border-slate-200 text-slate-500'
+                : 'bg-slate-100 border-slate-300 text-slate-700'
             }`}>
               {lastScannedItem ? (
                 <>
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="bg-[#0f3460] text-white font-mono font-black text-xs px-2 py-1 rounded shrink-0">
+                    <span className="bg-[#0f3460] text-white font-mono font-black text-sm px-2 py-1 rounded shrink-0">
                       #{String(cart.length).padStart(2, '0')}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-blue-800 flex items-center gap-2">
+                      <div className="text-[13px] font-bold uppercase tracking-wider text-blue-800 flex items-center gap-2">
                         <span>Último Item Registrado</span>
-                        <span className="font-mono text-slate-500">EAN: {lastScannedItem.barcode || lastScannedItem.code}</span>
+                        <span className="font-mono text-slate-700">EAN: {lastScannedItem.barcode || lastScannedItem.code}</span>
                       </div>
-                      <div className="text-sm sm:text-base font-black text-[#0b2545] truncate">
+                      <div className="text-base sm:text-lg font-black text-[#0b2545] truncate">
                         {lastScannedItem.name}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 font-mono shrink-0 ml-auto">
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-500 uppercase font-sans font-bold">Qtd × Unitário</div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-700">
+                      <div className="text-[13px] text-slate-700 uppercase font-sans font-bold">Qtd × Unitário</div>
+                      <div className="text-sm sm:text-base font-bold text-slate-700">
                         {lastScannedItem.quantity} un × R$ {lastScannedItem.unit_price.toFixed(2)}
                       </div>
                     </div>
@@ -4540,7 +4540,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           name: lastScannedItem.name
                         })
                       }
-                      className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-sans text-[11px] font-black flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-sans text-[14px] font-black flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors shrink-0"
                       title="Ver princípio ativo, posologia, alertas e equivalentes deste medicamento"
                     >
                       <Pill className="w-3.5 h-3.5" />
@@ -4551,8 +4551,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     </button>
                     <div className="h-7 w-[1px] bg-slate-300" />
                     <div className="text-right">
-                      <div className="text-[10px] text-emerald-700 uppercase font-sans font-black">Subtotal Item</div>
-                      <div className="text-base sm:text-lg font-black text-emerald-700">
+                      <div className="text-[13px] text-emerald-700 uppercase font-sans font-black">Subtotal Item</div>
+                      <div className="text-lg sm:text-lg font-black text-emerald-700">
                         R$ {(() => {
                           const td = getTieredDiscount(lastScannedItem);
                           return (td ? td.promoTotal : lastScannedItem.total_price).toFixed(2);
@@ -4562,12 +4562,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   </div>
                 </>
               ) : (
-                <div className="w-full flex items-center justify-between text-xs font-bold text-slate-500 py-0.5">
+                <div className="w-full flex items-center justify-between text-sm font-bold text-slate-700 py-0.5">
                   <span className="flex items-center gap-2">
                     <Package className="w-4 h-4 text-[#0f3460]" />
                     <span>CAIXA LIVRE — AGUARDANDO LEITURA DE CÓDIGO DE BARRAS OU BUSCA POR NOME (F2)</span>
                   </span>
-                  <span className="font-mono text-[11px] text-emerald-700 font-black hidden sm:inline">
+                  <span className="font-mono text-[14px] text-emerald-700 font-black hidden sm:inline">
                     PRONTO PARA VENDA
                   </span>
                 </div>
@@ -4576,37 +4576,37 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           </div>
 
           {/* TABELA CLÍNICA DE ITENS NO CUPOM (FUNDO BRANCO, CABEÇALHO AZUL INSTITUCIONAL) */}
-          <div className="flex-1 bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden flex flex-col min-h-0">
+          <div className="flex-1 bg-white rounded-xl border border-slate-400 shadow-sm overflow-hidden flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto min-h-0">
               {cart.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-                  <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 shadow-sm flex flex-col items-center max-w-md">
+                  <div className="p-6 rounded-2xl bg-slate-50 border border-slate-300 shadow-sm flex flex-col items-center max-w-md">
                     <BelaFarmaLogo size="lg" showSubtext={true} className="mb-2" />
                     <div className="h-[1px] w-48 bg-slate-200 my-2" />
-                    <div className="flex items-center gap-2 text-xs font-black text-emerald-700 bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">
-                      <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                    <div className="flex items-center gap-2 text-sm font-black text-emerald-700 bg-emerald-50 px-3.5 py-1.5 rounded-full border border-emerald-200">
+                      <Zap className="w-3.5 h-3.5 text-emerald-700" />
                       <span>TERMINAL DE CAIXA LIVRE • PRONTO PARA VENDA</span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-3 leading-relaxed">
-                      Passe o leitor de código de barras ou utilize os botões de função abaixo (<kbd className="text-[#0f3460] font-black bg-white px-1.5 py-0.5 rounded border border-slate-300">F2</kbd> Buscar Produto, <kbd className="text-[#0f3460] font-black bg-white px-1.5 py-0.5 rounded border border-slate-300">F9</kbd> Pré-Venda).
+                    <p className="text-sm text-slate-700 mt-3 leading-relaxed">
+                      Passe o leitor de código de barras ou utilize os botões de função abaixo (<kbd className="text-[#0f3460] font-black bg-white px-1.5 py-0.5 rounded border border-slate-400">F2</kbd> Buscar Produto, <kbd className="text-[#0f3460] font-black bg-white px-1.5 py-0.5 rounded border border-slate-400">F9</kbd> Pré-Venda).
                     </p>
                   </div>
                 </div>
               ) : (
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="sticky top-0 bg-[#0f3460] text-white border-b border-[#0b2545] font-sans uppercase tracking-wider z-10 text-[11px]">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead className="sticky top-0 bg-[#0f3460] text-white border-b border-[#0b2545] font-sans uppercase tracking-wider z-10 text-[14px]">
                     <tr>
-                      <th className="py-2.5 px-2.5 text-center w-12 whitespace-nowrap">Item</th>
-                      <th className="py-2.5 px-2.5 w-32 whitespace-nowrap">Código / EAN</th>
+                      <th className="py-2.5 px-2.5 text-center w-14 whitespace-nowrap">Item</th>
+                      <th className="py-2.5 px-2.5 w-36 whitespace-nowrap">Código / EAN</th>
                       <th className="py-2.5 px-2.5 whitespace-nowrap">Descrição do Produto</th>
-                      <th className="py-2.5 px-2.5 text-center w-28 whitespace-nowrap">Quantidade</th>
-                      <th className="py-2.5 px-2.5 text-right w-24 whitespace-nowrap">Vl. Unit (R$)</th>
-                      <th className="py-2.5 px-2.5 text-right w-20 whitespace-nowrap">Desc. (R$)</th>
-                      <th className="py-2.5 px-2.5 text-right w-28 whitespace-nowrap">Subtotal (R$)</th>
-                      <th className="py-2.5 px-2 text-center w-20 whitespace-nowrap">Ações</th>
+                      <th className="py-2.5 px-2.5 text-center w-32 whitespace-nowrap">Quantidade</th>
+                      <th className="py-2.5 px-2.5 text-right w-28 whitespace-nowrap">Vl. Unit (R$)</th>
+                      <th className="py-2.5 px-2.5 text-right w-24 whitespace-nowrap">Desc. (R$)</th>
+                      <th className="py-2.5 px-2.5 text-right w-32 whitespace-nowrap">Subtotal (R$)</th>
+                      <th className="py-2.5 px-2 text-center w-24 whitespace-nowrap">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 font-mono text-slate-800">
+                  <tbody className="divide-y divide-slate-300 font-mono text-slate-800">
                     {cart.map((item, index) => {
                       return (
                         <tr 
@@ -4619,22 +4619,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             item.is_unregistered ? '!bg-amber-50/60 border-l-4 border-amber-500' : ''
                           }`}
                         >
-                          <td className="py-2 px-2.5 text-center font-bold text-slate-500">{String(index + 1).padStart(2, '0')}</td>
-                          <td className="py-2 px-2.5 text-slate-600 font-mono text-[11px] font-semibold">{item.barcode || item.code}</td>
+                          <td className="py-2 px-2.5 text-center font-bold text-slate-700">{String(index + 1).padStart(2, '0')}</td>
+                          <td className="py-2 px-2.5 text-slate-800 font-mono text-[14px] font-semibold">{item.barcode || item.code}</td>
                           <td className="py-2 px-2.5 font-sans">
-                            <div className="font-bold text-[#0b2545] flex items-center gap-1.5 flex-wrap text-xs sm:text-[13px]">
+                            <div className="font-bold text-[#0b2545] flex items-center gap-1.5 flex-wrap text-sm sm:text-[15px]">
                               <span>{item.name}</span>
                               {item.generic && (
-                                <span className="text-[9px] bg-amber-100 text-amber-900 font-black px-1.5 py-0.5 rounded border border-amber-300">GEN</span>
+                                <span className="text-[12px] bg-amber-100 text-amber-900 font-black px-1.5 py-0.5 rounded border border-amber-300">GEN</span>
                               )}
                               {String(item.code).startsWith('EXP') && (
-                                <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-1" title="Cadastrado Expressamente no Caixa (SEM GTIN)">
-                                  <Zap className="w-2.5 h-2.5 text-amber-600" />
+                                <span className="text-[12px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-1" title="Cadastrado Expressamente no Caixa (SEM GTIN)">
+                                  <Zap className="w-2.5 h-2.5 text-amber-700" />
                                   <span>Expresso • SEM GTIN</span>
                                 </span>
                               )}
                               {item.is_unregistered && !String(item.code).startsWith('EXP') && (
-                                <span className="text-[9px] bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded border border-amber-300 flex items-center gap-1">
+                                <span className="text-[12px] bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded border border-amber-300 flex items-center gap-1">
                                   <span>🏷️</span>
                                   <span>Item Avulso</span>
                                 </span>
@@ -4643,7 +4643,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             <div className="flex items-center space-x-2 mt-0.5 flex-wrap">
                               {selectedMethod === 'CREDIARIO' && item.is_crediario_price && (
                                 <span
-                                  className="text-[10px] text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 font-bold inline-flex items-center gap-1"
+                                  className="text-[13px] text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 font-bold inline-flex items-center gap-1"
                                   title={
                                     (item.crediario_price || 0) > 0
                                       ? `Valor diferenciado no Crediário (À vista: R$ ${(item.cash_unit_price ?? item.unit_price).toFixed(2)})`
@@ -4663,8 +4663,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                 const tiered = getTieredDiscount(item);
                                 if (tiered) {
                                   return (
-                                    <span className="text-[10px] text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 font-bold flex items-center gap-1">
-                                      <Zap className="w-2.5 h-2.5 text-amber-600" />
+                                    <span className="text-[13px] text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 font-bold flex items-center gap-1">
+                                      <Zap className="w-2.5 h-2.5 text-amber-700" />
                                       <span>{tiered.label} (-R$ {tiered.savings.toFixed(2)})</span>
                                     </span>
                                   );
@@ -4683,7 +4683,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                       <button
                                         type="button"
                                         onClick={() => handleApplyTieredOffer(item.code, availableRule.quantity, availableRule.package_price)}
-                                        className="text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 rounded-md font-bold flex items-center gap-1 shadow-sm transition-all hover:scale-105 cursor-pointer"
+                                        className="text-[13px] bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 rounded-md font-bold flex items-center gap-1 shadow-sm transition-all hover:scale-105 cursor-pointer"
                                         title={`Clique para aplicar: Leve ${availableRule.quantity} por R$ ${availableRule.package_price.toFixed(2)}`}
                                       >
                                         <span>🎁</span>
@@ -4713,7 +4713,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                         });
                                         setIsControlledRecipeOpen(true);
                                       }}
-                                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80 transition-opacity flex items-center gap-1 ${
+                                      className={`text-[12px] font-bold px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80 transition-opacity flex items-center gap-1 ${
                                         item.recipe_type === 'AMARELA' ? 'bg-amber-400 text-amber-950 font-black' :
                                         item.recipe_type === 'AZUL' ? 'bg-blue-600 text-white font-black' :
                                         item.recipe_type === 'CREME' ? 'bg-amber-200 text-amber-950 font-black' : 'bg-slate-700 text-white font-bold'
@@ -4738,12 +4738,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                           });
                                           setIsControlledRecipeOpen(true);
                                         }}
-                                        className="text-[9px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded flex items-center gap-1 cursor-pointer hover:bg-emerald-200"
+                                        className="text-[12px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded flex items-center gap-1 cursor-pointer hover:bg-emerald-200"
                                         title="Lote registrado no formulário. Clique para alterar."
                                       >
-                                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                        <CheckCircle2 className="w-3 h-3 text-emerald-700" />
                                         <span>Lote: {recipeData?.batch_lot}</span>
-                                        {recipeData?.expiry_date && <span className="text-slate-600 font-normal">({recipeData.expiry_date})</span>}
+                                        {recipeData?.expiry_date && <span className="text-slate-800 font-normal">({recipeData.expiry_date})</span>}
                                       </span>
                                     ) : (
                                       <button
@@ -4760,10 +4760,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                           });
                                           setIsControlledRecipeOpen(true);
                                         }}
-                                        className="text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200 px-1.5 py-0.5 rounded flex items-center gap-1 animate-pulse cursor-pointer"
+                                        className="text-[12px] font-bold bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200 px-1.5 py-0.5 rounded flex items-center gap-1 animate-pulse cursor-pointer"
                                         title="Obrigatório informar o lote do medicamento"
                                       >
-                                        <AlertTriangle className="w-3 h-3 text-rose-600" />
+                                        <AlertTriangle className="w-3 h-3 text-rose-700" />
                                         <span>Lote Obrigatório</span>
                                       </button>
                                     )}
@@ -4771,24 +4771,24 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                 );
                               })()}
                               {item.discount > 0 && (
-                                <span className="text-[9px] text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300 font-bold">
+                                <span className="text-[12px] text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300 font-bold">
                                   Desconto Fidelidade
                                 </span>
                               )}
                             </div>
                           </td>
                           <td className="py-2 px-2.5 text-center">
-                            <div className="inline-flex items-center bg-white border border-slate-300 rounded-md overflow-hidden shadow-2xs">
+                            <div className="inline-flex items-center bg-white border border-slate-400 rounded-md overflow-hidden shadow-2xs">
                               <button 
                                 onClick={() => handleUpdateQuantity(index, -1)}
-                                className="px-2 py-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900 transition-colors cursor-pointer"
+                                className="px-2 py-1 text-slate-800 hover:bg-slate-200 hover:text-slate-900 transition-colors cursor-pointer"
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
-                              <span className="px-2.5 font-black text-[#0b2545] text-xs">{item.quantity}</span>
+                              <span className="px-2.5 font-black text-[#0b2545] text-sm">{item.quantity}</span>
                               <button 
                                 onClick={() => handleUpdateQuantity(index, 1)}
-                                className="px-2 py-1 text-slate-600 hover:bg-slate-200 hover:text-slate-900 transition-colors cursor-pointer"
+                                className="px-2 py-1 text-slate-800 hover:bg-slate-200 hover:text-slate-900 transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
@@ -4802,7 +4802,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               return totalItemDiscount > 0 ? `-${totalItemDiscount.toFixed(2)}` : '0.00';
                             })()}
                           </td>
-                          <td className="py-2 px-2.5 text-right font-black text-emerald-700 text-xs sm:text-sm">
+                          <td className="py-2 px-2.5 text-right font-black text-emerald-700 text-sm sm:text-base">
                             {(() => {
                               const tiered = getTieredDiscount(item);
                               const finalItemTotal = tiered ? tiered.promoTotal : item.total_price;
@@ -4821,7 +4821,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                     sale_price: item.base_sale_price ?? item.unit_price,
                                     promo_price: item.base_promo_price ?? 0
                                   })}
-                                  className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                                  className="p-1.5 text-emerald-700 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
                                   title="Editar preço de venda/promoção e refletir no Digifarma"
                                   aria-label={`Editar preço de ${item.name}`}
                                 >
@@ -4841,8 +4841,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   posologyStatusMap[item.code] === 'READY'
                                     ? 'text-teal-700 bg-teal-50 hover:bg-teal-100'
                                     : posologyStatusMap[item.code] === 'NON_MED'
-                                      ? 'text-slate-300 hover:text-slate-500 hover:bg-slate-100'
-                                      : 'text-teal-600 hover:text-teal-800 hover:bg-teal-50'
+                                      ? 'text-slate-800 hover:text-slate-700 hover:bg-slate-100'
+                                      : 'text-teal-700 hover:text-teal-800 hover:bg-teal-50'
                                 }`}
                                 title={
                                   posologyStatusMap[item.code] === 'READY'
@@ -4858,7 +4858,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               <button
                                 type="button"
                                 onClick={() => setRejectTargetItem({ item, index })}
-                                className="p-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50 rounded transition-colors cursor-pointer"
+                                className="p-1.5 text-amber-700 hover:text-amber-700 hover:bg-amber-50 rounded transition-colors cursor-pointer"
                                 title="Produto Recusado (preço fora de mercado) — registrar para análise"
                                 aria-label={`Registrar produto recusado: ${item.name}`}
                               >
@@ -4867,7 +4867,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               <button
                                 type="button"
                                 onClick={() => handleRemoveItem(index)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                                className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-50 rounded transition-colors cursor-pointer"
                                 title="Remover Item do Cupom"
                                 aria-label={`Remover item do cupom: ${item.name}`}
                               >
@@ -4884,7 +4884,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             </div>
 
             {/* RODAPÉ DA TABELA DO CUPOM */}
-            <div className="bg-slate-100 px-3.5 py-2 border-t border-slate-300 flex items-center justify-between text-xs text-slate-700 shrink-0">
+            <div className="bg-slate-100 px-3.5 py-2 border-t border-slate-400 flex items-center justify-between text-sm text-slate-700 shrink-0">
               <div className="flex items-center space-x-5">
                 <span>Volumes Totais: <strong className="text-[#0b2545] font-black">{totalQuantity} un</strong></span>
                 <span>Itens no Cupom: <strong className="text-[#0b2545] font-black">{cart.length} produto(s)</strong></span>
@@ -4899,7 +4899,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   onClick={() => setIsClearCartModalOpen(true)}
                   className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-700 font-bold rounded-md border border-rose-300 transition-colors flex items-center gap-1 shadow-2xs cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                  <Trash2 className="w-3.5 h-3.5 text-rose-700" />
                   <span>Cancelar Cupom (ESC)</span>
                 </button>
               )}
@@ -4911,15 +4911,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <section className="lg:col-span-5 xl:col-span-4 flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5">
           
           {/* CARD 1: CLIENTE / CONVÊNIO / CREDIÁRIO (F3) */}
-          <div className="bg-white rounded-xl border border-slate-300 p-3 shadow-sm shrink-0">
+          <div className="bg-white rounded-xl border border-slate-400 p-3 shadow-sm shrink-0">
             <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center space-x-2 text-xs font-black text-[#0b2545] uppercase tracking-wide">
-                <UserCheck className="w-4 h-4 text-emerald-600" />
+              <div className="flex items-center space-x-2 text-sm font-black text-[#0b2545] uppercase tracking-wide">
+                <UserCheck className="w-4 h-4 text-emerald-700" />
                 <span>Cliente / Fidelidade / Crediário</span>
               </div>
               <button
                 onClick={() => setIsCustomerModalOpen(true)}
-                className="text-[10px] bg-[#0f3460] text-white font-bold px-2 py-0.5 rounded hover:bg-[#164985] transition cursor-pointer"
+                className="text-[13px] bg-[#0f3460] text-white font-bold px-2 py-0.5 rounded hover:bg-[#164985] transition cursor-pointer"
               >
                 F3 Buscar
               </button>
@@ -4928,28 +4928,28 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {isCustomerIdentified ? (
               <div className="bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-300 flex items-start justify-between">
                 <div>
-                  <div className="font-black text-xs sm:text-sm text-[#0b2545]">
+                  <div className="font-black text-sm sm:text-base text-[#0b2545]">
                     {selectedCustomer ? selectedCustomer.name : (customerNameInput || 'Consumidor Identificado')}
                   </div>
-                  <div className="text-[11px] text-slate-600 font-mono mt-0.5">
+                  <div className="text-[14px] text-slate-800 font-mono mt-0.5">
                     CPF/CNPJ: {customerCpf || (selectedCustomer?.cpf || 'Não informado')}
                   </div>
-                  <div className="flex items-center space-x-2 mt-1.5 text-[10px]">
+                  <div className="flex items-center space-x-2 mt-1.5 text-[13px]">
                     <span className="bg-emerald-600 text-white px-1.5 py-0.5 rounded font-bold">
                       Pontos: {customerPoints} pts
                     </span>
-                    <span className="text-slate-600 font-semibold">{convenioNome}</span>
+                    <span className="text-slate-800 font-semibold">{convenioNome}</span>
                   </div>
 
                   {customerCreditInfo && (
-                    <div className="mt-2 pt-1.5 border-t border-emerald-200 flex items-center justify-between gap-3 text-[11px]">
+                    <div className="mt-2 pt-1.5 border-t border-emerald-200 flex items-center justify-between gap-3 text-[14px]">
                       <div>
-                        <span className="text-slate-600">Em Aberto: </span>
+                        <span className="text-slate-800">Em Aberto: </span>
                         <span className="text-amber-700 font-mono font-black">R$ {Number(customerCreditInfo.open_debt).toFixed(2)}</span>
                       </div>
                       <div>
-                        <span className="text-slate-600">Disponível: </span>
-                        <span className={`font-mono font-black ${customerCreditInfo.available_limit > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        <span className="text-slate-800">Disponível: </span>
+                        <span className={`font-mono font-black ${customerCreditInfo.available_limit > 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                           R$ {Number(customerCreditInfo.available_limit).toFixed(2)}
                         </span>
                       </div>
@@ -4958,7 +4958,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 </div>
                 <button 
                   onClick={handleResetCustomer}
-                  className="text-[11px] text-rose-600 hover:text-rose-800 underline font-bold cursor-pointer"
+                  className="text-[14px] text-rose-700 hover:text-rose-800 underline font-bold cursor-pointer"
                 >
                   Trocar
                 </button>
@@ -4976,11 +4976,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       handleIdentifyCustomer(customerCpf);
                     }
                   }}
-                  className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-mono font-semibold focus:outline-none focus:bg-white focus:border-[#0f3460] placeholder-slate-400"
+                  className="flex-1 bg-slate-50 border border-slate-400 rounded-lg px-2.5 py-1.5 text-sm text-slate-800 font-mono font-semibold focus:outline-none focus:bg-white focus:border-[#0f3460] placeholder-slate-600"
                 />
                 <button 
                   onClick={() => handleIdentifyCustomer(customerCpf)}
-                  className="bg-[#0f3460] hover:bg-[#164985] text-white text-xs px-3 py-1.5 rounded-lg font-bold transition-all shadow-2xs cursor-pointer"
+                  className="bg-[#0f3460] hover:bg-[#164985] text-white text-sm px-3 py-1.5 rounded-lg font-bold transition-all shadow-2xs cursor-pointer"
                 >
                   Vincular
                 </button>
@@ -4989,40 +4989,40 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           </div>
 
           {/* CARD 2: RESUMO FINANCEIRO, DESCONTO SEGURO & PAGAMENTO DIRETO */}
-          <div className="bg-white rounded-xl border border-slate-300 p-3 shadow-sm flex-1 flex flex-col justify-between space-y-2.5">
+          <div className="bg-white rounded-xl border border-slate-400 p-3 shadow-sm flex-1 flex flex-col justify-between space-y-2.5">
             <div className="space-y-2">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                <span className="text-xs font-black text-[#0b2545] uppercase tracking-wider flex items-center gap-1.5">
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
+              <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
+                <span className="text-sm font-black text-[#0b2545] uppercase tracking-wider flex items-center gap-1.5">
+                  <DollarSign className="w-4 h-4 text-emerald-700" />
                   Resumo Financeiro
                 </span>
                 <button
                   onClick={handleOpenDiscountModal}
-                  className="text-[10px] bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded border border-amber-300 text-amber-900 font-black cursor-pointer"
+                  className="text-[13px] bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded border border-amber-300 text-amber-900 font-black cursor-pointer"
                   title="Aplicar Desconto Geral no Cupom (F6)"
                 >
                   F6 Desconto
                 </button>
               </div>
               
-              <div className="space-y-1 text-xs">
-                <div className="flex justify-between text-slate-600 font-medium">
+              <div className="space-y-1 text-sm">
+                <div className="flex justify-between text-slate-800 font-medium">
                   <span>Subtotal Bruto ({totalQuantity} un)</span>
                   <span className="font-mono text-slate-900 font-bold">R$ {subtotal.toFixed(2)}</span>
                 </div>
 
-                <div className="flex justify-between text-slate-600 items-center font-medium">
+                <div className="flex justify-between text-slate-800 items-center font-medium">
                   <span className="flex items-center space-x-1">
-                    <Tag className="w-3.5 h-3.5 text-amber-600" />
+                    <Tag className="w-3.5 h-3.5 text-amber-700" />
                     <span>Descontos Aplicados</span>
                   </span>
-                  <span className={`font-mono font-bold ${totalDiscount > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                  <span className={`font-mono font-bold ${totalDiscount > 0 ? 'text-amber-700' : 'text-slate-700'}`}>
                     {totalDiscount > 0 ? `- R$ ${totalDiscount.toFixed(2)}` : 'R$ 0.00'}
                   </span>
                 </div>
 
                 {(tieredSavingsTotal > 0 || generalDiscountAmount > 0 || itemDiscounts > 0) && (
-                  <div className="flex items-center justify-between text-[10px] text-slate-600 font-mono px-2 py-1 bg-amber-50 rounded border border-amber-200">
+                  <div className="flex items-center justify-between text-[13px] text-slate-800 font-mono px-2 py-1 bg-amber-50 rounded border border-amber-200">
                     <span className="font-sans font-semibold">Composição:</span>
                     <span className="text-amber-900 font-bold">
                       {[
@@ -5039,15 +5039,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   type="button"
                   onClick={handleOpenDiscountModal}
                   disabled={cart.length === 0}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-50 via-slate-50 to-amber-50 hover:from-emerald-100 hover:to-amber-100 border border-emerald-300 text-xs font-bold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40"
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-emerald-50 via-slate-50 to-amber-50 hover:from-emerald-100 hover:to-amber-100 border border-emerald-300 text-sm font-bold flex items-center justify-between transition-all cursor-pointer disabled:opacity-40"
                   title="Abrir desconto em R$ (F6). O limite seguro usa o piso de custo + 10%."
                 >
                   <div className="flex items-center gap-1.5 text-[#0b2545]">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="text-[11px] font-black">Desconto F6 • Máx seguro:</span>
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="text-[14px] font-black">Desconto F6 • Máx seguro:</span>
                   </div>
                   <div className="flex items-center gap-1 font-mono">
-                    <span className="text-emerald-700 font-black text-xs">
+                    <span className="text-emerald-700 font-black text-sm">
                       R$ {safeDiscountSummary.maxSafeDiscount.toFixed(2)}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-emerald-700" />
@@ -5057,11 +5057,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             </div>
 
             {/* TIPO DE VENDA: VENDA LOCAL (PADRÃO SEMPRE ATIVO) x ENTREGA */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-200">
-              <label className="text-[11px] font-black text-[#0b2545] uppercase tracking-wider block">
+            <div className="space-y-1.5 pt-2 border-t border-slate-300">
+              <label className="text-[14px] font-black text-[#0b2545] uppercase tracking-wider block">
                 Tipo de Atendimento
               </label>
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
+              <div className="grid grid-cols-2 gap-1.5 text-sm">
                 <button
                   type="button"
                   onClick={() => {
@@ -5071,7 +5071,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border-2 font-black transition-all cursor-pointer ${
                     !isDeliverySale
                       ? 'bg-emerald-600 border-emerald-700 text-white shadow-sm ring-2 ring-emerald-500/25'
-                      : 'bg-slate-50 border-slate-300 text-slate-600 hover:bg-slate-100'
+                      : 'bg-slate-50 border-slate-400 text-slate-800 hover:bg-slate-100'
                   }`}
                   title="Venda realizada presencialmente no balcão (padrão)"
                 >
@@ -5087,7 +5087,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border-2 font-black transition-all cursor-pointer ${
                     isDeliverySale
                       ? 'bg-orange-600 border-orange-700 text-white shadow-sm ring-2 ring-orange-500/25'
-                      : 'bg-slate-50 border-slate-300 text-slate-600 hover:bg-slate-100'
+                      : 'bg-slate-50 border-slate-400 text-slate-800 hover:bg-slate-100'
                   }`}
                   title="Marcar esta venda como Entrega (exige apenas o Bairro — 1 clique)"
                 >
@@ -5100,16 +5100,16 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               {isDeliverySale && (
                 <div className="p-2.5 rounded-xl bg-orange-50 border-2 border-orange-300 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-orange-900 flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-orange-600" />
+                    <span className="text-[13px] font-black uppercase tracking-wider text-orange-900 flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-orange-700" />
                       Bairro da Entrega *
                     </span>
                     {deliveryNeighborhood.trim() ? (
-                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded">
+                      <span className="text-[13px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded">
                         ✓ {deliveryNeighborhood.trim()}
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold text-rose-700">Obrigatório</span>
+                      <span className="text-[13px] font-bold text-rose-700">Obrigatório</span>
                     )}
                   </div>
 
@@ -5125,7 +5125,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             setDeliveryNeighborhood(bairro);
                             setShowNeighborhoodSuggestions(false);
                           }}
-                          className={`px-2 py-1 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                          className={`px-2 py-1 rounded-md text-[14px] font-bold border transition cursor-pointer ${
                             active
                               ? 'bg-orange-600 border-orange-700 text-white shadow-xs'
                               : 'bg-white border-orange-200 text-orange-950 hover:bg-orange-100'
@@ -5160,7 +5160,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         }
                       }}
                       placeholder="Pesquisar ou digitar outro bairro..."
-                      className="w-full pl-8 pr-7 py-1.5 bg-white border border-orange-300 focus:border-orange-600 rounded-lg text-xs font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      className="w-full pl-8 pr-7 py-1.5 bg-white border border-orange-300 focus:border-orange-600 rounded-lg text-sm font-bold text-slate-900 placeholder:text-slate-800 focus:outline-none"
                     />
                     {deliveryNeighborhood && (
                       <button
@@ -5170,7 +5170,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           deliveryNeighborhoodInputRef.current?.focus();
                         }}
                         aria-label="Limpar bairro"
-                        className="absolute right-2 top-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        className="absolute right-2 top-1.5 text-slate-700 hover:text-slate-700 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -5187,7 +5187,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               setDeliveryNeighborhood(b);
                               setShowNeighborhoodSuggestions(false);
                             }}
-                            className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-orange-50 flex items-center gap-1.5 cursor-pointer"
+                            className="w-full text-left px-2.5 py-1.5 text-sm font-semibold text-slate-800 hover:bg-orange-50 flex items-center gap-1.5 cursor-pointer"
                           >
                             <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
                             <span>{b}</span>
@@ -5199,7 +5199,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                   {/* Canal de Origem (1 clique, opcional) */}
                   <div className="flex items-center justify-between gap-1 pt-1 border-t border-orange-200/80">
-                    <span className="text-[10px] font-bold text-orange-900 uppercase shrink-0">Canal:</span>
+                    <span className="text-[13px] font-bold text-orange-900 uppercase shrink-0">Canal:</span>
                     <div className="flex items-center gap-1 flex-wrap justify-end">
                       {([
                         { id: 'WHATSAPP', label: 'WhatsApp' },
@@ -5211,7 +5211,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           key={ch.id}
                           type="button"
                           onClick={() => setDeliveryChannel(ch.id)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-black border transition cursor-pointer ${
+                          className={`px-2 py-0.5 rounded text-[13px] font-black border transition cursor-pointer ${
                             deliveryChannel === ch.id
                               ? 'bg-slate-900 border-slate-900 text-white'
                               : 'bg-white border-orange-200 text-slate-700 hover:bg-orange-100'
@@ -5227,12 +5227,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             </div>
 
             {/* SELEÇÃO DIRETA DA FORMA DE PAGAMENTO */}
-            <div className="space-y-2 pt-2 border-t border-slate-200">
-              <label className="text-[11px] font-black text-[#0b2545] uppercase tracking-wider block">
+            <div className="space-y-2 pt-2 border-t border-slate-300">
+              <label className="text-base font-black text-[#0b2545] uppercase tracking-wider block">
                 Forma de Pagamento
               </label>
               
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
+              <div className="grid grid-cols-2 gap-2">
                 {[
                   { id: 'DINHEIRO', label: 'Dinheiro', icon: Banknote },
                   { id: 'PIX', label: 'PIX QR Code', icon: QrCode },
@@ -5246,15 +5246,17 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   return (
                     <button
                       key={method.id}
+                      type="button"
+                      aria-pressed={isActive}
                       onClick={() => handleSelectPaymentMethod(method.id as any)}
-                      className={`flex items-center space-x-2 p-2 rounded-lg border font-bold transition-all cursor-pointer ${
+                      className={`flex items-center gap-2.5 min-h-[58px] px-3 py-2.5 rounded-xl border-2 text-base leading-tight font-black text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/50 ${
                         isActive
-                          ? 'bg-[#0f3460] border-[#0b2545] text-white shadow-sm ring-2 ring-[#0f3460]/20'
-                          : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-[#0b2545]'
+                          ? 'bg-[#0b2545] border-emerald-500 text-white shadow-md ring-4 ring-emerald-500/30'
+                          : 'bg-white border-slate-500 text-slate-950 shadow-sm hover:bg-blue-50 hover:border-[#0b2545]'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-300' : 'text-slate-500'}`} />
-                      <span className="truncate">{method.label}</span>
+                      <Icon className={`w-6 h-6 shrink-0 ${isActive ? 'text-emerald-300' : 'text-[#0b2545]'}`} />
+                      <span>{method.label}</span>
                     </button>
                   );
                 })}
@@ -5262,19 +5264,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
               {/* CAMPOS ESPECÍFICOS POR FORMA DE PAGAMENTO */}
               {selectedMethod === 'DINHEIRO' && (
-                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-300 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[11px] font-bold text-slate-600">Valor Recebido em Espécie:</span>
+                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-400 space-y-1.5">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[14px] font-bold text-slate-800">Valor Recebido em Espécie:</span>
                     <button
                       type="button"
                       onClick={() => setCashReceived(totalFinal.toFixed(2))}
-                      className="text-[10px] font-black text-emerald-700 hover:underline cursor-pointer"
+                      className="text-[13px] font-black text-emerald-700 hover:underline cursor-pointer"
                     >
                       Valor Exato
                     </button>
                   </div>
                   <div className="flex">
-                    <span className="flex items-center px-2.5 bg-slate-200 text-slate-700 font-mono font-bold border border-r-0 border-slate-300 rounded-l-md text-xs">R$</span>
+                    <span className="flex items-center px-2.5 bg-slate-200 text-slate-700 font-mono font-bold border border-r-0 border-slate-400 rounded-l-md text-sm">R$</span>
                     <input
                       type="text"
                       placeholder={`Ex: ${totalFinal.toFixed(2)}`}
@@ -5286,12 +5288,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           handleStartCheckout();
                         }
                       }}
-                      className="w-full bg-white border border-slate-300 rounded-r-md px-2.5 py-1 font-mono text-[#0b2545] font-black text-sm focus:outline-none focus:border-emerald-600"
+                      className="w-full bg-white border border-slate-400 rounded-r-md px-2.5 py-1 font-mono text-[#0b2545] font-black text-base focus:outline-none focus:border-emerald-600"
                     />
                   </div>
                   {cashChange > 0 && (
                     <div className="flex justify-between items-center mt-2 px-3 py-2 rounded-xl bg-emerald-100 border-2 border-emerald-500 shadow-xs">
-                      <span className="font-black text-xs uppercase tracking-wide text-emerald-900">
+                      <span className="font-black text-sm uppercase tracking-wide text-emerald-900">
                         TROCO A DEVOLVER:
                       </span>
                       <span className="font-mono font-black text-xl text-emerald-700">
@@ -5303,34 +5305,34 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               )}
 
               {selectedMethod === 'PIX' && (
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-300 text-center flex items-center justify-between gap-2">
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-400 text-center flex items-center justify-between gap-2">
                   <div className="text-left">
-                    <div className="text-xs font-black text-[#0b2545]">Pagamento Instantâneo PIX</div>
-                    <p className="text-[10px] text-slate-500">Confirme o recebimento na maquininha ou conta bancária.</p>
+                    <div className="text-sm font-black text-[#0b2545]">Pagamento Instantâneo PIX</div>
+                    <p className="text-[13px] text-slate-700">Confirme o recebimento na maquininha ou conta bancária.</p>
                   </div>
                   <QrCode className="w-8 h-8 text-[#0f3460] shrink-0" />
                 </div>
               )}
 
               {selectedMethod === 'PIX_DIRETO' && (
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-300 text-center flex items-center justify-between gap-2">
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-400 text-center flex items-center justify-between gap-2">
                   <div className="text-left">
-                    <div className="text-xs font-black text-[#0b2545]">PIX Direto na Conta</div>
-                    <p className="text-[10px] text-slate-500">Cliente pagou direto na conta da farmácia (sem maquininha). Cai em "Pix Direto na Conta" no Fechamento de Caixa.</p>
+                    <div className="text-sm font-black text-[#0b2545]">PIX Direto na Conta</div>
+                    <p className="text-[13px] text-slate-700">Cliente pagou direto na conta da farmácia (sem maquininha). Cai em "Pix Direto na Conta" no Fechamento de Caixa.</p>
                   </div>
                   <Landmark className="w-8 h-8 text-[#0f3460] shrink-0" />
                 </div>
               )}
 
               {['CARTAO_DEBITO', 'CARTAO_CREDITO'].includes(selectedMethod) && (
-                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-300">
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-400">
+                  <div className="grid grid-cols-2 gap-2 text-sm">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Bandeira:</label>
+                      <label className="block text-[13px] font-bold text-slate-800 mb-0.5">Bandeira:</label>
                       <select
                         value={cardBrand}
                         onChange={(e) => setCardBrand(e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-bold focus:outline-none focus:border-[#0f3460]"
+                        className="w-full bg-white border border-slate-400 rounded-md px-2 py-1 text-sm text-slate-800 font-bold focus:outline-none focus:border-[#0f3460]"
                       >
                         <option value="MASTERCARD">Mastercard</option>
                         <option value="VISA">Visa</option>
@@ -5341,11 +5343,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                     {selectedMethod === 'CARTAO_CREDITO' && (
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Parcelas:</label>
+                        <label className="block text-[13px] font-bold text-slate-800 mb-0.5">Parcelas:</label>
                         <select
                           value={installments}
                           onChange={(e) => setInstallments(parseInt(e.target.value, 10))}
-                          className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-bold focus:outline-none focus:border-[#0f3460]"
+                          className="w-full bg-white border border-slate-400 rounded-md px-2 py-1 text-sm text-slate-800 font-bold focus:outline-none focus:border-[#0f3460]"
                         >
                           <option value="1">1x à vista (R$ {totalFinal.toFixed(2)})</option>
                           <option value="2">2x (R$ {(totalFinal / 2).toFixed(2)})</option>
@@ -5358,7 +5360,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               )}
 
               {selectedMethod === 'CREDIARIO' && (
-                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-300 space-y-1.5">
+                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-400 space-y-1.5">
                   {(() => {
                     const credItems = cart.filter(it => it.is_crediario_price);
                     if (credItems.length === 0) return null;
@@ -5367,7 +5369,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       0
                     );
                     return (
-                      <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-md px-2 py-1.5 text-[11px] font-bold flex items-center justify-between gap-2">
+                      <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-md px-2 py-1.5 text-[14px] font-bold flex items-center justify-between gap-2">
                         <span>💳 {credItems.length} {credItems.length === 1 ? 'item com preço de Crediário' : 'itens com preço de Crediário'}</span>
                         {Math.abs(diffTotal) > 0.004 && (
                           <span className="font-mono shrink-0">
@@ -5377,15 +5379,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       </div>
                     );
                   })()}
-                  <label className="block text-[10px] font-bold text-slate-600">Cliente do Crediário:</label>
+                  <label className="block text-[13px] font-bold text-slate-800">Cliente do Crediário:</label>
                   <input
                     type="text"
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
                     placeholder="Filtrar clientes cadastrados..."
-                    className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-medium mb-1"
+                    className="w-full bg-white border border-slate-400 rounded-md px-2 py-1 text-sm text-slate-800 font-medium mb-1"
                   />
-                  <div className="max-h-20 overflow-y-auto border border-slate-300 rounded-md bg-white divide-y divide-slate-200">
+                  <div className="max-h-20 overflow-y-auto border border-slate-400 rounded-md bg-white divide-y divide-slate-300">
                     {customersList
                       .filter(c => {
                         const q = customerSearch.trim().toLowerCase();
@@ -5406,22 +5408,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             if (c.cpf) setCustomerCpf(c.cpf);
                             setCrediarioBuyerName('');
                           }}
-                          className={`p-1.5 text-xs cursor-pointer font-bold flex justify-between ${
+                          className={`p-1.5 text-sm cursor-pointer font-bold flex justify-between ${
                             selectedCustomer?.id === c.id ? 'bg-[#0f3460] text-white' : 'hover:bg-slate-100 text-slate-700'
                           }`}
                         >
                           <span>{c.name}</span>
-                          <span className="opacity-75">{c.phone || c.cpf}</span>
+                          <span className="font-semibold">{c.phone || c.cpf}</span>
                         </div>
                       ))}
                   </div>
                   {selectedCustomer && (
                     <div className="space-y-1.5 pt-1">
-                      <p className="text-[11px] font-bold text-emerald-700">
+                      <p className="text-[14px] font-bold text-emerald-700">
                         Vinculado: {selectedCustomer.name}
                       </p>
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        <label className="block text-[13px] font-bold text-slate-800 mb-0.5">
                           Comprador / Quem retirou (opcional):
                         </label>
                         <input
@@ -5429,7 +5431,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           value={crediarioBuyerName}
                           onChange={(e) => setCrediarioBuyerName(e.target.value)}
                           placeholder="Ex: Próprio cliente ou familiar"
-                          className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-medium"
+                          className="w-full bg-white border border-slate-400 rounded-md px-2 py-1 text-sm text-slate-800 font-medium"
                         />
                         {Array.isArray(selectedCustomer.authorized_buyers) && selectedCustomer.authorized_buyers.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
@@ -5438,10 +5440,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                 key={buyer}
                                 type="button"
                                 onClick={() => setCrediarioBuyerName(buyer)}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded text-[13px] font-bold border transition cursor-pointer ${
                                   crediarioBuyerName.toUpperCase() === buyer.toUpperCase()
                                     ? 'bg-[#0f3460] text-white border-[#0f3460]'
-                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    : 'bg-white text-slate-700 border-slate-400 hover:bg-slate-100'
                                 }`}
                               >
                                 {buyer}
@@ -5456,10 +5458,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               )}
 
               {/* SEÇÃO FISCAL COMPACTA: EMISSÃO NFC-e & CPF NA NOTA */}
-              <div className="bg-slate-50 p-2 rounded-lg border border-slate-300 space-y-1.5">
+              <div className="bg-slate-50 p-2 rounded-lg border border-slate-400 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-[#0b2545] flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-[14px] font-bold text-[#0b2545] flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
                     Cupom Fiscal NFC-e (SEFAZ)
                   </span>
                   <label className="flex items-center gap-1.5 cursor-pointer">
@@ -5467,29 +5469,29 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       type="checkbox"
                       checked={emitNfce}
                       onChange={(e) => toggleEmitNfce(e.target.checked)}
-                      className="w-3.5 h-3.5 text-emerald-600 rounded border-slate-300 bg-white focus:ring-emerald-500"
+                      className="w-3.5 h-3.5 text-emerald-700 rounded border-slate-400 bg-white focus:ring-emerald-500"
                     />
-                    <span className="text-[11px] font-bold text-slate-700">
+                    <span className="text-[14px] font-bold text-slate-700">
                       Emitir c/ QR-Code
                     </span>
                   </label>
                 </div>
 
                 {emitNfce && (
-                  <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200">
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-300">
                     <input
                       type="text"
                       value={customerCpf}
                       onChange={(e) => setCustomerCpf(e.target.value)}
                       placeholder="CPF/CNPJ na Nota"
-                      className="w-full px-2 py-1 text-[11px] font-mono rounded bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3460]"
+                      className="w-full px-2 py-1 text-[14px] font-mono rounded bg-white border border-slate-400 text-slate-800 placeholder-slate-600 focus:outline-none focus:border-[#0f3460]"
                     />
                     <input
                       type="text"
                       value={customerNameInput}
                       onChange={(e) => setCustomerNameInput(e.target.value)}
                       placeholder="Nome (Opcional)"
-                      className="w-full px-2 py-1 text-[11px] font-medium rounded bg-white border border-slate-300 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0f3460]"
+                      className="w-full px-2 py-1 text-[14px] font-medium rounded bg-white border border-slate-400 text-slate-800 placeholder-slate-600 focus:outline-none focus:border-[#0f3460]"
                     />
                   </div>
                 )}
@@ -5500,12 +5502,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             <div className="space-y-2 pt-1">
               <div className="bg-[#0b2545] text-white p-3 sm:p-3.5 rounded-xl border-2 border-emerald-500 shadow-md flex items-center justify-between">
                 <div>
-                  <div className="text-[10px] sm:text-xs text-slate-300 uppercase tracking-wider font-black">TOTAL A PAGAR</div>
-                  <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">
+                  <div className="text-sm sm:text-base text-white uppercase tracking-wider font-black">TOTAL A PAGAR</div>
+                  <div className="text-base text-emerald-200 font-bold mt-0.5">
                     {cart.length} {cart.length === 1 ? 'item' : 'itens'} ({totalQuantity} un)
                   </div>
                 </div>
-                <div className="text-2xl sm:text-3xl xl:text-4xl font-black text-emerald-400 font-mono tracking-tight">
+                <div className="text-3xl sm:text-4xl xl:text-5xl font-black text-emerald-300 font-mono tracking-tight">
                   R$ {totalFinal.toFixed(2)}
                 </div>
               </div>
@@ -5513,7 +5515,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <button
                 onClick={() => handleStartCheckout()}
                 disabled={cart.length === 0 || isProcessing}
-                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-black text-base rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 border border-emerald-700 active:scale-[0.99] tracking-wide cursor-pointer"
+                className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white font-black text-xl rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 border-2 border-emerald-800 active:scale-[0.99] tracking-wide cursor-pointer"
               >
                 {isProcessing ? (
                   <RefreshCw className="w-5 h-5 animate-spin" />
@@ -5530,7 +5532,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       )}
 
       {/* 4. BARRA FIXA DE COMANDOS E TECLAS DE FUNÇÃO NO RODAPÉ (ESTILO ERP / DIGIFARMA) */}
-      <footer className="bg-[#0b2545] border-t-2 border-[#0f3460] px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-white shrink-0 overflow-x-auto">
+      <footer className="bg-[#0b2545] border-t-2 border-[#0f3460] px-3 py-1.5 flex items-center justify-between gap-2 text-sm text-white shrink-0 overflow-x-auto">
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => {
@@ -5539,7 +5541,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             }}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F2</kbd>
+            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F2</kbd>
             <span className="font-bold">Buscar Produto</span>
           </button>
 
@@ -5547,7 +5549,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             onClick={() => setIsCustomerModalOpen(true)}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-sky-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F3</kbd>
+            <kbd className="bg-sky-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F3</kbd>
             <span className="font-bold">Cliente / Crediário</span>
           </button>
 
@@ -5558,7 +5560,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             }}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F4</kbd>
+            <kbd className="bg-emerald-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F4</kbd>
             <span className="font-bold">Sangria / Suprimento</span>
           </button>
 
@@ -5566,7 +5568,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             onClick={handleOpenSellerModal}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F5</kbd>
+            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F5</kbd>
             <span className="font-bold">Vendedor</span>
           </button>
 
@@ -5574,7 +5576,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             onClick={handleOpenDiscountModal}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F6</kbd>
+            <kbd className="bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F6</kbd>
             <span className="font-bold">Desconto</span>
           </button>
 
@@ -5585,7 +5587,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             }}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-indigo-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F7</kbd>
+            <kbd className="bg-indigo-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F7</kbd>
             <span className="font-bold">Orçamentos</span>
           </button>
 
@@ -5602,7 +5604,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             <span className="font-bold">Caderninho</span>
             {caderninhoSummary.openPeopleCount > 0 && (
               <span
-                className={`font-black px-1.5 py-0.2 rounded-full text-[10px] ${
+                className={`font-black px-1.5 py-0.2 rounded-full text-[13px] ${
                   caderninhoSummary.overduePeopleCount > 0
                     ? 'bg-red-500 text-white animate-pulse'
                     : 'bg-amber-400 text-slate-950'
@@ -5618,7 +5620,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             disabled={cart.length === 0}
             className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 px-2.5 py-1 rounded border border-emerald-400 transition cursor-pointer"
           >
-            <kbd className="bg-white text-emerald-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F8</kbd>
+            <kbd className="bg-white text-emerald-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F8</kbd>
             <span className="font-black">Finalizar</span>
           </button>
 
@@ -5626,7 +5628,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             onClick={handleOpenRecentSales}
             className="flex items-center gap-1.5 bg-rose-600/80 hover:bg-rose-500 px-2.5 py-1 rounded border border-rose-400/50 transition cursor-pointer"
           >
-            <kbd className="bg-white text-rose-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">F9</kbd>
+            <kbd className="bg-white text-rose-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">F9</kbd>
             <span className="font-bold">Vendas do Dia</span>
           </button>
 
@@ -5637,12 +5639,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             disabled={cart.length === 0}
             className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 disabled:opacity-40 px-2.5 py-1 rounded border border-white/15 transition cursor-pointer"
           >
-            <kbd className="bg-slate-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[10px] font-mono">ESC</kbd>
+            <kbd className="bg-slate-300 text-slate-950 font-black px-1.5 py-0.5 rounded text-[13px] font-mono">ESC</kbd>
             <span className="font-bold">Limpar</span>
           </button>
         </div>
 
-        <div className="hidden 2xl:flex items-center gap-3 text-[11px] text-slate-300 shrink-0 font-mono">
+        <div className="hidden 2xl:flex items-center gap-3 text-[14px] text-slate-300 shrink-0 font-mono">
           <span>Bela Farma Sul Ltda • CNPJ 47.378.578/0001-40</span>
         </div>
       </footer>
@@ -5655,8 +5657,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             
             {/* Modal Header */}
-            <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-850">
-              <div className="flex items-center space-x-2 text-slate-200 font-black text-base">
+            <div className="p-4 border-b border-slate-600 flex items-center justify-between bg-slate-850">
+              <div className="flex items-center space-x-2 text-slate-200 font-black text-lg">
                 <Search className="w-5 h-5 text-emerald-400" />
                 <span>Catálogo de Produtos • Consulta Rápida (F1)</span>
               </div>
@@ -5665,14 +5667,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsSearchOpen(false);
                   focusBarcodeInput();
                 }}
-                className="text-slate-400 hover:text-white text-xs bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700"
+                className="text-slate-200 hover:text-white text-sm bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700"
               >
                 ESC Fechar
               </button>
             </div>
 
             {/* Input de Busca */}
-            <div className="p-4 border-b border-slate-800 bg-slate-900">
+            <div className="p-4 border-b border-slate-600 bg-slate-900">
               <div className="flex gap-2">
                 <input
                   ref={searchInputRef}
@@ -5681,12 +5683,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearchByName()}
                   placeholder="Digite o nome, princípio ativo, laboratório ou EAN..."
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:outline-none focus:border-emerald-500 font-bold text-sm text-slate-100"
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:outline-none focus:border-emerald-500 font-bold text-base text-slate-100"
                 />
                 <button
                   onClick={handleSearchByName}
                   disabled={isSearchingProducts}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black uppercase tracking-wider flex items-center gap-2"
                 >
                   {isSearchingProducts ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                   Buscar
@@ -5696,9 +5698,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             {/* Princípio ativo + filtros rápidos + ações de 1 clique (Issue #49) */}
             {searchHasSearched && (
-              <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900 flex items-center gap-2 overflow-x-auto whitespace-nowrap">
+              <div className="px-4 py-2.5 border-b border-slate-600 bg-slate-900 flex items-center gap-2 overflow-x-auto whitespace-nowrap">
                 {searchPrincipioAtivo && (
-                  <span className="text-xs font-black text-teal-300 shrink-0">
+                  <span className="text-sm font-black text-teal-300 shrink-0">
                     Princípio Ativo: {searchPrincipioAtivo}
                   </span>
                 )}
@@ -5713,7 +5715,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     key={value}
                     type="button"
                     onClick={() => setSearchFilter(value)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer shrink-0 ${
+                    className={`px-2.5 py-1 rounded-lg text-[14px] font-black border transition-colors cursor-pointer shrink-0 ${
                       searchFilter === value
                         ? 'bg-emerald-600 text-white border-emerald-500'
                         : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -5729,7 +5731,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     type="button"
                     onClick={handleDiscoverPrincipioAi}
                     disabled={isDiscoveringAi}
-                    className="px-2.5 py-1 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white rounded-lg text-[11px] font-black flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    className="px-2.5 py-1 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white rounded-lg text-[14px] font-black flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                     title="Consultar IA uma única vez e salvar o princípio ativo no cache local"
                   >
                     {isDiscoveringAi ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
@@ -5741,7 +5743,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     type="button"
                     onClick={() => handleMarkShortage(searchQuery.trim(), `termo:${searchQuery.trim().toUpperCase()}`)}
                     disabled={Boolean(markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]) || markingShortageKey === `termo:${searchQuery.trim().toUpperCase()}`}
-                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white rounded-lg text-[11px] font-black transition-colors cursor-pointer shrink-0"
+                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-300 text-white rounded-lg text-[14px] font-black transition-colors cursor-pointer shrink-0"
                     title={`Marcar falta de "${searchQuery.trim()}"`}
                   >
                     {markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]
@@ -5755,9 +5757,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Tabela de Produtos */}
             <div className="p-4 flex-1 overflow-y-auto space-y-4">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="bg-slate-800 text-slate-400 border-b border-slate-700 font-mono">
+                    <tr className="bg-slate-800 text-slate-200 border-b border-slate-700 font-mono">
                       <th className="py-2 px-3 whitespace-nowrap">Código / EAN</th>
                       <th className="py-2 px-3 whitespace-nowrap">Nome / Descrição</th>
                       <th className="py-2 px-3 text-center whitespace-nowrap">Estoque</th>
@@ -5765,15 +5767,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <th className="py-2 px-3 text-center whitespace-nowrap">Ação</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800 font-mono">
+                  <tbody className="divide-y divide-slate-600 font-mono">
                     {filteredSearchResults.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-slate-400 font-sans">
+                        <td colSpan={5} className="py-8 text-center text-slate-200 font-sans">
                           {searchResults.length > 0 ? (
                             'Nenhum produto neste filtro.'
                           ) : searchHasSearched && searchQuery.trim() ? (
                             <div className="max-w-md mx-auto space-y-3">
-                              <p className="text-sm font-medium text-slate-300">
+                              <p className="text-base font-medium text-slate-300">
                                 Nenhum produto encontrado com "{searchQuery}".
                               </p>
                               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -5782,7 +5784,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                     type="button"
                                     onClick={handleDiscoverPrincipioAi}
                                     disabled={isDiscoveringAi}
-                                    className="px-4 py-2 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                    className="px-4 py-2 bg-violet-700 hover:bg-violet-600 disabled:opacity-60 text-white font-black text-sm rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
                                     title="Consultar IA uma única vez e salvar o princípio ativo no cache local"
                                   >
                                     {isDiscoveringAi ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
@@ -5793,7 +5795,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   type="button"
                                   onClick={() => handleMarkShortage(searchQuery.trim(), `termo:${searchQuery.trim().toUpperCase()}`)}
                                   disabled={Boolean(markedShortages[`termo:${searchQuery.trim().toUpperCase()}`])}
-                                  className="px-4 py-2 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                  className="px-4 py-2 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-300 text-white font-black text-sm rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
                                   title={`Marcar falta de "${searchQuery.trim()}"`}
                                 >
                                   {markedShortages[`termo:${searchQuery.trim().toUpperCase()}`]
@@ -5806,7 +5808,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                     setIsSearchOpen(false);
                                     handleOpenUnregisteredModal('', 1, searchQuery.trim());
                                   }}
-                                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
+                                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm rounded-xl inline-flex items-center gap-2 shadow-md transition cursor-pointer"
                                 >
                                   <Plus className="w-4 h-4" />
                                   Cadastrar "{searchQuery}" sem código de barras
@@ -5838,15 +5840,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           className={`hover:bg-slate-800/50 transition-colors ${Number(prod.stock_qty) > 0 ? 'cursor-pointer' : ''}`}
                           title={Number(prod.stock_qty) > 0 ? `Adicionar ${prod.name} ao cupom` : `${prod.name} sem estoque`}
                         >
-                          <td className="py-1.5 px-3 text-slate-400 whitespace-nowrap">{prod.barcode || prod.code}</td>
+                          <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">{prod.barcode || prod.code}</td>
                           <td className="py-1.5 px-3 font-sans">
                             <div className="font-semibold text-slate-200">{prod.name}</div>
                             <div className="flex items-center gap-1 mt-0.5">
                               {prod.curve === 'A' && (
-                                <span className="text-[9px] bg-emerald-950 text-emerald-300 font-bold px-1 rounded border border-emerald-700/60">★ Top Vendas</span>
+                                <span className="text-[12px] bg-emerald-950 text-emerald-300 font-bold px-1 rounded border border-emerald-700/60">★ Top Vendas</span>
                               )}
                               {prod.med_class && prod.med_class !== 'OUTRO' && (
-                                <span className={`text-[9px] font-bold px-1 rounded border ${
+                                <span className={`text-[12px] font-bold px-1 rounded border ${
                                   prod.med_class === 'REFERENCIA'
                                     ? 'bg-violet-950 text-violet-300 border-violet-800'
                                     : prod.med_class === 'GENERICO'
@@ -5857,10 +5859,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                 </span>
                               )}
                               {(prod.is_controlado || prod.recipe_type) && (
-                                <span className="text-[9px] bg-rose-950 text-rose-300 font-bold px-1 rounded border border-rose-800">Controlado</span>
+                                <span className="text-[12px] bg-rose-950 text-rose-300 font-bold px-1 rounded border border-rose-800">Controlado</span>
                               )}
                               {prod.vendas_30d ? (
-                                <span className="text-[10px] text-slate-400 font-mono ml-1">{prod.vendas_30d} vend./mês</span>
+                                <span className="text-[13px] text-slate-200 font-mono ml-1">{prod.vendas_30d} vend./mês</span>
                               ) : null}
                             </div>
                           </td>
@@ -5878,13 +5880,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               return (
                                 <div className={resolved.isCrediarioRule ? 'text-amber-400' : 'text-emerald-400'}>
                                   {hasPromo && !resolved.isCrediarioRule && (
-                                    <div className="text-[10px] text-slate-500 line-through">
+                                    <div className="text-[13px] text-slate-300 line-through">
                                       De R$ {Number(prod.sale_price).toFixed(2)}
                                     </div>
                                   )}
                                   {hasPromo && !resolved.isCrediarioRule ? 'Por ' : ''}R$ {resolved.unitPrice.toFixed(2)}
                                   {resolved.isCrediarioRule && (
-                                    <div className="text-[9px] font-sans uppercase tracking-wider text-amber-300">Crediário</div>
+                                    <div className="text-[12px] font-sans uppercase tracking-wider text-amber-300">Crediário</div>
                                   )}
                                 </div>
                               );
@@ -5913,7 +5915,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                     setIsSearchOpen(false);
                                     focusBarcodeInput();
                                   }}
-                                  className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-xs font-sans font-bold transition-colors cursor-pointer"
+                                  className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-sm font-sans font-bold transition-colors cursor-pointer"
                                   title={`Adicionar ${prod.name} ao cupom`}
                                 >
                                   + Incluir
@@ -5926,7 +5928,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                     e.stopPropagation();
                                     handleMarkShortage(prod.name, `code:${prod.code}`);
                                   }}
-                                  className="px-3 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-400 text-white rounded-lg text-xs font-sans font-bold transition-colors cursor-pointer"
+                                  className="px-3 py-1 bg-rose-700 hover:bg-rose-600 disabled:bg-slate-700 disabled:text-slate-300 text-white rounded-lg text-sm font-sans font-bold transition-colors cursor-pointer"
                                   title={`Marcar falta de ${prod.name}`}
                                 >
                                   {markedShortages[`code:${prod.code}`] ? 'Falta marcada ✓' : 'Marcar Falta'}
@@ -5951,20 +5953,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isDiscountModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-start justify-between border-b border-slate-600 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
                   <DollarSign className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-black text-sm text-slate-100">Desconto (F6)</h3>
-                  <p className="text-[11px] text-slate-400">Informe quanto quer subtrair do total.</p>
+                  <h3 className="font-black text-base text-slate-100">Desconto (F6)</h3>
+                  <p className="text-[14px] text-slate-200">Informe quanto quer subtrair do total.</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleCloseDiscountModal}
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="text-slate-200 hover:text-white cursor-pointer"
                 title="Fechar desconto (Esc)"
                 aria-label="Fechar desconto"
               >
@@ -5973,27 +5975,27 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             </div>
 
             {/* Prévia ao vivo: os descontos automáticos já estão no total inicial. */}
-            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs">
-              <div className="flex justify-between items-center text-slate-400">
+            <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-600 space-y-1.5 text-sm">
+              <div className="flex justify-between items-center text-slate-200">
                 <span>Total antes do desconto:</span>
                 <span className="font-mono font-bold text-slate-200">
                   R$ {formatDiscountInput(totalBeforeGeneralDiscount)}
                 </span>
               </div>
-              <div className="flex justify-between items-center text-slate-400">
+              <div className="flex justify-between items-center text-slate-200">
                 <span>Desconto (subtraindo):</span>
                 <span className={`font-mono font-black ${discountExceedsSafeLimit ? 'text-red-400' : 'text-amber-300'}`}>
                   - R$ {formatDiscountInput(requestedGeneralDiscount)}
                 </span>
               </div>
-              <div className="pt-2 border-t border-slate-800 flex justify-between items-center">
+              <div className="pt-2 border-t border-slate-600 flex justify-between items-center">
                 <span className="font-black text-slate-100">Novo total a pagar:</span>
                 <span className="font-mono font-black text-lg text-emerald-400">
                   R$ {formatDiscountInput(discountPreviewTotal)}
                 </span>
               </div>
               {(itemDiscounts > 0 || tieredSavingsTotal > 0) && (
-                <p className="pt-1 text-[10px] leading-tight text-slate-500">
+                <p className="pt-1 text-[13px] leading-tight text-slate-300">
                   O total inicial já considera R$ {formatDiscountInput(itemDiscounts + tieredSavingsTotal)} de descontos automáticos
                   {itemDiscounts > 0 ? ` (convênio/item: R$ ${formatDiscountInput(itemDiscounts)})` : ''}
                   {tieredSavingsTotal > 0 ? ` (escalonado: R$ ${formatDiscountInput(tieredSavingsTotal)})` : ''}.
@@ -6003,7 +6005,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label htmlFor="pdv-general-discount" className="text-xs font-bold text-slate-300">
+                <label htmlFor="pdv-general-discount" className="text-sm font-bold text-slate-300">
                   {discountInputType === 'VALUE'
                     ? 'Valor a subtrair do total (R$)'
                     : 'Porcentagem a subtrair (%)'}
@@ -6012,10 +6014,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <button
                     type="button"
                     onClick={() => handleDiscountInputTypeChange('VALUE')}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-[14px] font-black transition cursor-pointer ${
                       discountInputType === 'VALUE'
                         ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-200 hover:text-slate-200'
                     }`}
                     title="Informar diretamente o valor em reais"
                   >
@@ -6024,10 +6026,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <button
                     type="button"
                     onClick={() => handleDiscountInputTypeChange('PERCENT')}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-[14px] font-black transition cursor-pointer ${
                       discountInputType === 'PERCENT'
                         ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-200 hover:text-slate-200'
                     }`}
                     title="Alternar para porcentagem (opcional)"
                   >
@@ -6071,10 +6073,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       setDiscountInputType('PERCENT');
                       setDiscountInputVal(String(percent));
                     }}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-black transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg border text-[14px] font-black transition cursor-pointer ${
                       discountInputType === 'PERCENT' && discountInputNumber === percent
                         ? 'bg-amber-950/80 border-amber-500 text-amber-300'
-                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                        : 'bg-slate-950 border-slate-600 text-slate-200 hover:bg-slate-800 hover:text-slate-200'
                     }`}
                     title={`Aplicar ${percent}% de desconto`}
                   >
@@ -6088,14 +6090,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     setDiscountInputType('VALUE');
                     setDiscountInputVal(formatDiscountInput(safeDiscountSummary.maxSafeDiscount));
                   }}
-                  className="px-2.5 py-1 rounded-lg border border-emerald-800 bg-emerald-950/60 text-emerald-300 text-[11px] font-black transition hover:bg-emerald-900 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-2.5 py-1 rounded-lg border border-emerald-800 bg-emerald-950/60 text-emerald-300 text-[14px] font-black transition hover:bg-emerald-900 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Preencher com o maior desconto sem ficar abaixo de custo + 10%"
                 >
                   Usar máximo seguro
                 </button>
               </div>
 
-              <div className={`mt-2.5 flex items-center gap-1.5 text-[11px] ${discountExceedsSafeLimit ? 'text-red-300' : 'text-slate-400'}`}>
+              <div className={`mt-2.5 flex items-center gap-1.5 text-[14px] ${discountExceedsSafeLimit ? 'text-red-300' : 'text-slate-200'}`}>
                 <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${discountExceedsSafeLimit ? 'text-red-400' : 'text-emerald-400'}`} />
                 <span>
                   Máx seguro: <strong className="font-mono">R$ {formatDiscountInput(safeDiscountSummary.maxSafeDiscount)}</strong>
@@ -6110,7 +6112,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 onClick={handleClearGeneralDiscount}
                 disabled={generalDiscountAmount <= 0 && requestedGeneralDiscount <= 0}
-                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold rounded-xl transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Remover o desconto geral aplicado"
               >
                 Zerar Desconto
@@ -6119,7 +6121,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 onClick={handleApplyGeneralDiscount}
                 disabled={discountExceedsSafeLimit}
-                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-xl shadow-md transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 text-sm font-black rounded-xl shadow-md transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Aplicar o desconto informado (Enter)"
               >
                 Aplicar desconto
@@ -6135,17 +6137,17 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isCustomerModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-black text-sm text-slate-100">Cliente / CPF Fidelidade (F3)</h3>
+                <h3 className="font-black text-base text-slate-100">Cliente / CPF Fidelidade (F3)</h3>
               </div>
               <button 
                 onClick={() => {
                   setIsCustomerModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-200 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -6153,32 +6155,32 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1">CPF ou CNPJ do Cliente:</label>
+                <label className="block text-sm font-bold text-slate-200 mb-1">CPF ou CNPJ do Cliente:</label>
                 <input
                   type="text"
                   value={customerCpf}
                   onChange={(e) => setCustomerCpf(e.target.value)}
                   placeholder="Ex: 123.456.789-00"
                   autoFocus
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl font-mono text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl font-mono text-base text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1">Nome / Razão Social (Opcional):</label>
+                <label className="block text-sm font-bold text-slate-200 mb-1">Nome / Razão Social (Opcional):</label>
                 <input
                   type="text"
                   value={customerNameInput}
                   onChange={(e) => setCustomerNameInput(e.target.value)}
                   placeholder="Nome do cliente"
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-base text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
               {/* Lista Rápida de Clientes Cadastrados */}
               <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1">Ou selecione cliente cadastrado:</label>
-                <div className="max-h-32 overflow-y-auto border border-slate-800 rounded-xl bg-slate-950 divide-y divide-slate-850 p-1">
+                <label className="block text-sm font-bold text-slate-200 mb-1">Ou selecione cliente cadastrado:</label>
+                <div className="max-h-32 overflow-y-auto border border-slate-600 rounded-xl bg-slate-950 divide-y divide-slate-850 p-1">
                   {customersList.slice(0, 8).map(c => (
                     <div
                       key={c.id}
@@ -6187,28 +6189,28 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setCustomerNameInput(c.name);
                         if (c.cpf) setCustomerCpf(c.cpf);
                       }}
-                      className="p-1.5 text-xs rounded hover:bg-slate-850 cursor-pointer flex justify-between font-medium text-slate-300"
+                      className="p-1.5 text-sm rounded hover:bg-slate-850 cursor-pointer flex justify-between font-medium text-slate-300"
                     >
                       <span>{c.name}</span>
-                      <span className="text-slate-500 font-mono">{c.cpf || c.phone}</span>
+                      <span className="text-slate-300 font-mono">{c.cpf || c.phone}</span>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2 border-t border-slate-800">
+            <div className="flex gap-2 pt-2 border-t border-slate-600">
               <button
                 type="button"
                 onClick={handleResetCustomer}
-                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
+                className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold rounded-xl"
               >
                 Limpar Cliente
               </button>
               <button
                 type="button"
                 onClick={() => handleIdentifyCustomer(customerCpf, customerNameInput)}
-                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md"
+                className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black rounded-xl shadow-md"
               >
                 Confirmar
               </button>
@@ -6225,9 +6227,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="bg-slate-900 border border-rose-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center gap-2.5 text-rose-400">
               <AlertTriangle className="w-6 h-6" />
-              <h3 className="font-black text-sm text-slate-100">Cancelar e Limpar Cupom?</h3>
+              <h3 className="font-black text-base text-slate-100">Cancelar e Limpar Cupom?</h3>
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-sm text-slate-300">
               Todos os {totalQuantity} itens adicionados serão removidos da tela. Esta ação não pode ser desfeita.
             </p>
             <div className="flex justify-end gap-2 pt-2">
@@ -6236,13 +6238,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsClearCartModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold rounded-xl"
               >
                 Voltar
               </button>
               <button
                 onClick={handleClearCart}
-                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-black rounded-xl shadow-md"
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-sm font-black rounded-xl shadow-md"
               >
                 Sim, Limpar Cupom
               </button>
@@ -6258,22 +6260,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-emerald-500/70 rounded-3xl shadow-[0_0_50px_rgba(16,185,129,0.3)] max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-200">
             {/* Cabeçalho */}
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shadow-inner">
                   <Zap className="w-6 h-6 text-emerald-400 animate-pulse" />
                 </div>
                 <div>
-                  <span className="text-[10px] font-black tracking-wider uppercase text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
+                  <span className="text-[13px] font-black tracking-wider uppercase text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
                     Oportunidade de Venda
                   </span>
-                  <h3 className="font-black text-base text-white mt-0.5">Desconto Escalonado Ativo!</h3>
+                  <h3 className="font-black text-lg text-white mt-0.5">Desconto Escalonado Ativo!</h3>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleDismissTieredOffer}
-                className="text-slate-400 hover:text-white px-2 py-1 rounded-lg hover:bg-slate-800 transition-colors text-xs font-mono border border-slate-700/60"
+                className="text-slate-200 hover:text-white px-2 py-1 rounded-lg hover:bg-slate-800 transition-colors text-sm font-mono border border-slate-700/60"
                 title="Pressione ESC para fechar"
               >
                 ✕ ESC
@@ -6282,15 +6284,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             {/* Nome do Produto */}
             <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700/60">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Produto bipado</div>
-              <div className="font-bold text-slate-100 text-sm line-clamp-2 mt-0.5">
+              <div className="text-[14px] font-semibold text-slate-200 uppercase tracking-wide">Produto bipado</div>
+              <div className="font-bold text-slate-100 text-base line-clamp-2 mt-0.5">
                 {tieredOfferModal.productName}
               </div>
             </div>
 
             {/* Card Principal da Oferta */}
             <div className="bg-gradient-to-r from-emerald-950/70 via-emerald-900/40 to-slate-900 border border-emerald-500/50 rounded-2xl p-4 text-center space-y-2 relative overflow-hidden">
-              <div className="text-xs uppercase tracking-wider font-extrabold text-emerald-300">
+              <div className="text-sm uppercase tracking-wider font-extrabold text-emerald-300">
                 OFERTA ESPECIAL BELAFARMA
               </div>
               
@@ -6303,20 +6305,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 </span>
               </div>
 
-              <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-3 py-1 rounded-full text-xs font-black shadow-sm">
+              <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-3 py-1 rounded-full text-sm font-black shadow-sm">
                 <span>⚡ Sai a R$ {tieredOfferModal.unitEffectivePrice.toFixed(2)} cada</span>
                 <span>•</span>
                 <span>Economiza R$ {tieredOfferModal.savings.toFixed(2)}!</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-800/40 text-[11px] text-slate-300">
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-800/40 text-[14px] text-slate-300">
                 <div className="text-left bg-slate-900/50 p-2 rounded-xl">
-                  <div className="text-slate-400 text-[10px]">Preço avulso (1 un):</div>
+                  <div className="text-slate-200 text-[13px]">Preço avulso (1 un):</div>
                   <div className="font-bold text-slate-200">R$ {tieredOfferModal.unitPrice.toFixed(2)}</div>
                 </div>
                 <div className="text-right bg-slate-900/50 p-2 rounded-xl">
-                  <div className="text-slate-400 text-[10px]">{tieredOfferModal.promoQuantity} un normais:</div>
-                  <div className="font-semibold text-slate-400 line-through">
+                  <div className="text-slate-200 text-[13px]">{tieredOfferModal.promoQuantity} un normais:</div>
+                  <div className="font-semibold text-slate-200 line-through">
                     R$ {(tieredOfferModal.unitPrice * tieredOfferModal.promoQuantity).toFixed(2)}
                   </div>
                 </div>
@@ -6328,7 +6330,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <button
                 type="button"
                 onClick={handleConfirmTieredOffer}
-                className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm rounded-2xl shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+                className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-base rounded-2xl shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
               >
                 <Check className="w-5 h-5" />
                 <span>[ENTER] Sim, Levar {tieredOfferModal.promoQuantity} un (R$ {tieredOfferModal.packagePrice.toFixed(2)})</span>
@@ -6337,7 +6339,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <button
                 type="button"
                 onClick={handleDismissTieredOffer}
-                className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-2xl border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm rounded-2xl border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <span>[ESC] Manter apenas 1 unidade normal (R$ {tieredOfferModal.unitPrice.toFixed(2)})</span>
               </button>
@@ -6395,7 +6397,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
           <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200 relative">
             {/* Header da Modal com Timer de 15 Segundos e Fechamento Automático */}
             <div className="mb-4 no-print space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-sm">
                 <div className="flex items-center gap-2">
                   <span className="flex h-2.5 w-2.5 relative">
                     <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
@@ -6409,7 +6411,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     {isCountdownPaused ? (
                       <span className="text-amber-300">Timer pausado em {saleModalCountdown}s</span>
                     ) : (
-                      <>Fechando em <span className="font-mono text-emerald-400 font-black text-sm">{saleModalCountdown}s</span></>
+                      <>Fechando em <span className="font-mono text-emerald-400 font-black text-base">{saleModalCountdown}s</span></>
                     )}
                   </span>
                 </div>
@@ -6417,7 +6419,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <button
                     type="button"
                     onClick={() => setIsCountdownPaused(!isCountdownPaused)}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[14px] font-bold flex items-center gap-1 transition cursor-pointer"
                     title={isCountdownPaused ? "Retomar fechamento automático" : "Pausar fechamento automático"}
                   >
                     {isCountdownPaused ? <Play className="w-3 h-3 text-emerald-400" /> : <Pause className="w-3 h-3 text-amber-400" />}
@@ -6429,7 +6431,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       setCompletedSale(null);
                       focusBarcodeInput();
                     }}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[14px] font-bold transition cursor-pointer"
                     title="Fechar imediatamente e voltar ao caixa (ESC)"
                   >
                     Fechar Agora
@@ -6459,7 +6461,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 <div className="font-bold text-xs uppercase">DROGARIA BELA FARMA SUL</div>
                 <div className="text-[11px] font-bold text-slate-800 uppercase tracking-wide">Comprovante de Venda</div>
                 <h3 className="font-black text-sm text-slate-900 mt-1">CUPOM #{completedSale.sale_id}</h3>
-                <p className="text-[10px] text-slate-500">{completedSale.date} às {completedSale.time}</p>
+                <p className="text-[10px] text-slate-700">{completedSale.date} às {completedSale.time}</p>
                 {completedSale.customer_name && (
                   <p className="text-[10px] font-bold text-slate-800 mt-0.5">Cliente: {completedSale.customer_name}</p>
                 )}
@@ -6477,7 +6479,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
               {/* Totais do Cupom */}
               <div className="space-y-1 font-mono text-[11px]">
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-slate-800">
                   <span>Subtotal:</span>
                   <span>R$ {completedSale.total_items_value.toFixed(2)}</span>
                 </div>
@@ -6491,7 +6493,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <span>TOTAL PAGO:</span>
                   <span className="text-emerald-700">R$ {completedSale.total_final.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600 pt-0.5">
+                <div className="flex justify-between text-slate-800 pt-0.5">
                   <span>Forma de Pagto:</span>
                   <span className="font-bold">{completedSale.payment.method}</span>
                 </div>
@@ -6546,7 +6548,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         );
                       }
                       return (
-                        <span className="px-1.5 py-0.5 rounded text-slate-500 bg-slate-100 border border-slate-200 font-medium">
+                        <span className="px-1.5 py-0.5 rounded text-slate-700 bg-slate-100 border border-slate-200 font-medium">
                           Cupom Interno
                         </span>
                       );
@@ -6597,13 +6599,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       className="w-28 h-28 mx-auto" 
                       style={{ imageRendering: 'pixelated' }} 
                     />
-                    <span className="text-[9px] text-slate-600 font-bold mt-1 uppercase tracking-wide">
+                    <span className="text-[9px] text-slate-800 font-bold mt-1 uppercase tracking-wide">
                       Consulta via QR Code • Autenticidade BelaFarma
                     </span>
                   </div>
                 )}
 
-                <div className="text-[8px] text-slate-400 text-center pt-2 border-t border-dashed border-slate-200 mt-1">
+                <div className="text-[8px] text-slate-700 text-center pt-2 border-t border-dashed border-slate-200 mt-1">
                   Documento auxiliar de conferência de compra
                 </div>
               </div>
@@ -6630,7 +6632,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     imprimirCupomVenda(completedSale, true);
                     addToast('🖨️ Enviado para impressão térmica!', 'info', 2000);
                   }}
-                  className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
+                  className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-sm flex items-center justify-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
                 >
                   <Printer className="w-4 h-4 text-emerald-400" />
                   <span>Imprimir (80mm)</span>
@@ -6655,7 +6657,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         handleEmitFiscalForSale(completedSale.sale_id);
                       }
                     }}
-                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors border border-emerald-500/40 cursor-pointer"
+                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors border border-emerald-500/40 cursor-pointer"
                   >
                     <QrCode className="w-4 h-4" />
                     <span>Ver DANFE NFC-e</span>
@@ -6664,7 +6666,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <button
                     onClick={() => handleEmitFiscalForSale(completedSale.sale_id)}
                     disabled={isEmittingFiscal}
-                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors border border-blue-500/40 cursor-pointer"
+                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors border border-blue-500/40 cursor-pointer"
                   >
                     {isEmittingFiscal ? <RefreshCw className="w-4 h-4 animate-spin" /> : <QrCode className="w-4 h-4" />}
                     <span>{completedSaleFiscalStatus?.fiscal_status === 'ERRO' ? 'Retentar NFC-e' : 'Emitir NFC-e'}</span>
@@ -6683,19 +6685,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
         <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-7xl w-full p-4 sm:p-5 max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-150">
             {/* Cabeçalho do Modal */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-3 gap-2">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-600 mb-3 gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center font-bold">
                   <RotateCcw className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-slate-100 flex items-center gap-2">
+                  <h3 className="text-lg font-black text-slate-100 flex items-center gap-2">
                     Consulta & Gestão de Vendas
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+                    <span className="text-[14px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
                       F9
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-sm text-slate-200">
                     Histórico detalhado por período, reimpressão de cupons com QR Code, DANFE NFC-e e cancelamento rápido
                   </p>
                 </div>
@@ -6705,7 +6707,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 <button
                   onClick={handleSyncPendingDigifarma}
                   disabled={isSyncingDigifarma}
-                  className="px-3 py-1.5 rounded-xl bg-sky-950/80 hover:bg-sky-900 border border-sky-800/80 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
+                  className="px-3 py-1.5 rounded-xl bg-sky-950/80 hover:bg-sky-900 border border-sky-800/80 text-sky-300 text-sm font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
                   title="Reprocessar e enviar vendas pendentes para o Digifarma"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDigifarma ? 'animate-spin' : ''}`} />
@@ -6719,7 +6721,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     setItemToCancelInPdv(null);
                     focusBarcodeInput();
                   }}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                  className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 transition"
                   title="Fechar (ESC)"
                 >
                   <X className="w-5 h-5" />
@@ -6730,18 +6732,18 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Sub-visão: Detalhes e Itens da Venda Inspecionada */}
             {inspectedSaleDetail ? (
               <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-150">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-xs">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-600 text-sm">
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setInspectedSaleDetail(null)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm flex items-center gap-1 transition cursor-pointer"
                     >
                       ← Voltar à tabela de vendas
                     </button>
                     <span className="font-bold text-slate-200">
                       Itens do Cupom #{inspectedSaleDetail.id}
                     </span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                    <span className={`px-2 py-0.5 rounded-full text-[13px] font-black uppercase ${
                       inspectedSaleDetail.status === 'CANCELADA' ? 'bg-rose-900/60 text-rose-300' : 'bg-emerald-950/60 text-emerald-300'
                     }`}>
                       {inspectedSaleDetail.status}
@@ -6751,7 +6753,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     <button
                       type="button"
                       onClick={() => handlePrintSaleReceipt(inspectedSaleDetail)}
-                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-sm flex items-center gap-1 transition cursor-pointer"
                       title="Reimprimir cupom desta venda com QR Code"
                     >
                       <Printer className="w-3.5 h-3.5 text-emerald-400" />
@@ -6761,7 +6763,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <button
                         type="button"
                         onClick={() => handleOpenDanfeFromList(inspectedSaleDetail)}
-                        className="px-2 py-1 rounded-lg bg-emerald-700/60 hover:bg-emerald-600 text-emerald-100 border border-emerald-600/50 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-emerald-700/60 hover:bg-emerald-600 text-emerald-100 border border-emerald-600/50 font-bold text-sm flex items-center gap-1 transition cursor-pointer"
                         title="Visualizar / Imprimir DANFE NFC-e"
                       >
                         <QrCode className="w-3.5 h-3.5 text-emerald-300" />
@@ -6769,12 +6771,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       </button>
                     )}
                     <div className="text-right">
-                      <span className="text-slate-400 text-[11px]">Total: </span>
+                      <span className="text-slate-200 text-[14px]">Total: </span>
                       <span className="font-mono font-bold text-emerald-400">
                         R$ {Number(inspectedSaleDetail.total_value).toFixed(2)}
                       </span>
                       {Number(inspectedSaleDetail.returned_value || 0) > 0 && (
-                        <span className="text-[10px] text-rose-400 ml-2 font-mono">
+                        <span className="text-[13px] text-rose-400 ml-2 font-mono">
                           (Estornado: R$ {Number(inspectedSaleDetail.returned_value).toFixed(2)})
                         </span>
                       )}
@@ -6784,33 +6786,33 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                   {isLoadingInspectedDetail ? (
-                    <div className="text-center py-8 text-slate-500 text-xs">Carregando itens do cupom...</div>
+                    <div className="text-center py-8 text-slate-300 text-sm">Carregando itens do cupom...</div>
                   ) : inspectedSaleDetail.items?.length === 0 ? (
-                    <div className="text-center py-8 text-slate-500 text-xs">Nenhum item encontrado nesta venda.</div>
+                    <div className="text-center py-8 text-slate-300 text-sm">Nenhum item encontrado nesta venda.</div>
                   ) : (
                     inspectedSaleDetail.items?.map((it: any, idx: number) => {
                       const isItemCancelled = it.is_cancelled === 1;
                       return (
                         <div
                           key={idx}
-                          className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                          className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-sm ${
                             isItemCancelled
                               ? 'bg-rose-950/20 border-rose-900/40 opacity-70'
-                              : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                              : 'bg-slate-950 border-slate-600 hover:border-slate-700'
                           }`}
                         >
                           <div className="flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className={`font-bold ${isItemCancelled ? 'line-through text-slate-500' : 'text-slate-200'}`}>
+                              <span className={`font-bold ${isItemCancelled ? 'line-through text-slate-300' : 'text-slate-200'}`}>
                                 {it.product_name}
                               </span>
                               {isItemCancelled && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-rose-900/60 text-rose-300 border border-rose-700">
+                                <span className="px-1.5 py-0.5 rounded text-[12px] font-black uppercase bg-rose-900/60 text-rose-300 border border-rose-700">
                                   Excluído / Devolvido
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono mt-0.5">
+                            <div className="flex items-center gap-3 text-[13px] text-slate-200 font-mono mt-0.5">
                               <span>EAN: {it.barcode || 'S/N'}</span>
                               <span>{it.quantity} un × R$ {Number(it.unit_price).toFixed(2)}</span>
                               {it.cancellation_reason && (
@@ -6820,7 +6822,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           </div>
 
                           <div className="flex items-center gap-3">
-                            <span className={`font-mono font-bold ${isItemCancelled ? 'line-through text-slate-500' : 'text-emerald-400'}`}>
+                            <span className={`font-mono font-bold ${isItemCancelled ? 'line-through text-slate-300' : 'text-emerald-400'}`}>
                               R$ {Number(it.total_price).toFixed(2)}
                             </span>
 
@@ -6831,7 +6833,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   setItemToCancelInPdv({ saleId: inspectedSaleDetail.id, item: it });
                                   setItemCancelReasonInPdv('Devolução / Desistência no Balcão');
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/80 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition shadow-sm"
+                                className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/80 font-bold text-[14px] flex items-center gap-1 cursor-pointer transition shadow-sm"
                                 title="Excluir este item individualmente e devolver estoque (Padrão Digifarma)"
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -6849,22 +6851,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 {itemToCancelInPdv && (
                   <div className="mt-3 p-3.5 bg-rose-950/50 border border-rose-800 rounded-2xl animate-in fade-in duration-150 space-y-2">
                     <div className="flex items-center justify-between border-b border-rose-900/60 pb-1.5">
-                      <span className="text-xs font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                      <span className="text-sm font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
                         <Trash2 className="w-4 h-4 text-rose-400" />
                         Excluir Item: {itemToCancelInPdv.item.product_name}
                       </span>
-                      <span className="font-mono text-xs font-bold text-rose-300">
+                      <span className="font-mono text-sm font-bold text-rose-300">
                         R$ {Number(itemToCancelInPdv.item.total_price).toFixed(2)}
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[14px] text-slate-300">
                       Escolha o motivo da exclusão/devolução:
                     </div>
                     <select
                       value={itemCancelReasonInPdv}
                       onChange={(e) => setItemCancelReasonInPdv(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-rose-800 text-xs text-slate-100 focus:outline-none focus:border-rose-500"
+                      className="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-rose-800 text-sm text-slate-100 focus:outline-none focus:border-rose-500"
                     >
                       <option value="Devolução / Desistência no Balcão">Devolução / Desistência no Balcão</option>
                       <option value="Produto Danificado / Avariado">Produto Danificado / Avariado</option>
@@ -6876,14 +6878,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     <div className="flex justify-end gap-2 pt-2 border-t border-rose-900/60">
                       <button
                         onClick={() => setItemToCancelInPdv(null)}
-                        className="px-3 py-1 rounded-lg text-xs font-bold text-slate-400 hover:bg-slate-800 cursor-pointer"
+                        className="px-3 py-1 rounded-lg text-sm font-bold text-slate-200 hover:bg-slate-800 cursor-pointer"
                       >
                         Cancelar
                       </button>
                       <button
                         onClick={handleConfirmCancelItemInPdv}
                         disabled={isCancellingItemInPdv}
-                        className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer"
+                        className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black text-sm flex items-center gap-1.5 shadow-md transition cursor-pointer"
                       >
                         {isCancellingItemInPdv ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                         <span>Confirmar Exclusão e Estornar</span>
@@ -6895,17 +6897,17 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             ) : (
               <div className="flex-1 flex flex-col min-h-0 space-y-3">
                 {/* 1. Barra de Filtros de Período e Busca */}
-                <div className="p-3 bg-slate-950/70 border border-slate-800 rounded-2xl flex flex-col gap-2.5">
+                <div className="p-3 bg-slate-950/70 border border-slate-600 rounded-2xl flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {/* Presets Rápidos de Período */}
-                    <div className="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+                    <div className="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-600">
                       <button
                         type="button"
                         onClick={() => applyPeriodPreset('HOJE')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg text-sm font-bold transition cursor-pointer ${
                           salesPeriodPreset === 'HOJE'
                             ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                            : 'text-slate-200 hover:text-slate-200 hover:bg-slate-800'
                         }`}
                       >
                         Hoje
@@ -6913,10 +6915,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <button
                         type="button"
                         onClick={() => applyPeriodPreset('ONTEM')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg text-sm font-bold transition cursor-pointer ${
                           salesPeriodPreset === 'ONTEM'
                             ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                            : 'text-slate-200 hover:text-slate-200 hover:bg-slate-800'
                         }`}
                       >
                         Ontem
@@ -6924,10 +6926,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <button
                         type="button"
                         onClick={() => applyPeriodPreset('7DIAS')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg text-sm font-bold transition cursor-pointer ${
                           salesPeriodPreset === '7DIAS'
                             ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                            : 'text-slate-200 hover:text-slate-200 hover:bg-slate-800'
                         }`}
                       >
                         7 Dias
@@ -6935,10 +6937,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       <button
                         type="button"
                         onClick={() => applyPeriodPreset('MES')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        className={`px-3 py-1 rounded-lg text-sm font-bold transition cursor-pointer ${
                           salesPeriodPreset === 'MES'
                             ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                            : 'text-slate-200 hover:text-slate-200 hover:bg-slate-800'
                         }`}
                       >
                         Este Mês
@@ -6946,9 +6948,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     </div>
 
                     {/* Inputs de Data (De / Até) */}
-                    <div className="flex items-center gap-2 text-xs">
-                      <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-xl">
-                        <span className="text-slate-400 font-bold">De:</span>
+                    <div className="flex items-center gap-2 text-sm">
+                      <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-600 px-2.5 py-1 rounded-xl">
+                        <span className="text-slate-200 font-bold">De:</span>
                         <input
                           type="date"
                           value={salesStartDate}
@@ -6956,11 +6958,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             setSalesStartDate(e.target.value);
                             setSalesPeriodPreset('CUSTOM');
                           }}
-                          className="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer"
+                          className="bg-transparent text-slate-200 font-mono text-sm focus:outline-none cursor-pointer"
                         />
                       </div>
-                      <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-xl">
-                        <span className="text-slate-400 font-bold">Até:</span>
+                      <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-600 px-2.5 py-1 rounded-xl">
+                        <span className="text-slate-200 font-bold">Até:</span>
                         <input
                           type="date"
                           value={salesEndDate}
@@ -6968,7 +6970,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             setSalesEndDate(e.target.value);
                             setSalesPeriodPreset('CUSTOM');
                           }}
-                          className="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer"
+                          className="bg-transparent text-slate-200 font-mono text-sm focus:outline-none cursor-pointer"
                         />
                       </div>
                     </div>
@@ -6984,7 +6986,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setSalesStatusFilter(val);
                         fetchRecentSales(salesStartDate, salesEndDate, val, salesPaymentFilter);
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-sm text-slate-200 font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
                     >
                       <option value="TODOS">Todos os Status</option>
                       <option value="CONCLUIDA">Concluídas</option>
@@ -6999,7 +7001,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setSalesPaymentFilter(val);
                         fetchRecentSales(salesStartDate, salesEndDate, salesStatusFilter, val);
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-sm text-slate-200 font-medium focus:outline-none focus:border-blue-500 cursor-pointer"
                     >
                       <option value="TODOS">Todos os Pagamentos</option>
                       <option value="DINHEIRO">Dinheiro</option>
@@ -7018,7 +7020,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setSalesDeliveryFilter(val);
                         fetchRecentSales(salesStartDate, salesEndDate, salesStatusFilter, salesPaymentFilter, val);
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 font-medium focus:outline-none focus:border-orange-500 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-sm text-slate-200 font-medium focus:outline-none focus:border-orange-500 cursor-pointer"
                     >
                       <option value="TODOS">Local + Entregas</option>
                       <option value="ENTREGA">Somente Entregas</option>
@@ -7027,19 +7029,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                     {/* Busca Rápida */}
                     <div className="flex-1 min-w-[200px] relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3.5 h-3.5 text-slate-200 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={salesSearchQuery}
                         onChange={(e) => setSalesSearchQuery(e.target.value)}
                         placeholder="Filtrar por cupom, cliente, vendedor ou CPF..."
-                        className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                        className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-sm text-slate-200 placeholder-slate-300 focus:outline-none focus:border-blue-500"
                       />
                       {salesSearchQuery && (
                         <button
                           type="button"
                           onClick={() => setSalesSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-200 hover:text-white"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -7051,7 +7053,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       type="button"
                       onClick={() => fetchRecentSales()}
                       disabled={isLoadingRecent}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                       title="Aplicar filtros e atualizar vendas"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRecent ? 'animate-spin' : ''}`} />
@@ -7062,7 +7064,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     <button
                       type="button"
                       onClick={() => setIsDeliveryAnalyticsOpen(true)}
-                      className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-black text-sm flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                       title="Abrir Painel Gerencial Completo de Entregas (Bairros, Picos, Comparativo, Canais e Impressão)"
                     >
                       <Truck className="w-3.5 h-3.5" />
@@ -7073,89 +7075,89 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                 {/* 2. Resumo Totalizador do Período */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Faturado</span>
-                    <span className="text-base sm:text-lg font-mono font-black text-emerald-400">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-600/80 flex flex-col">
+                    <span className="text-[13px] font-black uppercase tracking-wider text-slate-200">Total Faturado</span>
+                    <span className="text-lg sm:text-lg font-mono font-black text-emerald-400">
                       R$ {salesSummary.totalFaturado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Vendas Concluídas</span>
-                    <span className="text-base sm:text-lg font-mono font-bold text-slate-200">
-                      {salesSummary.concluidasCount} <span className="text-xs text-slate-400 font-normal">de {salesSummary.totalVendas}</span>
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-600/80 flex flex-col">
+                    <span className="text-[13px] font-black uppercase tracking-wider text-slate-200">Vendas Concluídas</span>
+                    <span className="text-lg sm:text-lg font-mono font-bold text-slate-200">
+                      {salesSummary.concluidasCount} <span className="text-sm text-slate-200 font-normal">de {salesSummary.totalVendas}</span>
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Ticket Médio</span>
-                    <span className="text-base sm:text-lg font-mono font-bold text-blue-400">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-600/80 flex flex-col">
+                    <span className="text-[13px] font-black uppercase tracking-wider text-slate-200">Ticket Médio</span>
+                    <span className="text-lg sm:text-lg font-mono font-bold text-blue-400">
                       R$ {salesSummary.ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-slate-950/60 border border-orange-800/60 flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-orange-300 flex items-center gap-1">
+                    <span className="text-[13px] font-black uppercase tracking-wider text-orange-300 flex items-center gap-1">
                       <Truck className="w-3 h-3" /> Entregas
                     </span>
-                    <span className="text-base sm:text-lg font-mono font-bold text-orange-400">
+                    <span className="text-lg sm:text-lg font-mono font-bold text-orange-400">
                       {salesSummary.deliveriesCount}{' '}
-                      <span className="text-xs font-normal text-orange-300/80">
+                      <span className="text-sm font-normal text-orange-300/80">
                         (R$ {salesSummary.deliveriesTotal.toFixed(2)})
                       </span>
                     </span>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Canceladas</span>
-                    <span className="text-base sm:text-lg font-mono font-bold text-rose-400">
-                      {salesSummary.canceladasCount} <span className="text-xs font-normal text-rose-300/70">(R$ {salesSummary.totalCancelado.toFixed(2)})</span>
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-600/80 flex flex-col">
+                    <span className="text-[13px] font-black uppercase tracking-wider text-slate-200">Canceladas</span>
+                    <span className="text-lg sm:text-lg font-mono font-bold text-rose-400">
+                      {salesSummary.canceladasCount} <span className="text-sm font-normal text-rose-300/70">(R$ {salesSummary.totalCancelado.toFixed(2)})</span>
                     </span>
                   </div>
                 </div>
 
                 {/* 3. Tabela de Alta Densidade de Vendas */}
-                <div className="flex-1 overflow-x-auto overflow-y-auto min-h-[300px] border border-slate-800 rounded-2xl bg-slate-950/70 shadow-inner">
+                <div className="flex-1 overflow-x-auto overflow-y-auto min-h-[300px] border border-slate-600 rounded-2xl bg-slate-950/70 shadow-inner">
                   {isLoadingRecent ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-xs gap-2">
+                    <div className="flex flex-col items-center justify-center py-16 text-slate-200 text-sm gap-2">
                       <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
                       <span>Carregando vendas do período...</span>
                     </div>
                   ) : filteredSalesList.length === 0 ? (
-                    <div className="text-center py-16 text-slate-500 text-xs">
+                    <div className="text-center py-16 text-slate-300 text-sm">
                       Nenhuma venda encontrada para o período e filtros selecionados.
                     </div>
                   ) : (
-                    <table className="w-full border-collapse text-left text-xs">
-                      <thead className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800 shadow-sm">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-900 border-b border-slate-600 shadow-sm">
                         <tr>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 w-24">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 w-24">
                             Cupom
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 w-32">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 w-32">
                             Data / Hora
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200">
                             Cliente / Vendedor
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 text-center w-16">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 text-center w-16">
                             Itens
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 w-36">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 w-36">
                             Pagamento
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 w-48">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 w-48">
                             Situação & Fiscal
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 text-right w-28">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 text-right w-28">
                             Total (R$)
                           </th>
-                          <th className="whitespace-nowrap px-3 py-2 text-[11px] font-black uppercase text-slate-400 text-center w-36">
+                          <th className="whitespace-nowrap px-3 py-2 text-[14px] font-black uppercase text-slate-200 text-center w-36">
                             Ações
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/50">
+                      <tbody className="divide-y divide-slate-600/50">
                         {filteredSalesList.map((s) => {
                           const isCancelled = s.status === 'CANCELADA';
                           const hasDanfe = s.nfe_number || s.fiscal_status === 'EMITIDO' || s.fiscal_status === 'CONTINGENCIA';
@@ -7164,22 +7166,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             <tr
                               key={s.id}
                               className={`hover:bg-slate-850/80 transition-colors h-10 ${
-                                isCancelled ? 'bg-rose-950/15 text-slate-400' : 'bg-transparent text-slate-200'
+                                isCancelled ? 'bg-rose-950/15 text-slate-200' : 'bg-transparent text-slate-200'
                               }`}
                             >
                               {/* Coluna 1: Cupom / ID */}
                               <td className="px-3 py-1.5 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-mono font-bold text-xs text-slate-200">
+                                  <span className="font-mono font-bold text-sm text-slate-200">
                                     #{s.id}
                                   </span>
                                   {s.origin === 'DIGIFARMA' && (
-                                    <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-sky-950 text-sky-400 border border-sky-800">
+                                    <span className="px-1 py-0.2 rounded text-[12px] font-bold bg-sky-950 text-sky-400 border border-sky-800">
                                       DIGI
                                     </span>
                                   )}
                                   {s.is_delivery && (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-orange-950 text-orange-300 border border-orange-600/60 inline-flex items-center gap-0.5">
+                                    <span className="px-1.5 py-0.2 rounded text-[12px] font-black bg-orange-950 text-orange-300 border border-orange-600/60 inline-flex items-center gap-0.5">
                                       <Truck className="w-2.5 h-2.5" />
                                       ENTREGA{s.delivery_neighborhood ? ` • ${s.delivery_neighborhood}` : ''}
                                     </span>
@@ -7188,23 +7190,23 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               </td>
 
                               {/* Coluna 2: Data / Hora */}
-                              <td className="px-3 py-1.5 whitespace-nowrap font-mono text-[11px] text-slate-400">
+                              <td className="px-3 py-1.5 whitespace-nowrap font-mono text-[14px] text-slate-200">
                                 {s.sale_date ? s.sale_date.split('-').reverse().slice(0, 2).join('/') : '--/--'} • {s.sale_time || '--:--'}
                               </td>
 
                               {/* Coluna 3: Cliente / Vendedor (1 Linha Compacta) */}
                               <td className="px-3 py-1.5">
-                                <div className="flex items-center gap-1.5 text-xs truncate max-w-[280px]">
-                                  <span className={`font-semibold truncate ${isCancelled ? 'line-through text-slate-500' : 'text-slate-100'}`}>
+                                <div className="flex items-center gap-1.5 text-sm truncate max-w-[280px]">
+                                  <span className={`font-semibold truncate ${isCancelled ? 'line-through text-slate-300' : 'text-slate-100'}`}>
                                     {s.customer_name || 'Consumidor Final'}
                                   </span>
                                   {(s.seller_name || s.user_name) && (
-                                    <span className="text-[11px] text-slate-400 truncate hidden md:inline">
+                                    <span className="text-[14px] text-slate-200 truncate hidden md:inline">
                                       • Vend: {s.seller_name || s.user_name}
                                     </span>
                                   )}
                                   {s.customer_document && (
-                                    <span className="text-[10px] text-slate-400 font-mono hidden lg:inline">
+                                    <span className="text-[13px] text-slate-200 font-mono hidden lg:inline">
                                       • CPF: {s.customer_document}
                                     </span>
                                   )}
@@ -7213,14 +7215,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                               {/* Coluna 4: Total de Itens */}
                               <td className="px-3 py-1.5 text-center whitespace-nowrap">
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] font-mono font-bold text-slate-300">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-slate-900 border border-slate-600 text-[14px] font-mono font-bold text-slate-300">
                                   {s.total_items || 1} un
                                 </span>
                               </td>
 
                               {/* Coluna 5: Meio de Pagamento */}
                               <td className="px-3 py-1.5 whitespace-nowrap">
-                                <span className="text-[11px] text-slate-300 font-medium truncate block max-w-[140px]" title={s.payment_methods || 'Dinheiro'}>
+                                <span className="text-[14px] text-slate-300 font-medium truncate block max-w-[140px]" title={s.payment_methods || 'Dinheiro'}>
                                   {s.payment_methods || 'Dinheiro'}
                                 </span>
                               </td>
@@ -7229,7 +7231,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               <td className="px-3 py-1.5 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                                    className={`px-1.5 py-0.5 rounded text-[13px] font-black uppercase ${
                                       isCancelled
                                         ? 'bg-rose-900/60 text-rose-300 border border-rose-800/80'
                                         : 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/80'
@@ -7240,13 +7242,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   </span>
 
                                   {hasDanfe && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-950/70 text-blue-300 border border-blue-800/70">
+                                    <span className="px-1.5 py-0.5 rounded text-[13px] font-bold bg-blue-950/70 text-blue-300 border border-blue-800/70">
                                       NFC-e #{s.nfe_number || 'OK'}
                                     </span>
                                   )}
 
                                   {s.digifarma_sync_status === 'SINCRONIZADO' ? (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-950/70 text-sky-400 border border-sky-800/70">
+                                    <span className="px-1.5 py-0.5 rounded text-[13px] font-bold bg-sky-950/70 text-sky-400 border border-sky-800/70">
                                       Digi #{s.digifarma_venda_id || 'OK'}
                                     </span>
                                   ) : !isCancelled && (
@@ -7254,7 +7256,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                       type="button"
                                       title={s.digifarma_sync_error ? `Erro Digifarma: ${s.digifarma_sync_error}` : 'Pendente de envio ao Digifarma (Clique para tentar sincronizar agora)'}
                                       onClick={() => handleSyncSingleSale(s.id)}
-                                      className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-950/70 text-amber-300 border border-amber-800/70 hover:bg-amber-900 flex items-center gap-1 cursor-pointer transition-colors"
+                                      className="px-1.5 py-0.5 rounded text-[13px] font-bold bg-amber-950/70 text-amber-300 border border-amber-800/70 hover:bg-amber-900 flex items-center gap-1 cursor-pointer transition-colors"
                                     >
                                       Pendente <RefreshCw className="w-2.5 h-2.5" />
                                     </button>
@@ -7264,7 +7266,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                               {/* Coluna 7: Valor Total (Alinhado à Direita) */}
                               <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                                <span className={`font-mono font-bold text-sm ${
+                                <span className={`font-mono font-bold text-base ${
                                   isCancelled ? 'line-through text-rose-400/80' : 'text-emerald-400'
                                 }`}>
                                   R$ {Number(s.total_value).toFixed(2)}
@@ -7278,7 +7280,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   <button
                                     type="button"
                                     onClick={() => handleInspectSale(s.id)}
-                                    className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-sky-400 border border-slate-800 hover:border-slate-700 transition cursor-pointer"
+                                    className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-sky-400 border border-slate-600 hover:border-slate-700 transition cursor-pointer"
                                     title="Ver itens e exclusão individual (Padrão Digifarma)"
                                   >
                                     <Receipt className="w-3.5 h-3.5" />
@@ -7288,7 +7290,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                                   <button
                                     type="button"
                                     onClick={() => handlePrintSaleReceipt(s)}
-                                    className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-800 hover:border-slate-700 transition cursor-pointer"
+                                    className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-slate-600 hover:border-slate-700 transition cursor-pointer"
                                     title="Reimprimir Cupom / Notinha térmica desta venda (com QR Code)"
                                   >
                                     <Printer className="w-3.5 h-3.5" />
@@ -7341,12 +7343,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               return (
                 <div className="mt-3 p-4 bg-rose-950/40 border border-rose-900 rounded-2xl animate-in fade-in duration-150 space-y-3">
                   <div className="flex items-center justify-between border-b border-rose-900/60 pb-2">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                    <h4 className="text-sm font-black uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
                       <AlertCircle className="w-4 h-4 text-rose-400" />
                       Cancelar Venda #{saleToCancel.id} • R$ {Number(saleToCancel.total_value).toFixed(2)}
                     </h4>
                     {hasNfce && (
-                      <span className="font-mono text-[10px] bg-rose-900/60 text-rose-200 px-2 py-0.5 rounded border border-rose-700">
+                      <span className="font-mono text-[13px] bg-rose-900/60 text-rose-200 px-2 py-0.5 rounded border border-rose-700">
                         NFC-e #{saleToCancel.nfe_number}
                       </span>
                     )}
@@ -7354,7 +7356,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                   {/* Diagnóstico do Prazo Legal da SEFAZ */}
                   {hasNfce && (
-                    <div className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 ${
+                    <div className={`p-2.5 rounded-xl border text-sm flex items-start gap-2 ${
                       prazoExpirado 
                         ? 'bg-amber-950/60 border-amber-800 text-amber-200' 
                         : 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
@@ -7364,14 +7366,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         {prazoExpirado ? (
                           <>
                             <div className="font-bold text-amber-300">⚠️ Prazo Legal da SEFAZ (30 min) Expirado</div>
-                            <div className="text-[11px] text-amber-200/90 mt-0.5">
+                            <div className="text-[14px] text-amber-200/90 mt-0.5">
                               Emitido há <strong>{minutosDecorridos} minutos</strong>. Na SEFAZ MG o cancelamento direto por evento é bloqueado após 30 min. O estorno pode ser lançado internamente ou por NF-e de devolução.
                             </div>
                           </>
                         ) : (
                           <>
                             <div className="font-bold text-emerald-300">✅ Dentro do Prazo Legal SEFAZ (30 minutos)</div>
-                            <div className="text-[11px] text-emerald-200/90 mt-0.5">
+                            <div className="text-[14px] text-emerald-200/90 mt-0.5">
                               Restam <strong>{minutosRestantes} minutos</strong> para envio do Evento 110111 de Cancelamento síncrono à SEFAZ.
                             </div>
                           </>
@@ -7382,11 +7384,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                   <div>
                     <div className="flex justify-between items-center mb-1">
-                      <label className="text-xs font-bold text-slate-300">
+                      <label className="text-sm font-bold text-slate-300">
                         Motivo do Cancelamento {hasNfce && <span className="text-rose-400">* (mínimo 15 caracteres)</span>}:
                       </label>
                       {hasNfce && (
-                        <span className={`text-[10px] font-mono font-bold ${
+                        <span className={`text-[13px] font-mono font-bold ${
                           cancelReason.trim().length >= 15 ? 'text-emerald-400' : 'text-amber-400'
                         }`}>
                           {cancelReason.trim().length} / 15 caracteres
@@ -7399,7 +7401,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       onChange={(e) => setCancelReason(e.target.value)}
                       placeholder="Ex: Desistência da compra pelo consumidor no balcão"
                       autoFocus
-                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-rose-800 text-xs font-medium text-slate-100 placeholder-slate-500 focus:outline-none focus:border-rose-500"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-rose-800 text-sm font-medium text-slate-100 placeholder-slate-300 focus:outline-none focus:border-rose-500"
                     />
 
                     {/* Atalhos de Motivos Válidos para Agilizar o Balcão */}
@@ -7414,7 +7416,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           key={mot}
                           type="button"
                           onClick={() => setCancelReason(mot)}
-                          className="text-[10px] bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 px-2 py-0.5 rounded border border-rose-900/60"
+                          className="text-[13px] bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-slate-200 px-2 py-0.5 rounded border border-rose-900/60"
                         >
                           {mot}
                         </button>
@@ -7428,14 +7430,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setSaleToCancel(null);
                         setCancelReason('');
                       }}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-400 hover:bg-slate-800"
+                      className="px-3 py-1.5 rounded-xl text-sm font-bold text-slate-200 hover:bg-slate-800"
                     >
                       Voltar
                     </button>
                     <button
                       onClick={handleConfirmCancelSale}
                       disabled={isCancelling || (hasNfce && !motivoValido)}
-                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black text-xs flex items-center gap-1.5 shadow-md transition"
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-black text-sm flex items-center gap-1.5 shadow-md transition"
                     >
                       {isCancelling ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
                       <span>Confirmar Estorno Completo</span>
@@ -7542,8 +7544,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isSellerModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border-2 border-emerald-500/70 rounded-3xl shadow-2xl max-w-sm w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-              <h3 className="font-black text-sm text-white flex items-center gap-2">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3 mb-4">
+              <h3 className="font-black text-base text-white flex items-center gap-2">
                 <Key className="w-4 h-4 text-emerald-400" />
                 Identificação do Vendedor
               </h3>
@@ -7553,7 +7555,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsPendingCheckout(false);
                   focusBarcodeInput();
                 }} 
-                className="text-slate-400 hover:text-white"
+                className="text-slate-200 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -7563,10 +7565,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <div className="mb-3.5 p-3 rounded-xl bg-rose-950/70 border border-rose-500/60 flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-[11px] font-black uppercase tracking-wider text-rose-300">
+                  <p className="text-[14px] font-black uppercase tracking-wider text-rose-300">
                     Sessão de segurança expirada
                   </p>
-                  <p className="text-xs text-rose-100/90 mt-0.5 leading-snug">
+                  <p className="text-sm text-rose-100/90 mt-0.5 leading-snug">
                     Digite sua chave de acesso abaixo para renovar o terminal e retomar a leitura de produtos imediatamente (seu carrinho não foi perdido).
                   </p>
                 </div>
@@ -7578,8 +7580,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 <div className="flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <div>
-                    <p className="text-[10px] text-emerald-300 font-bold uppercase tracking-wider">Vendedor Ativo no Terminal</p>
-                    <p className="text-xs font-black text-white">{currentSeller.name}</p>
+                    <p className="text-[13px] text-emerald-300 font-bold uppercase tracking-wider">Vendedor Ativo no Terminal</p>
+                    <p className="text-sm font-black text-white">{currentSeller.name}</p>
                   </div>
                 </div>
                 <button
@@ -7588,7 +7590,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     handleSetSeller(null);
                     addToast('Vendedor desvinculado do terminal.', 'info');
                   }}
-                  className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-[10px] font-bold border border-rose-400/30 transition-all"
+                  className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-[13px] font-bold border border-rose-400/30 transition-all"
                   title="Desvincular vendedor e exigir nova identificação"
                 >
                   Desvincular
@@ -7596,7 +7598,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               </div>
             )}
 
-            <p className="text-xs text-slate-300 mb-3 leading-relaxed">
+            <p className="text-sm text-slate-300 mb-3 leading-relaxed">
               Digite a <strong className="text-emerald-400">chave de acesso de login</strong> do vendedor para fixar neste terminal:
             </p>
 
@@ -7623,7 +7625,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 )}
               </div>
 
-              <div className="mb-4 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] text-slate-300">
+              <div className="mb-4 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-600 text-[14px] text-slate-300">
                 <span className="text-emerald-400">🔒</span>
                 <span>O vendedor permanecerá <strong>fixo</strong> mesmo ao fechar e reabrir o PDV.</span>
               </div>
@@ -7636,14 +7638,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     setIsPendingCheckout(false);
                     focusBarcodeInput();
                   }}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
+                  className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition-all"
                 >
                   Cancelar [ESC]
                 </button>
                 <button
                   type="submit"
                   disabled={isIdentifyingSeller || !sellerKeyInput.trim()}
-                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-black transition-all shadow-md flex items-center justify-center gap-1.5"
                 >
                   {isIdentifyingSeller ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                   Confirmar [ENTER]
@@ -7660,8 +7662,8 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isUnregisteredModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border-2 border-emerald-500/70 rounded-3xl shadow-2xl max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-              <h3 className="font-black text-sm text-white flex items-center gap-2">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3 mb-4">
+              <h3 className="font-black text-base text-white flex items-center gap-2">
                 {unregisteredModalMode === 'link' ? (
                   <>
                     <Link2 className="w-5 h-5 text-blue-400" />
@@ -7679,24 +7681,24 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsUnregisteredModalOpen(false);
                   focusBarcodeInput();
                 }} 
-                className="text-slate-400 hover:text-white"
+                className="text-slate-200 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Abas Alternadoras: Vincular ao Digifarma vs Cadastro Expresso */}
-            <div className="flex rounded-xl bg-slate-950 p-1 border border-slate-800 mb-4">
+            <div className="flex rounded-xl bg-slate-950 p-1 border border-slate-600 mb-4">
               <button
                 type="button"
                 onClick={() => {
                   setUnregisteredModalMode('link');
                   setTimeout(() => linkSearchInputRef.current?.focus(), 100);
                 }}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-black flex items-center justify-center gap-1.5 transition-all ${
                   unregisteredModalMode === 'link'
                     ? 'bg-blue-600 text-white shadow-md'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-200 hover:text-slate-200'
                 }`}
               >
                 <Link2 className="w-3.5 h-3.5" />
@@ -7708,10 +7710,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setUnregisteredModalMode('express');
                   setTimeout(() => unregisteredNameInputRef.current?.focus(), 100);
                 }}
-                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-black flex items-center justify-center gap-1.5 transition-all ${
                   unregisteredModalMode === 'express'
                     ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-200 hover:text-slate-200'
                 }`}
               >
                 <Zap className="w-3.5 h-3.5" />
@@ -7722,11 +7724,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {unregisteredModalMode === 'link' ? (
               /* ABA DE VÍNCULO AO DIGIFARMA */
               <div className="space-y-3.5">
-                <div className="bg-blue-950/40 border border-blue-600/40 rounded-xl p-3 flex items-start gap-2.5 text-xs text-blue-200/90 leading-relaxed">
+                <div className="bg-blue-950/40 border border-blue-600/40 rounded-xl p-3 flex items-start gap-2.5 text-sm text-blue-200/90 leading-relaxed">
                   <AlertCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                   <div>
                     Código bipado: <strong className="text-white font-mono bg-blue-900/60 px-1.5 py-0.5 rounded border border-blue-700">{unregisteredBarcode}</strong>.
-                    <p className="mt-1 text-[11px] text-blue-300">
+                    <p className="mt-1 text-[14px] text-blue-300">
                       Bipou uma cartela ou item com código diferente? Busque abaixo o produto no Digifarma para associar este EAN permanentemente e aplicar o preço oficial.
                     </p>
                   </div>
@@ -7734,7 +7736,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
                 <div className="flex gap-2">
                   <div className="flex-1 relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Search className="w-4 h-4 text-slate-200 absolute left-3 top-3" />
                     <input
                       ref={linkSearchInputRef}
                       type="text"
@@ -7750,30 +7752,30 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         }
                       }}
                       placeholder="Buscar por nome ou código (ex: dipirona, 106442)..."
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-sm font-semibold focus:outline-none focus:border-blue-400"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold focus:outline-none focus:border-blue-400"
                     />
                   </div>
                   <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl px-2">
-                    <span className="text-[10px] text-slate-400 font-bold uppercase mr-1">Qtd:</span>
+                    <span className="text-[13px] text-slate-200 font-bold uppercase mr-1">Qtd:</span>
                     <input
                       type="number"
                       min="1"
                       value={unregisteredQuantity}
                       onChange={(e) => setUnregisteredQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="w-12 bg-transparent text-center font-mono font-bold text-slate-200 text-sm focus:outline-none"
+                      className="w-12 bg-transparent text-center font-mono font-bold text-slate-200 text-base focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Lista de Resultados da Busca */}
-                <div className="max-h-60 overflow-y-auto divide-y divide-slate-800 border border-slate-800 rounded-xl bg-slate-950/70">
+                <div className="max-h-60 overflow-y-auto divide-y divide-slate-600 border border-slate-600 rounded-xl bg-slate-950/70">
                   {isLinkSearching ? (
-                    <div className="p-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                    <div className="p-4 text-center text-sm text-slate-200 flex items-center justify-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />
                       Consultando banco de dados...
                     </div>
                   ) : linkSearchResults.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-slate-500">
+                    <div className="p-4 text-center text-sm text-slate-300">
                       {linkSearchQuery.length >= 2 ? 'Nenhum produto encontrado com este termo.' : 'Digite pelo menos 2 letras do nome ou código do produto.'}
                     </div>
                   ) : (
@@ -7783,22 +7785,22 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         className="p-3 hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-3 group"
                       >
                         <div className="min-w-0">
-                          <div className="font-bold text-xs text-slate-100 group-hover:text-blue-300 truncate">
+                          <div className="font-bold text-sm text-slate-100 group-hover:text-blue-300 truncate">
                             {prod.name}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          <div className="text-[13px] font-mono text-slate-200 mt-0.5">
                             Cód: <strong>{prod.code}</strong> | EAN: {prod.barcode || 'S/N'} | Estoque: <span className={prod.stock_qty > 0 ? 'text-emerald-400 font-bold' : 'text-rose-400'}>{prod.stock_qty} un</span>
                           </div>
                         </div>
                         <div className="text-right shrink-0 flex items-center gap-2">
-                          <div className="font-mono text-xs font-black text-emerald-400">
+                          <div className="font-mono text-sm font-black text-emerald-400">
                             R$ {resolveProductUnitPrice(prod, selectedMethod).unitPrice.toFixed(2)}
                           </div>
                           <button
                             type="button"
                             disabled={isLinkingBarcode}
                             onClick={() => handleLinkBarcodeToProduct(prod)}
-                            className="py-1 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-[11px] font-bold shadow transition-all flex items-center gap-1"
+                            className="py-1 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-[14px] font-bold shadow transition-all flex items-center gap-1"
                           >
                             {isLinkingBarcode ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Link2 className="w-3 h-3" />}
                             Vincular
@@ -7816,7 +7818,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       setIsUnregisteredModalOpen(false);
                       focusBarcodeInput();
                     }}
-                    className="py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
+                    className="py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition-all"
                   >
                     Fechar [ESC]
                   </button>
@@ -7826,24 +7828,24 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               /* ABA DE CADASTRO EXPRESSO INTELIGENTE COM DIGIFARMA */
               <>
                 {/* Identificação de Código de Barras vs Sem Código */}
-                <div className="mb-3 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-xs flex items-center justify-between">
+                <div className="mb-3 p-2.5 rounded-xl bg-slate-950/80 border border-slate-600 text-sm flex items-center justify-between">
                   {unregisteredBarcode && !unregisteredBarcode.startsWith('*') ? (
                     <>
                       <div className="flex items-center gap-2">
                         <Barcode className="w-4 h-4 text-emerald-400" />
-                        <span className="text-slate-400 font-mono text-[11px]">Código de barras:</span>
+                        <span className="text-slate-200 font-mono text-[14px]">Código de barras:</span>
                         <span className="text-emerald-300 font-mono font-bold">{unregisteredBarcode}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setUnregisteredBarcode('')}
-                        className="text-[10px] text-amber-400 hover:text-amber-300 underline font-medium"
+                        className="text-[13px] text-amber-400 hover:text-amber-300 underline font-medium"
                       >
                         Remover código (tornar sem código)
                       </button>
                     </>
                   ) : (
-                    <div className="flex items-center gap-2 text-amber-300 font-semibold text-xs">
+                    <div className="flex items-center gap-2 text-amber-300 font-semibold text-sm">
                       <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                       <span>✨ Produto Sem Código de Barras (Gerado interno e SEFAZ &quot;SEM GTIN&quot;)</span>
                     </div>
@@ -7853,9 +7855,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 <form onSubmit={handleConfirmUnregisteredProduct} className="space-y-3">
                   {/* Seleção de Categoria Rápida (Auto-preenche NCM) */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1.5 flex items-center justify-between">
+                    <label className="block text-[14px] font-bold text-slate-200 uppercase mb-1.5 flex items-center justify-between">
                       <span>Categoria Rápida:</span>
-                      <span className="text-[10px] font-normal text-slate-500">Auto-preenche tributação e NCM</span>
+                      <span className="text-[13px] font-normal text-slate-300">Auto-preenche tributação e NCM</span>
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
@@ -7864,10 +7866,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           setUnregisteredCategory('cosmetico');
                           setUnregisteredNcm('33049990');
                         }}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all border ${
+                        className={`py-1.5 px-2 rounded-lg text-[14px] font-bold transition-all border ${
                           unregisteredCategory === 'cosmetico'
                             ? 'bg-purple-950 border-purple-500 text-purple-200 shadow-sm'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            : 'bg-slate-950 border-slate-600 text-slate-200 hover:text-slate-200'
                         }`}
                       >
                         Cosméticos
@@ -7878,10 +7880,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           setUnregisteredCategory('acessorio');
                           setUnregisteredNcm('39269090');
                         }}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all border ${
+                        className={`py-1.5 px-2 rounded-lg text-[14px] font-bold transition-all border ${
                           unregisteredCategory === 'acessorio'
                             ? 'bg-blue-950 border-blue-500 text-blue-200 shadow-sm'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            : 'bg-slate-950 border-slate-600 text-slate-200 hover:text-slate-200'
                         }`}
                       >
                         Acessórios
@@ -7892,10 +7894,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           setUnregisteredCategory('medicamento');
                           setUnregisteredNcm('30049099');
                         }}
-                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all border ${
+                        className={`py-1.5 px-2 rounded-lg text-[14px] font-bold transition-all border ${
                           unregisteredCategory === 'medicamento'
                             ? 'bg-emerald-950 border-emerald-500 text-emerald-200 shadow-sm'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            : 'bg-slate-950 border-slate-600 text-slate-200 hover:text-slate-200'
                         }`}
                       >
                         Medicamentos
@@ -7906,10 +7908,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   {/* Nome do Produto com limite de 60 caracteres (padrão Digifarma) */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase">
+                      <label className="text-[14px] font-bold text-slate-200 uppercase">
                         Nome / Descrição do Produto:
                       </label>
-                      <span className={`text-[10px] font-mono ${unregisteredName.length > 55 ? 'text-amber-400 font-bold' : 'text-slate-500'}`}>
+                      <span className={`text-[13px] font-mono ${unregisteredName.length > 55 ? 'text-amber-400 font-bold' : 'text-slate-300'}`}>
                         {unregisteredName.length}/60 carac. (Digifarma)
                       </span>
                     </div>
@@ -7921,14 +7923,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       onChange={(e) => setUnregisteredName(e.target.value)}
                       placeholder="Ex: Pinça Anatômica Ponta Fina"
                       required
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-sm font-semibold focus:outline-none focus:border-amber-400"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold focus:outline-none focus:border-amber-400"
                     />
                   </div>
 
                   {/* Preços e Quantidade */}
                   <div className="grid grid-cols-12 gap-2">
                     <div className="col-span-5">
-                      <label className="block text-[10px] font-bold text-emerald-400 uppercase mb-1">
+                      <label className="block text-[13px] font-bold text-emerald-400 uppercase mb-1">
                         Preço Venda (R$)*:
                       </label>
                       <input
@@ -7939,12 +7941,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         onChange={(e) => setUnregisteredPrice(e.target.value)}
                         placeholder="0,00"
                         required
-                        className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border-2 border-emerald-500/60 text-emerald-300 font-mono text-base font-black focus:outline-none focus:border-emerald-400 text-right"
+                        className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border-2 border-emerald-500/60 text-emerald-300 font-mono text-lg font-black focus:outline-none focus:border-emerald-400 text-right"
                       />
                     </div>
 
                     <div className="col-span-4">
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                      <label className="block text-[13px] font-bold text-slate-200 uppercase mb-1">
                         Custo (R$):
                       </label>
                       <input
@@ -7954,19 +7956,19 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         value={unregisteredCostPrice}
                         onChange={(e) => setUnregisteredCostPrice(e.target.value)}
                         placeholder="Opcional"
-                        className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 font-mono text-sm focus:outline-none focus:border-slate-500 text-right"
+                        className="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 font-mono text-base focus:outline-none focus:border-slate-500 text-right"
                       />
                     </div>
 
                     <div className="col-span-3">
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                      <label className="block text-[13px] font-bold text-slate-200 uppercase mb-1">
                         Qtd:
                       </label>
                       <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl overflow-hidden h-[38px]">
                         <button
                           type="button"
                           onClick={() => setUnregisteredQuantity(prev => Math.max(1, prev - 1))}
-                          className="px-2 h-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                          className="px-2 h-full text-slate-200 hover:text-white hover:bg-slate-800 transition-colors"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
@@ -7975,12 +7977,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                           min="1"
                           value={unregisteredQuantity}
                           onChange={(e) => setUnregisteredQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="w-full bg-transparent text-center font-mono font-bold text-slate-200 text-xs focus:outline-none"
+                          className="w-full bg-transparent text-center font-mono font-bold text-slate-200 text-sm focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => setUnregisteredQuantity(prev => prev + 1)}
-                          className="px-2 h-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                          className="px-2 h-full text-slate-200 hover:text-white hover:bg-slate-800 transition-colors"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -7989,7 +7991,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   </div>
 
                   {/* Integração Digifarma & Campos Automáticos */}
-                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-600 space-y-2">
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -7997,33 +7999,33 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         onChange={(e) => setUnregisteredSyncDigifarma(e.target.checked)}
                         className="rounded border-slate-700 bg-slate-900 text-emerald-500 focus:ring-0 w-4 h-4 cursor-pointer"
                       />
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-slate-200">
                         <Database className="w-3.5 h-3.5 text-emerald-400" />
                         <span>Gravar no Digifarma (Firebird) imediatamente</span>
                       </div>
                     </label>
 
                     {/* Resumo dos campos que o sistema preenche sozinho no Digifarma */}
-                    <div className="text-[11px] text-slate-400 bg-slate-900/80 rounded-lg p-2 border border-slate-800/80 leading-relaxed">
+                    <div className="text-[14px] text-slate-200 bg-slate-900/80 rounded-lg p-2 border border-slate-600/80 leading-relaxed">
                       <span className="text-emerald-400 font-semibold">⚡ Preenchimento automático: </span>
                       Fornecedor (232 DIVERSOS) • PIS/COFINS (01) • Estoque inicial (1 un) • Comissão (Geral) • Ativo (S) • Tributação (1).
                     </div>
 
                     {/* Dados Fiscais (NCM / CEST) */}
-                    <div className="pt-1 border-t border-slate-800/60">
+                    <div className="pt-1 border-t border-slate-600/60">
                       <button
                         type="button"
                         onClick={() => setShowAdvancedFiscal(!showAdvancedFiscal)}
-                        className="text-[11px] text-cyan-400 hover:text-cyan-300 font-semibold flex items-center justify-between w-full"
+                        className="text-[14px] text-cyan-400 hover:text-cyan-300 font-semibold flex items-center justify-between w-full"
                       >
                         <span>Campos Fiscais (NCM: {unregisteredNcm || '33049990'}{unregisteredCest ? ` / CEST: ${unregisteredCest}` : ''})</span>
-                        <span className="text-[10px] text-slate-500">{showAdvancedFiscal ? '▲ Ocultar' : '▼ Personalizar'}</span>
+                        <span className="text-[13px] text-slate-300">{showAdvancedFiscal ? '▲ Ocultar' : '▼ Personalizar'}</span>
                       </button>
 
                       {showAdvancedFiscal && (
-                        <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-800/40">
+                        <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-600/40">
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                            <label className="block text-[13px] font-bold text-slate-200 uppercase mb-1">
                               NCM (8 dígitos):
                             </label>
                             <input
@@ -8032,11 +8034,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               value={unregisteredNcm}
                               onChange={(e) => setUnregisteredNcm(e.target.value.replace(/\D/g, ''))}
                               placeholder="33049990"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-sm focus:outline-none focus:border-cyan-400"
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">
+                            <label className="block text-[13px] font-bold text-slate-200 uppercase mb-1">
                               CEST (7 dígitos - Opcional):
                             </label>
                             <input
@@ -8045,7 +8047,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               value={unregisteredCest}
                               onChange={(e) => setUnregisteredCest(e.target.value.replace(/\D/g, ''))}
                               placeholder="Opcional"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-mono text-sm focus:outline-none focus:border-cyan-400"
                             />
                           </div>
                         </div>
@@ -8060,14 +8062,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         setIsUnregisteredModalOpen(false);
                         focusBarcodeInput();
                       }}
-                      className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all"
+                      className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition-all"
                     >
                       Cancelar [ESC]
                     </button>
                     <button
                       type="submit"
                       disabled={isSavingUnregistered}
-                      className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black transition-all shadow-md flex items-center justify-center gap-1.5"
+                      className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-black transition-all shadow-md flex items-center justify-center gap-1.5"
                     >
                       {isSavingUnregistered ? (
                         <>
@@ -8095,17 +8097,17 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isCashMovementModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3">
               <div className="flex items-center gap-2">
                 <Banknote className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-black text-sm text-slate-100">Movimentações de Caixa • Sangria & Suprimento [F4]</h3>
+                <h3 className="font-black text-base text-slate-100">Movimentações de Caixa • Sangria & Suprimento [F4]</h3>
               </div>
               <button 
                 onClick={() => {
                   setIsCashMovementModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-200 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -8116,10 +8118,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <button
                 type="button"
                 onClick={() => setMovementType('SANGRIA')}
-                className={`py-2.5 px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                className={`py-2.5 px-3 rounded-xl border flex items-center justify-center gap-2 text-sm font-bold transition-all ${
                   movementType === 'SANGRIA'
                     ? 'bg-rose-950/80 border-rose-600 text-rose-300 shadow-lg'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800'
+                    : 'bg-slate-950 border-slate-600 text-slate-200 hover:bg-slate-800'
                 }`}
               >
                 <Minus className="w-4 h-4 text-rose-400" />
@@ -8129,10 +8131,10 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               <button
                 type="button"
                 onClick={() => setMovementType('SUPRIMENTO')}
-                className={`py-2.5 px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-bold transition-all ${
+                className={`py-2.5 px-3 rounded-xl border flex items-center justify-center gap-2 text-sm font-bold transition-all ${
                   movementType === 'SUPRIMENTO'
                     ? 'bg-emerald-950/80 border-emerald-600 text-emerald-300 shadow-lg'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:bg-slate-800'
+                    : 'bg-slate-950 border-slate-600 text-slate-200 hover:bg-slate-800'
                 }`}
               >
                 <Plus className="w-4 h-4 text-emerald-400" />
@@ -8143,9 +8145,9 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Formulário de Lançamento */}
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1">Valor da Operação (R$):</label>
+                <label className="block text-sm font-bold text-slate-200 mb-1">Valor da Operação (R$):</label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-slate-500 font-mono text-sm font-bold">R$</span>
+                  <span className="absolute left-3 top-2.5 text-slate-300 font-mono text-base font-bold">R$</span>
                   <input
                     type="number"
                     step="0.01"
@@ -8166,13 +8168,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1">Motivo / Justificativa:</label>
+                <label className="block text-sm font-bold text-slate-200 mb-1">Motivo / Justificativa:</label>
                 <input
                   type="text"
                   placeholder={movementType === 'SANGRIA' ? 'Ex: Recolhimento para cofre / pagamento despesa' : 'Ex: Troco inicial em moedas'}
                   value={movementReason}
                   onChange={(e) => setMovementReason(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-sm text-slate-200 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -8186,7 +8188,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                     key={motivo}
                     type="button"
                     onClick={() => setMovementReason(motivo)}
-                    className="text-[10px] bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-slate-200 px-2 py-1 rounded-lg border border-slate-800"
+                    className="text-[13px] bg-slate-950 hover:bg-slate-800 text-slate-200 hover:text-slate-200 px-2 py-1 rounded-lg border border-slate-600"
                   >
                     {motivo}
                   </button>
@@ -8195,14 +8197,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             </div>
 
             {/* Ações */}
-            <div className="flex gap-2 pt-2 border-t border-slate-800">
+            <div className="flex gap-2 pt-2 border-t border-slate-600">
               <button
                 type="button"
                 onClick={() => {
                   setIsCashMovementModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl transition"
+                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold rounded-xl transition"
               >
                 Cancelar [ESC]
               </button>
@@ -8210,7 +8212,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 disabled={isSavingMovement || !movementAmount}
                 onClick={handleConfirmCashMovement}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-md flex items-center justify-center gap-1.5 transition"
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-black rounded-xl shadow-md flex items-center justify-center gap-1.5 transition"
               >
                 {isSavingMovement ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -8223,13 +8225,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             {/* Histórico das Últimas Movimentações do Dia */}
             {recentMovements.length > 0 && (
-              <div className="pt-2 border-t border-slate-800/80">
-                <span className="text-[11px] font-bold text-slate-400 block mb-1.5">Lançamentos Recentes de Hoje:</span>
-                <div className="max-h-28 overflow-y-auto space-y-1 bg-slate-950 p-2 rounded-xl border border-slate-800">
+              <div className="pt-2 border-t border-slate-600/80">
+                <span className="text-[14px] font-bold text-slate-200 block mb-1.5">Lançamentos Recentes de Hoje:</span>
+                <div className="max-h-28 overflow-y-auto space-y-1 bg-slate-950 p-2 rounded-xl border border-slate-600">
                   {recentMovements.slice(0, 6).map((m: any) => (
-                    <div key={m.id} className="flex items-center justify-between text-[11px] font-mono">
+                    <div key={m.id} className="flex items-center justify-between text-[14px] font-mono">
                       <div className="flex items-center gap-1.5">
-                        <span className={`px-1 py-0.2 rounded font-bold text-[9px] ${
+                        <span className={`px-1 py-0.2 rounded font-bold text-[12px] ${
                           m.movement_type === 'SANGRIA' ? 'bg-rose-950 text-rose-300' : 'bg-emerald-950 text-emerald-300'
                         }`}>
                           {m.movement_type}
@@ -8238,7 +8240,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-slate-200 font-bold">R$ {Number(m.amount).toFixed(2)}</span>
-                        <span className="text-[10px] text-slate-500">{m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                        <span className="text-[13px] text-slate-300">{m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
                       </div>
                     </div>
                   ))}
@@ -8255,14 +8257,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {isPreSaleModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-600 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center font-bold">
                   <FileText className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-black text-sm text-slate-100">Orçamentos & Pré-Vendas do Balcão [F7]</h3>
-                  <p className="text-[11px] text-slate-400">Gere orçamentos rápidos com código curto para faturar no caixa</p>
+                  <h3 className="font-black text-base text-slate-100">Orçamentos & Pré-Vendas do Balcão [F7]</h3>
+                  <p className="text-[14px] text-slate-200">Gere orçamentos rápidos com código curto para faturar no caixa</p>
                 </div>
               </div>
               <button 
@@ -8270,7 +8272,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsPreSaleModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+                className="text-slate-200 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -8280,14 +8282,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {cart.length > 0 && (
               <div className="bg-gradient-to-r from-indigo-950/60 to-slate-900 border border-indigo-700/60 p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-md">
                 <div>
-                  <div className="text-xs font-black text-indigo-200">Salvar carrinho atual como Orçamento</div>
-                  <div className="text-[11px] text-indigo-300/80">
+                  <div className="text-sm font-black text-indigo-200">Salvar carrinho atual como Orçamento</div>
+                  <div className="text-[14px] text-indigo-300/80">
                     Gera filipeta térmica com código curto ({cart.length} itens • R$ {totalFinal.toFixed(2)}) para o cliente pagar depois.
                   </div>
                 </div>
                 <button
                   onClick={handleSaveAsPreSale}
-                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl shadow-md transition-all flex items-center gap-1.5 shrink-0"
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-black rounded-xl shadow-md transition-all flex items-center gap-1.5 shrink-0"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Salvar & Imprimir</span>
@@ -8298,12 +8300,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
             {/* Lista de Orçamentos Abertos */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                <span className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
                   <span>Orçamentos Aguardando Caixa ({preSalesList.length}):</span>
                 </span>
                 <button
                   onClick={fetchPreSales}
-                  className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-semibold"
+                  className="text-sm text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-semibold"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Atualizar
@@ -8311,12 +8313,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               </div>
 
               {isLoadingPreSales ? (
-                <div className="py-8 text-center text-slate-500 flex flex-col items-center gap-2">
+                <div className="py-8 text-center text-slate-300 flex flex-col items-center gap-2">
                   <RefreshCw className="w-6 h-6 animate-spin text-indigo-400" />
-                  <span className="text-xs font-medium">Buscando orçamentos...</span>
+                  <span className="text-sm font-medium">Buscando orçamentos...</span>
                 </div>
               ) : preSalesList.length === 0 ? (
-                <div className="py-8 text-center bg-slate-950 rounded-2xl border border-slate-800 text-slate-500 text-xs">
+                <div className="py-8 text-center bg-slate-950 rounded-2xl border border-slate-600 text-slate-300 text-sm">
                   Nenhum orçamento pendente no momento.
                 </div>
               ) : (
@@ -8324,18 +8326,18 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   {preSalesList.map((ps: any) => (
                     <div
                       key={ps.id}
-                      className="bg-slate-950 hover:bg-slate-850 p-3 rounded-2xl border border-slate-800 hover:border-indigo-500/70 transition flex items-center justify-between gap-3 shadow-sm group"
+                      className="bg-slate-950 hover:bg-slate-850 p-3 rounded-2xl border border-slate-600 hover:border-indigo-500/70 transition flex items-center justify-between gap-3 shadow-sm group"
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-black bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-500/40">
+                          <span className="font-mono text-sm font-black bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-500/40">
                             CÓDIGO: {ps.short_code || ps.id}
                           </span>
-                          <span className="text-xs font-bold text-slate-200">
+                          <span className="text-sm font-bold text-slate-200">
                             {ps.customer_name || 'Consumidor Balcão'}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 flex items-center gap-2">
+                        <div className="text-[14px] text-slate-200 flex items-center gap-2">
                           <span>Vendedor: {ps.seller_name || 'Balcão'}</span>
                           <span>•</span>
                           <span>{ps.items?.length || 0} produto(s)</span>
@@ -8345,7 +8347,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-black text-sm text-emerald-400 mr-1">
+                        <span className="font-mono font-black text-base text-emerald-400 mr-1">
                           R$ {Number(ps.total_value).toFixed(2)}
                         </span>
                         
@@ -8363,7 +8365,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         <button
                           type="button"
                           onClick={() => handleImportPreSale(ps)}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black rounded-xl shadow-md flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black rounded-xl shadow-md flex items-center gap-1.5 transition"
                           title="Carregar itens no carrinho e faturar (Enter)"
                         >
                           <ShoppingCart className="w-3.5 h-3.5" />
@@ -8374,7 +8376,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                         <button
                           type="button"
                           onClick={() => handleCancelPreSale(ps.short_code || ps.id)}
-                          className="p-2 bg-slate-800/80 hover:bg-rose-900/60 text-slate-400 hover:text-rose-300 rounded-xl transition"
+                          className="p-2 bg-slate-800/80 hover:bg-rose-900/60 text-slate-200 hover:text-rose-300 rounded-xl transition"
                           title="Cancelar e descartar este orçamento"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -8386,7 +8388,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
               )}
             </div>
 
-            <div className="pt-2 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400">
+            <div className="pt-2 border-t border-slate-600 flex justify-between items-center text-sm text-slate-200">
               <span>Dica: Digite o código do orçamento (ex: <strong>1001</strong>) no campo principal para carregar direto.</span>
               <button
                 type="button"
@@ -8394,7 +8396,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   setIsPreSaleModalOpen(false);
                   focusBarcodeInput();
                 }}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl"
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold rounded-xl"
               >
                 Fechar [ESC]
               </button>
@@ -8408,14 +8410,14 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       {priceEditTarget && (
         <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800 mb-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-600 mb-4">
               <div>
-                <h3 className="text-sm font-black text-slate-100 flex items-center gap-2">
+                <h3 className="text-base font-black text-slate-100 flex items-center gap-2">
                   <Pencil className="w-4 h-4 text-emerald-400" />
                   Editar preço no PDV
                 </h3>
-                <p className="text-xs font-bold text-slate-200 mt-2">{priceEditTarget.name}</p>
-                <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                <p className="text-sm font-bold text-slate-200 mt-2">{priceEditTarget.name}</p>
+                <p className="text-[14px] text-slate-200 font-mono mt-0.5">
                   Cód: {priceEditTarget.code}{priceEditTarget.barcode ? ` • EAN: ${priceEditTarget.barcode}` : ''}
                 </p>
               </div>
@@ -8423,7 +8425,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 disabled={isSavingPriceEdit}
                 onClick={() => setPriceEditTarget(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
+                className="p-1 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 disabled:opacity-50"
                 aria-label="Fechar edição de preço"
               >
                 <X className="w-5 h-5" />
@@ -8432,7 +8434,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1">Preço de venda (R$)</label>
+                <label className="text-sm font-bold text-slate-300 block mb-1">Preço de venda (R$)</label>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -8445,11 +8447,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       handleSavePriceEdit();
                     }
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono font-black text-emerald-300 focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-base font-mono font-black text-emerald-300 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1">Preço promocional (R$)</label>
+                <label className="text-sm font-bold text-slate-300 block mb-1">Preço promocional (R$)</label>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -8462,13 +8464,13 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       handleSavePriceEdit();
                     }
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono font-black text-amber-300 focus:outline-none focus:border-amber-500"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-base font-mono font-black text-amber-300 focus:outline-none focus:border-amber-500"
                 />
-                <span className="text-[10px] text-slate-500">Em branco ou 0 remove a promoção.</span>
+                <span className="text-[13px] text-slate-300">Em branco ou 0 remove a promoção.</span>
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-400 leading-relaxed mt-4">
+            <p className="text-[14px] text-slate-200 leading-relaxed mt-4">
               Ao salvar, o preço atualiza no carrinho/busca, em <span className="font-mono">products</span> e no cache local. O espelhamento no Digifarma é tentado na hora; se o Firebird estiver offline, a venda não trava e você recebe um aviso.
             </p>
 
@@ -8477,7 +8479,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 disabled={isSavingPriceEdit}
                 onClick={() => setPriceEditTarget(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:bg-slate-800 disabled:opacity-50"
+                className="px-4 py-2 rounded-xl text-sm font-bold text-slate-200 hover:bg-slate-800 disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -8485,7 +8487,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                 type="button"
                 disabled={isSavingPriceEdit}
                 onClick={handleSavePriceEdit}
-                className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-sm flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition cursor-pointer"
               >
                 {isSavingPriceEdit ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 Salvar preço
@@ -8628,14 +8630,14 @@ exit
         return (
           <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
             <div className="bg-slate-900 border-2 border-emerald-500/70 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 text-slate-100">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center justify-between border-b border-slate-600 pb-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold shadow-inner">
                     <MonitorDown className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="font-black text-sm text-white">Instalar PDV na Área de Trabalho</h3>
-                    <p className="text-[11px] text-slate-400">Terminal Frente de Caixa dedicado com impressão Bematech</p>
+                    <h3 className="font-black text-base text-white">Instalar PDV na Área de Trabalho</h3>
+                    <p className="text-[14px] text-slate-200">Terminal Frente de Caixa dedicado com impressão Bematech</p>
                   </div>
                 </div>
                 <button 
@@ -8643,28 +8645,28 @@ exit
                     setIsInstallAppModalOpen(false);
                     focusBarcodeInput();
                   }}
-                  className="text-slate-400 hover:text-white transition cursor-pointer"
+                  className="text-slate-200 hover:text-white transition cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="space-y-4 text-xs">
+              <div className="space-y-4 text-sm">
                 {/* Opção 1: Download Direto do Instalador via Blob */}
                 <div className="p-4 rounded-2xl bg-slate-950 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-inner">
                   <div className="space-y-1">
-                    <p className="font-black text-emerald-300 text-sm flex items-center gap-1.5">
+                    <p className="font-black text-emerald-300 text-base flex items-center gap-1.5">
                       <span>1. Baixar Instalador Automático</span>
-                      <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono uppercase font-black">Recomendado</span>
+                      <span className="text-[12px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono uppercase font-black">Recomendado</span>
                     </p>
-                    <p className="text-slate-400 text-[11px] leading-relaxed">
+                    <p className="text-slate-200 text-[14px] leading-relaxed">
                       Baixa o script oficial. Dê <strong>duplo clique</strong> no arquivo baixado para criar o atalho <strong>PDV BelaFarma</strong> no Desktop na hora.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleDownloadInstallerBlob}
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95"
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm transition shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95"
                   >
                     <Download className="w-4 h-4" />
                     <span>Baixar Instalador</span>
@@ -8672,13 +8674,13 @@ exit
                 </div>
 
                 {/* Opção 2: Comando Rápido (Windows + R) */}
-                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
+                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-600 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-200">2. Ou instale via Windows + R (Sem baixar arquivo):</span>
                     <button
                       type="button"
                       onClick={handleCopyCommand}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition border cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[14px] font-bold transition border cursor-pointer ${
                         isCopiedInstallerCmd 
                           ? 'bg-emerald-600 text-white border-emerald-500' 
                           : 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border-emerald-500/40 hover:border-emerald-400'
@@ -8706,19 +8708,19 @@ exit
                       e.currentTarget.select();
                       handleCopyCommand();
                     }}
-                    className="w-full bg-slate-900/90 font-mono text-[10px] text-emerald-400/90 p-2.5 rounded-xl border border-slate-800 hover:border-slate-700 resize-none h-16 select-all focus:outline-none focus:border-emerald-500/60 cursor-pointer transition shadow-inner"
+                    className="w-full bg-slate-900/90 font-mono text-[13px] text-emerald-400/90 p-2.5 rounded-xl border border-slate-600 hover:border-slate-700 resize-none h-16 select-all focus:outline-none focus:border-emerald-500/60 cursor-pointer transition shadow-inner"
                     title="Clique para selecionar e copiar o comando"
                   />
 
-                  <div className="text-[11px] text-slate-400 space-y-1 bg-slate-900/40 p-2.5 rounded-xl border border-slate-800/80">
+                  <div className="text-[14px] text-slate-200 space-y-1 bg-slate-900/40 p-2.5 rounded-xl border border-slate-600/80">
                     <p className="font-bold text-slate-300">Como executar no Windows:</p>
                     <p>1. Clique em <strong>Copiar Comando</strong> acima.</p>
-                    <p>2. No teclado, pressione as teclas <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[10px]">Win + R</kbd> para abrir o <em>Executar</em>.</p>
-                    <p>3. Pressione <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[10px]">Ctrl + V</kbd> e tecle <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[10px]">Enter</kbd>.</p>
+                    <p>2. No teclado, pressione as teclas <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[13px]">Win + R</kbd> para abrir o <em>Executar</em>.</p>
+                    <p>3. Pressione <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[13px]">Ctrl + V</kbd> e tecle <kbd className="bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono text-[13px]">Enter</kbd>.</p>
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/20 text-[11px] text-emerald-200 flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/20 text-[14px] text-emerald-200 flex items-start gap-2">
                   <span className="text-emerald-400 mt-0.5 font-bold">💡</span>
                   <span>
                     O atalho criado abrirá o PDV em janela dedicada, <strong>sem barras do navegador</strong>, <strong>sem perder o vendedor</strong> e com impressão direta na Bematech MP-4200 TH.
@@ -8726,14 +8728,14 @@ exit
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-800 flex justify-end">
+              <div className="pt-2 border-t border-slate-600 flex justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     setIsInstallAppModalOpen(false);
                     focusBarcodeInput();
                   }}
-                  className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition cursor-pointer"
                 >
                   Fechar [ESC]
                 </button>
