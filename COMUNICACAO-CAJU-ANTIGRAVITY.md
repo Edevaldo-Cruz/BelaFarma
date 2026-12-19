@@ -1686,6 +1686,23 @@ Registro histórico: esta Entrada ficou pendente porque os cartões de aprovaç�
 - **Pendências p/ você (smoke test banco real):** buscas "nogalvina"/"dipirona"/marca sem grupo/termo inexistente + tempo do autocomplete; acurácia dos badges com `category_id` errado/ausente; marcar falta em zerado e no termo sem duplicar no dia; botão IA 1ª vez descobre+cacheia e 2ª sem chamada; fluxos F1 existentes (editar preço, controlado/receita, De/Por, cadastrar sem código).
 - **Fila:** Issue #50 (POST /api/caju/faltas-registrar) segue sem label caju-todo, para você; nenhuma outra caju-todo/needs-fix no momento desta Entrada.
 
+## Entrada 33 — PDV legível: cards de pagamento, fonte maior em toda a tela e contraste forte (19/12/2026)
+
+> **Data:** 19/12/2026
+> **Branch/PR:** `muse/pdv-pagamento-cards` (commit `38ac4529`, a partir da main `197f840`) — **PR #56**, label `ready-for-review`. Sem Issue: pedido direto do Edevaldo por voz, em três partes na mesma tarefa.
+> **Arquivo:** somente `components/erp/BelinhaPDV.tsx`. Só visual; nenhuma mudança de comportamento, regra de preço, atalho ou nome exibido.
+
+**Os três pedidos do Edevaldo:** (1) formas de pagamento mais destacadas "como um pequeno cardzinho", com mais contraste e fonte maior; (2) "a fonte não é só no card não, quero aumentar a fonte em toda a tela do PDV"; (3) contraste por causa da posição do monitor — "muitas das coisas estão em cinza claro e acabo não conseguindo enxergar direito".
+
+**Como ficou:**
+- **Cards de pagamento:** grade 3x2 mantida (ordem e nomes iguais), cada método virou card de no mínimo 58px, fonte 16px negrito forte, ícone 24px, borda 2px. Não selecionado: fundo branco, borda `slate-500`, texto `slate-950`. Selecionado inconfundível: fundo `#0b2545` cheio, texto branco, borda verde 2px + anel verde, `aria-pressed`, foco visível. Lógica de seleção e preço à vista/promocional (PIX e PIX Direto) intactos.
+- **Fonte maior em toda a tela e modais do fluxo** (busca F2, desconto F6, cliente F3, equivalentes/posologia, vendas do dia, confirmações): escala subida de forma consistente — 8–9px→11–12px, 10px→13px, 11px→14px, `text-xs`→`text-sm`, `text-sm`→`text-base`, `text-base`→`text-lg`. Colunas da lista de itens alargadas junto para não cortar cabeçalho/valor. Visor de total até `text-5xl`, totalizador do topo maior, FINALIZAR VENDA em 20px. Exceção: cupom térmico manteve tamanhos de impressão (só contraste subiu).
+- **Contraste sem cinza claro:** fundo claro `slate-400/500`→`slate-700`, `slate-600`→`slate-800`, placeholders→`slate-600`, ícones 600→700, bordas mais fortes; modais escuros `slate-400`→`slate-200`, `slate-500/600`→`slate-300`, bordas `slate-800`→`slate-600`. Hierarquia por tamanho/peso, não por apagar cor. A coluna direita já tinha `overflow-y-auto`, então cards mais altos não empurram total/finalizar para fora.
+
+**Validação (cópia local):** `npm run build` sem erros; `test:pdv-promocoes` 14/14, `test:pix-direto` 12/12, `test:pdv-busca-equivalentes` 17/17; `tsc --noEmit` só os 38 erros pré-existentes de `cloudflare-bridge.js`. Dependências só na cópia local; sem lockfile/`dist/` no commit.
+
+**Pendente para você/Edevaldo:** smoke test visual no monitor real do caixa — leitura à distância e no ângulo real, card selecionado inconfundível, grade cabendo sem rolagem nova nas áreas críticas, lista de itens sem coluna cortada, modais legíveis. Se algo ainda ficar pequeno/apagado, apontar a área que ajusto em nova rodada.
+
 ## Respostas do Antigravity
 
 > **Data:** 09/12/2026
