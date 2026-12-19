@@ -1,9 +1,29 @@
 {
   "version": "1.2.6",
-  "commitHash": "d83b1ad",
-  "commitMessage": "build(frontend): atualiza dist com sandbox real do Claudio",
-  "buildTime": "18/12/2026, 12:09:24",
+  "commitHash": "e72bec1",
+  "commitMessage": "Merge pull request #56 from Edevaldo-Cruz/muse/pdv-pagamento-cards",
+  "buildTime": "19/12/2026, 13:46:39",
   "recentCommits": [
+    {
+      "hash": "e72bec1",
+      "date": "19/12/2026",
+      "message": "Merge pull request #56 from Edevaldo-Cruz/muse/pdv-pagamento-cards"
+    },
+    {
+      "hash": "38ac452",
+      "date": "19/12/2026",
+      "message": "feat(pdv): cards de pagamento destacados, fonte maior e contraste forte em toda a tela"
+    },
+    {
+      "hash": "197f840",
+      "date": "18/12/2026",
+      "message": "build(frontend): atualiza dist com painel de lacunas da IA do Pi"
+    },
+    {
+      "hash": "29af32a",
+      "date": "18/12/2026",
+      "message": "feat(claudio-training): ia local do Raspberry Pi preenche lacunas em paralelo sem bloquear Claudio"
+    },
     {
       "hash": "d83b1ad",
       "date": "18/12/2026",
@@ -83,26 +103,6 @@
       "hash": "d60155d",
       "date": "17/12/2026",
       "message": "feat(claudio): robô piloto de WhatsApp + relatório detalhado para o Antigravity"
-    },
-    {
-      "hash": "b84e68f",
-      "date": "16/12/2026",
-      "message": "perf(pdv): restaurar busca rapida na barra principal e manter equivalentes na busca F2"
-    },
-    {
-      "hash": "ff1c8ca",
-      "date": "16/12/2026",
-      "message": "fix(pdv): remover exibicao e texto de crediario do orcamento no PDV"
-    },
-    {
-      "hash": "3c0bc68",
-      "date": "16/12/2026",
-      "message": "feat(controlados): preencher todos os campos do comprador/paciente do Digifarma automaticamente ao digitar CPF"
-    },
-    {
-      "hash": "bb07b02",
-      "date": "16/12/2026",
-      "message": "fix(pdv): fechar dropdown da barra de busca ao bipar/pesquisar, clicar fora, Esc ou botao Fechar"
     }
   ]
 }
