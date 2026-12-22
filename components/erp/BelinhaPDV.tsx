@@ -2341,13 +2341,23 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       setIsControlledRecipeOpen(true);
       addToast(`⚠️ Medicamento Controlado (${prod.recipe_label || prod.recipe_type}): Preencha os dados da receita retida conforme a legislação.`, 'warning', 4000);
     } else {
-      addToast(
-        isCrediarioRule && Math.abs(effectivePrice - cashUnitPrice) > 0.004
-          ? `${qty}x ${prod.name.substring(0, 24)}... adicionado (Crediário: R$ ${effectivePrice.toFixed(2)})!`
-          : `${qty}x ${prod.name.substring(0, 24)}... adicionado!`,
-        'success',
-        1800
-      );
+      if (Number(prod.stock_qty) <= 0) {
+        // Estoque zerado/negativo (estoque fantasma) NÃO bloqueia o registro:
+        // o item entra na venda e o operador só recebe o aviso.
+        addToast(
+          `⚠️ ${qty}x ${prod.name.substring(0, 24)}... registrado com estoque ${prod.stock_qty} un. Confira a prateleira depois da venda.`,
+          'warning',
+          3500
+        );
+      } else {
+        addToast(
+          isCrediarioRule && Math.abs(effectivePrice - cashUnitPrice) > 0.004
+            ? `${qty}x ${prod.name.substring(0, 24)}... adicionado (Crediário: R$ ${effectivePrice.toFixed(2)})!`
+            : `${qty}x ${prod.name.substring(0, 24)}... adicionado!`,
+          'success',
+          1800
+        );
+      }
 
       // Verificação instantânea de regra de Desconto Escalonado ("Leve 3 por tanto")
       // No Crediário, produtos com preço de crediário ou promoção à vista não recebem pacote à vista
@@ -4369,13 +4379,12 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                   <div
                     key={prod.code}
                     onClick={() => {
-                      if (Number(prod.stock_qty) <= 0) return;
                       addItemToCart(prod, 1);
                       setBarcodeInput('');
                       setAutocompleteResults([]);
                       focusBarcodeInput();
                     }}
-                    className={`p-2.5 hover:bg-blue-50 flex items-center justify-between transition-colors group ${Number(prod.stock_qty) > 0 ? 'cursor-pointer' : ''}`}
+                    className="p-2.5 hover:bg-blue-50 flex items-center justify-between transition-colors group cursor-pointer"
                   >
                     <div>
                       <div className="flex items-center space-x-2">
@@ -4426,7 +4435,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             </div>
                             <span className="text-[12px] text-slate-700 uppercase font-bold">
                               {Number(prod.stock_qty) <= 0
-                                ? 'Sem estoque'
+                                ? 'Sem estoque • Clique para Incluir'
                                 : resolved.isCrediarioRule ? 'Preço Crediário • Incluir' : 'Clique para Incluir'}
                             </span>
                           </>
@@ -5824,21 +5833,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       filteredSearchResults.map((prod) => (
                         <tr
                           key={prod.code}
-                          tabIndex={Number(prod.stock_qty) > 0 ? 0 : -1}
+                          tabIndex={0}
                           onClick={() => {
-                            if (Number(prod.stock_qty) <= 0) return;
                             addItemToCart(prod, 1);
                             setIsSearchOpen(false);
                             focusBarcodeInput();
                           }}
                           onKeyDown={(e) => {
-                            if (e.key !== 'Enter' || Number(prod.stock_qty) <= 0) return;
+                            if (e.key !== 'Enter') return;
                             addItemToCart(prod, 1);
                             setIsSearchOpen(false);
                             focusBarcodeInput();
                           }}
-                          className={`hover:bg-slate-800/50 transition-colors ${Number(prod.stock_qty) > 0 ? 'cursor-pointer' : ''}`}
-                          title={Number(prod.stock_qty) > 0 ? `Adicionar ${prod.name} ao cupom` : `${prod.name} sem estoque`}
+                          className="hover:bg-slate-800/50 transition-colors cursor-pointer"
+                          title={Number(prod.stock_qty) > 0 ? `Adicionar ${prod.name} ao cupom` : `Adicionar ${prod.name} ao cupom mesmo com estoque ${prod.stock_qty} un`}
                         >
                           <td className="py-1.5 px-3 text-slate-200 whitespace-nowrap">{prod.barcode || prod.code}</td>
                           <td className="py-1.5 px-3 font-sans">
@@ -5870,7 +5878,7 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                             {Number(prod.stock_qty) > 0 ? (
                               <span className="text-emerald-400">{prod.stock_qty} un</span>
                             ) : (
-                              <span className="text-rose-400">Sem estoque</span>
+                              <span className="text-rose-400">{prod.stock_qty} un</span>
                             )}
                           </td>
                           <td className="py-1.5 px-3 text-right font-bold whitespace-nowrap">
@@ -5906,21 +5914,20 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
-                              {Number(prod.stock_qty) > 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    addItemToCart(prod, 1);
-                                    setIsSearchOpen(false);
-                                    focusBarcodeInput();
-                                  }}
-                                  className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-sm font-sans font-bold transition-colors cursor-pointer"
-                                  title={`Adicionar ${prod.name} ao cupom`}
-                                >
-                                  + Incluir
-                                </button>
-                              ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  addItemToCart(prod, 1);
+                                  setIsSearchOpen(false);
+                                  focusBarcodeInput();
+                                }}
+                                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg text-sm font-sans font-bold transition-colors cursor-pointer"
+                                title={`Adicionar ${prod.name} ao cupom`}
+                              >
+                                + Incluir
+                              </button>
+                              {Number(prod.stock_qty) <= 0 && (
                                 <button
                                   type="button"
                                   disabled={Boolean(markedShortages[`code:${prod.code}`]) || markingShortageKey === `code:${prod.code}`}
