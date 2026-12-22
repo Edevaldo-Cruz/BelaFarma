@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "e72bec1",
-  "commitMessage": "Merge pull request #56 from Edevaldo-Cruz/muse/pdv-pagamento-cards",
-  "buildTime": "19/12/2026, 13:46:39",
+  "commitHash": "f416f4c",
+  "commitMessage": "Merge pull request #57 from Edevaldo-Cruz/muse/pdv-estoque-negativo",
+  "buildTime": "22/12/2026, 17:31:28",
   "recentCommits": [
+    {
+      "hash": "f416f4c",
+      "date": "22/12/2026",
+      "message": "Merge pull request #57 from Edevaldo-Cruz/muse/pdv-estoque-negativo"
+    },
+    {
+      "hash": "a60f816",
+      "date": "22/12/2026",
+      "message": "fix(pdv): registra item mesmo com estoque zerado/negativo"
+    },
+    {
+      "hash": "49215d2",
+      "date": "19/12/2026",
+      "message": "build(frontend): atualiza dist apos merge da PR #56 (PDV alto contraste e cards)"
+    },
     {
       "hash": "e72bec1",
       "date": "19/12/2026",
@@ -88,21 +103,6 @@
       "hash": "34ba8df",
       "date": "17/12/2026",
       "message": "build(frontend): atualiza dist com painel da Ponte Claudio (Configuracoes)"
-    },
-    {
-      "hash": "b472aa8",
-      "date": "17/12/2026",
-      "message": "feat(claudio): ponte WhatsApp 24/7 no Baileys Secundario com whitelist, @lid e transcricao de audio"
-    },
-    {
-      "hash": "dd98afe",
-      "date": "17/12/2026",
-      "message": "Merge pull request #54 from Edevaldo-Cruz/muse/claudio-robo-whatsapp-piloto"
-    },
-    {
-      "hash": "d60155d",
-      "date": "17/12/2026",
-      "message": "feat(claudio): robô piloto de WhatsApp + relatório detalhado para o Antigravity"
     }
   ]
 }
