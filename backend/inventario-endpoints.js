@@ -1733,7 +1733,94 @@ module.exports = function (db, deps = {}) {
     }
   });
 
-  // 14. Listar sessões de inventário (para exportar arquivos fiscais de sessões anteriores)
+  // 14. Buscar produto por nome ou código para a barra do inventário (igual ao PDV).
+  //     Consulta primeiro o cache local (instantâneo, aceita múltiplas palavras)
+  //     e complementa com o Digifarma quando necessário.
+  router.get('/buscar-produto', requireAdmin, async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const limit = Math.min(30, Math.max(1, parseInt(req.query.limit, 10) || 12));
+      if (q.length < 2) {
+        return res.json({ success: true, items: [] });
+      }
+
+      const termos = q.toUpperCase().split(/\s+/).filter(Boolean).slice(0, 6);
+      const encontrados = [];
+      const vistos = new Set();
+
+      const adicionar = (item) => {
+        const chave = String(item.codigo_barras || item.produto_id || '').trim();
+        if (!chave || vistos.has(chave)) return;
+        vistos.add(chave);
+        encontrados.push({
+          codigo_barras: chave,
+          produto_id: String(item.produto_id || '').trim(),
+          descricao: String(item.descricao || '').trim(),
+          estoque_atual: Number(item.estoque_atual) || 0,
+          preco_venda: Number(item.preco_venda) || 0
+        });
+      };
+
+      if (tabelaExiste(db, 'digifarma_products_cache')) {
+        const colsCache = new Set(db.prepare('PRAGMA table_info(digifarma_products_cache)').all().map(c => c.name));
+        const temHosp = colsCache.has('codigo_barras_hospitalar');
+        const condicoes = [];
+        const params = [];
+        for (const termo of termos) {
+          if (temHosp) {
+            condicoes.push('(UPPER(descricao) LIKE ? OR codigo_barras LIKE ? OR produto_id LIKE ? OR codigo_barras_hospitalar LIKE ?)');
+            params.push(`%${termo}%`, `%${termo}%`, `%${termo}%`, `%${termo}%`);
+          } else {
+            condicoes.push('(UPPER(descricao) LIKE ? OR codigo_barras LIKE ? OR produto_id LIKE ?)');
+            params.push(`%${termo}%`, `%${termo}%`, `%${termo}%`);
+          }
+        }
+        const rows = db.prepare(`
+          SELECT codigo_barras, produto_id, descricao, estoque_atual, preco_venda
+          FROM digifarma_products_cache
+          WHERE ${condicoes.join(' AND ')}
+          ORDER BY (CASE WHEN estoque_atual > 0 THEN 0 ELSE 1 END), descricao ASC
+          LIMIT ?
+        `).all(...params, limit);
+        for (const r of rows) adicionar(r);
+      }
+
+      if (encontrados.length < limit) {
+        try {
+          const faltam = limit - encontrados.length;
+          const condDg = termos.map(() => '(UPPER(PRODUTO) LIKE ? OR COD_BARRAS LIKE ?)').join(' AND ');
+          const paramsDg = [];
+          for (const t of termos) {
+            paramsDg.push(`%${t}%`, `%${t}%`);
+          }
+          const rowsDg = await queryDigifarma(`
+            SELECT FIRST ${faltam} PRODUTO_ID, COD_BARRAS, PRODUTO, PROD_SALDO, PROD_PRVENDA
+            FROM PRODUTOS
+            WHERE PROD_ATIVO = 'S' AND ${condDg}
+            ORDER BY PRODUTO ASC
+          `, paramsDg);
+          for (const p of rowsDg || []) {
+            adicionar({
+              codigo_barras: String(p.COD_BARRAS || '').trim() || String(p.PRODUTO_ID || '').trim(),
+              produto_id: p.PRODUTO_ID,
+              descricao: p.PRODUTO,
+              estoque_atual: p.PROD_SALDO,
+              preco_venda: p.PROD_PRVENDA
+            });
+          }
+        } catch (dgErr) {
+          // Cache local já atendeu o usuário mesmo se o Digifarma estiver ocupado/offline.
+        }
+      }
+
+      res.json({ success: true, items: encontrados.slice(0, limit) });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /buscar-produto:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 15. Listar sessões de inventário (para exportar arquivos fiscais de sessões anteriores)
   router.get('/sessoes', requireAdmin, (req, res) => {
     try {
       const sessoes = db.prepare(`

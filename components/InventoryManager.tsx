@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Barcode, ClipboardList, Check, RefreshCw, X, Play, 
-  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save, FileText
+  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save, FileText, Search
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { useToast } from './ToastContext';
@@ -54,6 +54,14 @@ const parseMoedaBR = (valor: string): number => {
   if (!/^-?\d+(\.\d+)?$/.test(texto)) return NaN;
   return parseFloat(texto);
 };
+
+interface SearchSuggestion {
+  codigo_barras: string;
+  produto_id: string;
+  descricao: string;
+  estoque_atual: number;
+  preco_venda: number;
+}
 
 interface InventoryManagerProps {
   user: User;
@@ -150,6 +158,12 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const [isResetting, setIsResetting] = useState(false);
   const [pendenciasBelinhaTotal, setPendenciasBelinhaTotal] = useState(0);
   const [isFiscalExportOpen, setIsFiscalExportOpen] = useState(false);
+
+  // Autocomplete por nome (igual ao PDV) na barra de bip
+  const [searchResults, setSearchResults] = useState<SearchSuggestion[]>([]);
+  const [isSearchingProducts, setIsSearchingProducts] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   
   // Edição inline
   const [editingBarcode, setEditingBarcode] = useState<string | null>(null);
@@ -445,12 +459,55 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
     document.body.removeChild(link);
   };
 
-  const handleBarcodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const barcode = barcodeInput.trim();
+  // Pesquisa por nome (debounce) quando o usuário digita texto na barra de bip.
+  // Códigos puramente numéricos (leitor de código de barras) não abrem busca automática.
+  useEffect(() => {
+    const termo = barcodeInput.trim();
+    const temLetras = /[a-zA-ZÀ-ÿ]/.test(termo);
+    if (!session || session.status !== 'aberto' || termo.length < 2 || !temLetras) {
+      setSearchResults([]);
+      setIsDropdownOpen(false);
+      setHighlightedIndex(-1);
+      setIsSearchingProducts(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingProducts(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/inventario/buscar-produto?q=${encodeURIComponent(termo)}&limit=12`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        const lista = Array.isArray(data.items) ? data.items : [];
+        setSearchResults(lista);
+        setIsDropdownOpen(true);
+        setHighlightedIndex(lista.length > 0 ? 0 : -1);
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+          setIsDropdownOpen(false);
+        }
+      } finally {
+        if (!cancelled) setIsSearchingProducts(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [barcodeInput, session?.id, session?.status]);
+
+  const submitBarcode = async (rawCode: string, descOpcional?: string) => {
+    const barcode = rawCode.trim();
     if (!barcode || !session) return;
 
     setBarcodeInput('');
+    setSearchResults([]);
+    setIsDropdownOpen(false);
+    setHighlightedIndex(-1);
     setIsSubmittingBip(true);
 
     try {
@@ -460,6 +517,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         body: JSON.stringify({ 
           codigo_barras: barcode, 
           sessao_id: session.id,
+          descricao: descOpcional,
           quantidade: qtyMultiplier
         })
       });
@@ -533,6 +591,28 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
       setIsSubmittingBip(false);
       setQtyMultiplier(1);
     }
+  };
+
+  const handleBarcodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const termo = barcodeInput.trim();
+    if (!termo || !session) return;
+
+    // Se o usuário digitou texto e há item selecionado no dropdown, bipa o item escolhido.
+    if (isDropdownOpen && highlightedIndex >= 0 && searchResults[highlightedIndex]) {
+      const escolhido = searchResults[highlightedIndex];
+      await submitBarcode(escolhido.codigo_barras, escolhido.descricao);
+      return;
+    }
+
+    // Se digitou texto (nome) e ainda não selecionou com seta, usa o primeiro resultado se existir.
+    if (/[a-zA-ZÀ-ÿ]/.test(termo) && searchResults.length > 0) {
+      const primeiro = searchResults[0];
+      await submitBarcode(primeiro.codigo_barras, primeiro.descricao);
+      return;
+    }
+
+    await submitBarcode(termo);
   };
 
   const handleUnknownProductSave = async () => {
@@ -1068,24 +1148,89 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         </div>
         
         <form onSubmit={handleBarcodeSubmit} className="w-full max-w-lg relative">
+          <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={barcodeInputRef}
             type="text"
-            className="w-full px-6 py-4 bg-slate-50 dark:bg-zinc-800/50 border-2 border-slate-200 dark:border-zinc-800 rounded-2xl font-mono text-center text-lg md:text-xl font-bold outline-none focus:border-red-500 transition-all text-slate-800 dark:text-white"
-            placeholder={qtyMultiplier > 1 ? `Bipar ${qtyMultiplier} unidades...` : "Aguardando bip..."}
+            className="w-full pl-11 pr-12 py-4 bg-slate-50 dark:bg-zinc-800/50 border-2 border-slate-200 dark:border-zinc-800 rounded-2xl text-center text-base md:text-lg font-bold outline-none focus:border-red-500 transition-all text-slate-800 dark:text-white"
+            placeholder={qtyMultiplier > 1 ? `Bipe ou pesquise (x${qtyMultiplier})...` : 'Bipe o código ou digite o nome...'}
             value={barcodeInput}
             onChange={(e) => setBarcodeInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (!isDropdownOpen || searchResults.length === 0) {
+                if (e.key === 'Escape') {
+                  setBarcodeInput('');
+                  setIsDropdownOpen(false);
+                }
+                return;
+              }
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setHighlightedIndex(prev => (prev + 1) % searchResults.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setHighlightedIndex(prev => (prev - 1 + searchResults.length) % searchResults.length);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setIsDropdownOpen(false);
+                setSearchResults([]);
+                setHighlightedIndex(-1);
+              }
+            }}
             disabled={isSubmittingBip}
             autoComplete="off"
           />
-          {isSubmittingBip && (
+          {(isSubmittingBip || isSearchingProducts) && (
             <div className="absolute right-4 top-1/2 -translate-y-1/2">
-              <Loader2 className="w-6 h-6 text-red-500 animate-spin" />
+              <Loader2 className="w-5 h-5 text-red-500 animate-spin" />
+            </div>
+          )}
+
+          {/* Dropdown de busca por nome (igual ao PDV) */}
+          {isDropdownOpen && (
+            <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-2xl shadow-2xl z-40 max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800 text-left">
+              {searchResults.length === 0 ? (
+                <div className="p-4 text-xs text-slate-400 text-center font-medium">
+                  Nenhum produto encontrado para &ldquo;{barcodeInput.trim()}&rdquo;.
+                </div>
+              ) : (
+                searchResults.map((prod, idx) => (
+                  <button
+                    key={`${prod.codigo_barras}-${prod.produto_id}`}
+                    type="button"
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      submitBarcode(prod.codigo_barras, prod.descricao);
+                    }}
+                    className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 transition-colors text-left ${
+                      idx === highlightedIndex
+                        ? 'bg-red-50 dark:bg-red-500/15'
+                        : 'hover:bg-slate-50 dark:hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-800 dark:text-white truncate">{prod.descricao}</div>
+                      <div className="text-[11px] font-mono text-slate-400">
+                        {prod.codigo_barras}{prod.produto_id && prod.produto_id !== prod.codigo_barras ? ` • Cód. ${prod.produto_id}` : ''}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                        {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(prod.preco_venda || 0)}
+                      </div>
+                      <div className={`text-[10px] font-bold ${prod.estoque_atual > 0 ? 'text-green-600 dark:text-green-400' : 'text-slate-400'}`}>
+                        Est.: {prod.estoque_atual}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
             </div>
           )}
         </form>
         <p className="text-slate-400 dark:text-zinc-500 text-[11px] text-center max-w-sm">
-          Foco do cursor mantido automaticamente nesta caixa. Não utilize o mouse para bipar consecutivamente.
+          Bipe o código de barras ou digite o nome do produto (use ↑ ↓ e Enter para escolher).
         </p>
       </div>
 

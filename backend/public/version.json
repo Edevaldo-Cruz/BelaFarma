@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "7f73338",
-  "commitMessage": "feat(inventario): exportacao fiscal anual (SPED Bloco H, CSV e Livro Modelo 7)",
-  "buildTime": "27/12/2026, 08:51:41",
+  "commitHash": "75ee160",
+  "commitMessage": "fix(inventario): busca produto por COD_BARRAS_HOSPITALAR e variacoes de zeros a esquerda",
+  "buildTime": "27/12/2026, 09:46:43",
   "recentCommits": [
+    {
+      "hash": "75ee160",
+      "date": "27/12/2026",
+      "message": "fix(inventario): busca produto por COD_BARRAS_HOSPITALAR e variacoes de zeros a esquerda"
+    },
+    {
+      "hash": "f3724d5",
+      "date": "27/12/2026",
+      "message": "fix(inventario): limita descricao a 50 chars ao cadastrar produto no Digifarma"
+    },
     {
       "hash": "7f73338",
       "date": "27/12/2026",
@@ -93,16 +103,6 @@
       "hash": "a9ff13f",
       "date": "17/12/2026",
       "message": "build(frontend): atualiza dist com banner vermelho de intervencao humana no PDV"
-    },
-    {
-      "hash": "8258754",
-      "date": "17/12/2026",
-      "message": "feat(claudio): sinal de intervencao humana (POST /api/caju/atendimento/chamar-humano) + banner vermelho no PDV"
-    },
-    {
-      "hash": "9906054",
-      "date": "17/12/2026",
-      "message": "feat(claudio): trava obrigatoria de estoque, variacao de emojis e long-polling (?waitMs) no inbox"
     }
   ]
 }

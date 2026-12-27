@@ -64,6 +64,13 @@ function criarMockDigifarma() {
     if (sql.includes("PROD_ATIVO = 'S' AND PROD_SALDO > 0")) {
       return mock.produtos.filter(p => p.PROD_ATIVO === 'S' && Number(p.PROD_SALDO) > 0);
     }
+    if (sql.includes("SELECT FIRST ") && sql.includes("UPPER(PRODUTO) LIKE ?")) {
+      const termos = params.filter((_, idx) => idx % 2 === 0).map(s => String(s).replace(/%/g, '').toUpperCase());
+      return mock.produtos.filter(p =>
+        p.PROD_ATIVO === 'S' &&
+        termos.every(t => String(p.PRODUTO || '').toUpperCase().includes(t) || String(p.COD_BARRAS || '').includes(t))
+      );
+    }
     if (sql.includes("PROD_ATIVO = 'S'")) {
       return mock.produtos.filter(p => p.PROD_ATIVO === 'S');
     }
@@ -1036,6 +1043,17 @@ describe('arquivos fiscais (Receita / SPED Bloco H / CSV)', () => {
       assert.equal(jsonSessao.data.itens.length, 1);
       assert.equal(jsonSessao.data.itens[0].quantidade, 12);
       assert.equal(jsonSessao.data.resumo.valor_total_custo, 74.4); // 12 * 6.20
+
+      // Busca por nome na barra do inventário (/buscar-produto)
+      db.prepare(`
+        INSERT INTO digifarma_products_cache (codigo_barras, produto_id, descricao, estoque_atual, preco_venda)
+        VALUES ('7890000000020', '20', 'LOSARTANA 50MG', 12, 18)
+      `).run();
+      const busca = await requisitar(base, 'GET', '/buscar-produto?q=losartana%2050');
+      assert.equal(busca.status, 200);
+      assert.equal(busca.data.items.length, 1);
+      assert.equal(busca.data.items[0].codigo_barras, '7890000000020');
+      assert.equal(busca.data.items[0].descricao, 'LOSARTANA 50MG');
     } finally {
       server.close();
     }
