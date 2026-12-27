@@ -57,16 +57,20 @@ function criarMockDigifarma() {
     if (sql.includes("PROD_ATIVO = 'S'")) {
       return mock.produtos.filter(p => p.PROD_ATIVO === 'S');
     }
-    if (sql.includes('GROUP BY p.COD_BARRAS')) {
+    if (sql.includes('GROUP BY v.VENDA_NOTA_ID, p.COD_BARRAS') || sql.includes('GROUP BY p.COD_BARRAS')) {
       mock.sqlVendas.push(sql);
       const [desde, ...codigos] = params;
       const agrupado = new Map();
       for (const venda of vendasFiltradas(desde)) {
         const produto = mock.produtos.find(p => p.PRODUTO_ID === venda.PRODUTO_ID);
         if (!produto || !codigos.includes(produto.COD_BARRAS)) continue;
-        const chave = `${produto.COD_BARRAS}|${venda.VENDA_DATA_HORA}`;
+        const vendaNotaId = venda.VENDA_NOTA_ID || 0;
+        const chave = `${vendaNotaId}|${produto.COD_BARRAS}|${venda.VENDA_DATA_HORA}`;
         const atual = agrupado.get(chave) || {
-          COD_BARRAS: produto.COD_BARRAS, VENDA_DATA_HORA: venda.VENDA_DATA_HORA, QTD: 0
+          VENDA_NOTA_ID: vendaNotaId,
+          COD_BARRAS: produto.COD_BARRAS,
+          VENDA_DATA_HORA: venda.VENDA_DATA_HORA,
+          QTD: 0
         };
         atual.QTD += venda.QTD;
         agrupado.set(chave, atual);
@@ -590,5 +594,191 @@ describe('permissões e migração', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+function criarTabelasBelinha(db) {
+  db.exec(`
+    CREATE TABLE sales (
+      id TEXT PRIMARY KEY,
+      sale_date TEXT NOT NULL,
+      sale_time TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'CONCLUIDA',
+      created_at TEXT,
+      digifarma_sync_status TEXT DEFAULT 'PENDENTE',
+      digifarma_venda_id INTEGER
+    );
+    CREATE TABLE sale_items (
+      id TEXT PRIMARY KEY,
+      sale_id TEXT NOT NULL,
+      product_code TEXT NOT NULL,
+      barcode TEXT,
+      product_name TEXT NOT NULL,
+      quantity REAL NOT NULL,
+      is_cancelled INTEGER DEFAULT 0
+    );
+  `);
+}
+
+describe('integração BelinhaPDV sem duplicidade', () => {
+  let db, mock, server, base;
+  before(async () => {
+    db = criarBancoBase();
+    criarTabelasBelinha(db);
+    mock = criarMockDigifarma();
+    ({ server, base } = await subirServidor(db, mock));
+  });
+  after(() => server.close());
+
+  it('não duplica venda do BelinhaPDV já sincronizada no Digifarma', async () => {
+    produto(mock, 10, '7890000000010', 20, 'DIPIRONA');
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7890000000010', quantidade: 10 });
+
+    const bipDate = new Date(Date.now() - 60 * 60 * 1000);
+    db.prepare('UPDATE itens_inventariados SET data_hora_bip = ?, data_hora_ultimo_bip = ? WHERE sessao_id = ?')
+      .run(bipDate.toISOString(), bipDate.toISOString(), sessao);
+
+    const vendaQuando = formatarDataFirebird(new Date(Date.now() - 30 * 60 * 1000));
+    const [saleDate, saleTime] = vendaQuando.split(' ');
+
+    // Mesma venda presente tanto no Digifarma (VENDA_NOTA_ID = 500) quanto no BelinhaPDV (SINCRONIZADO).
+    mock.vendas.push({
+      VENDA_NOTA_ID: 500,
+      PRODUTO_ID: 10,
+      VENDA_DATA_HORA: vendaQuando,
+      QTD: 2,
+      CANCELADO: 'N',
+      CAIXA_ID: 1
+    });
+    db.prepare(`
+      INSERT INTO sales (id, sale_date, sale_time, status, digifarma_sync_status, digifarma_venda_id)
+      VALUES ('bel_sync_1', ?, ?, 'CONCLUIDA', 'SINCRONIZADO', 500)
+    `).run(saleDate, saleTime);
+    db.prepare(`
+      INSERT INTO sale_items (id, sale_id, product_code, barcode, product_name, quantity, is_cancelled)
+      VALUES ('si_sync_1', 'bel_sync_1', '10', '7890000000010', 'DIPIRONA', 2, 0)
+    `).run();
+
+    const status = await requisitar(base, 'GET', '/status');
+    assert.equal(status.status, 200);
+    assert.equal(status.data.items[0].quantidade_vendida, 2); // NÃO 4!
+    assert.equal(status.data.items[0].vendas_digifarma, 2);
+    assert.equal(status.data.items[0].vendas_belinha_pendentes, 0);
+    assert.equal(status.data.pendencias_belinha_total, 0);
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 10).PROD_SALDO, 8); // 10 - 2
+    assert.equal(fim.data.relatorio[0].vendas_periodo, 2);
+  });
+
+  it('venda pendente do BelinhaPDV aparece em /status e bloqueia finalização real para evitar baixa dupla', async () => {
+    produto(mock, 11, '7890000000011', 20, 'PARACETAMOL');
+    db.prepare(`
+      INSERT INTO digifarma_products_cache (codigo_barras, produto_id, descricao, estoque_atual, preco_venda)
+      VALUES ('7890000000011', '11', 'PARACETAMOL', 20, 12)
+    `).run();
+
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7890000000011', quantidade: 10 });
+
+    const bipDate = new Date(Date.now() - 60 * 60 * 1000);
+    db.prepare('UPDATE itens_inventariados SET data_hora_bip = ?, data_hora_ultimo_bip = ? WHERE sessao_id = ?')
+      .run(bipDate.toISOString(), bipDate.toISOString(), sessao);
+
+    const vendaQuando = formatarDataFirebird(new Date(Date.now() - 20 * 60 * 1000));
+    const [saleDate, saleTime] = vendaQuando.split(' ');
+
+    // 1 venda já no Digifarma (1 un) + 1 venda pendente no BelinhaPDV sem barcode (casada por product_code = '11', 3 un)
+    mock.vendas.push({
+      VENDA_NOTA_ID: 600,
+      PRODUTO_ID: 11,
+      VENDA_DATA_HORA: vendaQuando,
+      QTD: 1,
+      CANCELADO: 'N',
+      CAIXA_ID: 1
+    });
+    db.prepare(`
+      INSERT INTO sales (id, sale_date, sale_time, status, digifarma_sync_status, digifarma_venda_id)
+      VALUES ('bel_pend_1', ?, ?, 'CONCLUIDA', 'PENDENTE', NULL)
+    `).run(saleDate, saleTime);
+    db.prepare(`
+      INSERT INTO sale_items (id, sale_id, product_code, barcode, product_name, quantity, is_cancelled)
+      VALUES ('si_pend_1', 'bel_pend_1', '11', NULL, 'PARACETAMOL', 3, 0)
+    `).run();
+
+    // Venda cancelada e item cancelado NÃO devem contar nem bloquear.
+    db.prepare(`
+      INSERT INTO sales (id, sale_date, sale_time, status, digifarma_sync_status, digifarma_venda_id)
+      VALUES ('bel_canc_1', ?, ?, 'CANCELADA', 'PENDENTE', NULL)
+    `).run(saleDate, saleTime);
+    db.prepare(`
+      INSERT INTO sale_items (id, sale_id, product_code, barcode, product_name, quantity, is_cancelled)
+      VALUES ('si_canc_1', 'bel_canc_1', '11', '7890000000011', 'PARACETAMOL', 9, 0)
+    `).run();
+    db.prepare(`
+      INSERT INTO sales (id, sale_date, sale_time, status, digifarma_sync_status, digifarma_venda_id)
+      VALUES ('bel_item_canc_1', ?, ?, 'CONCLUIDA', 'PENDENTE', NULL)
+    `).run(saleDate, saleTime);
+    db.prepare(`
+      INSERT INTO sale_items (id, sale_id, product_code, barcode, product_name, quantity, is_cancelled)
+      VALUES ('si_item_canc_1', 'bel_item_canc_1', '11', '7890000000011', 'PARACETAMOL', 7, 1)
+    `).run();
+
+    const status = await requisitar(base, 'GET', '/status');
+    assert.equal(status.status, 200);
+    assert.equal(status.data.items[0].vendas_digifarma, 1);
+    assert.equal(status.data.items[0].vendas_belinha_pendentes, 3);
+    assert.equal(status.data.items[0].quantidade_vendida, 4);
+    assert.equal(status.data.pendencias_belinha_total, 3);
+
+    // Tentativa de finalizar no modo real deve retornar 409 sem alterar PROD_SALDO.
+    const bloqueio = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(bloqueio.status, 409);
+    assert.equal(bloqueio.data.code, 'BELINHA_SYNC_PENDENTE');
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 11).PROD_SALDO, 20);
+    assert.equal(db.prepare('SELECT status FROM sessoes_inventario WHERE id = ?').get(sessao).status, 'aberto');
+
+    // Simula a sincronização da venda pendente para o Digifarma.
+    mock.vendas.push({
+      VENDA_NOTA_ID: 601,
+      PRODUTO_ID: 11,
+      VENDA_DATA_HORA: vendaQuando,
+      QTD: 3,
+      CANCELADO: 'N',
+      CAIXA_ID: 1
+    });
+    db.prepare(`
+      UPDATE sales SET digifarma_sync_status = 'SINCRONIZADO', digifarma_venda_id = 601 WHERE id = 'bel_pend_1'
+    `).run();
+
+    const statusPosSync = await requisitar(base, 'GET', '/status');
+    assert.equal(statusPosSync.data.items[0].vendas_digifarma, 4);
+    assert.equal(statusPosSync.data.items[0].vendas_belinha_pendentes, 0);
+    assert.equal(statusPosSync.data.items[0].quantidade_vendida, 4); // sem duplicar!
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 11).PROD_SALDO, 6); // 10 contados - 4 vendidos
+  });
+
+  it('fallback offline de /status inclui vendas locais do BelinhaPDV', async () => {
+    const sessao = await iniciarSessao(base, true);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7890000000010', quantidade: 10 });
+
+    const bipDate = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    db.prepare('UPDATE itens_inventariados SET data_hora_bip = ?, data_hora_ultimo_bip = ? WHERE sessao_id = ?')
+      .run(bipDate.toISOString(), bipDate.toISOString(), sessao);
+
+    mock.offline = true;
+    const status = await requisitar(base, 'GET', '/status');
+    mock.offline = false;
+
+    assert.equal(status.status, 200);
+    assert.equal(status.data.vendas_fonte, 'local-fallback');
+    assert.equal(status.data.items[0].quantidade_vendida, 2);
+
+    await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
   });
 });

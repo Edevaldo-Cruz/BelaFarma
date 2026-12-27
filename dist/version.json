@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "f416f4c",
-  "commitMessage": "Merge pull request #57 from Edevaldo-Cruz/muse/pdv-estoque-negativo",
-  "buildTime": "22/12/2026, 17:31:28",
+  "commitHash": "c3461f9",
+  "commitMessage": "build(frontend): atualiza dist apos merge da PR #57 (PDV estoque negativo)",
+  "buildTime": "27/12/2026, 08:18:03",
   "recentCommits": [
+    {
+      "hash": "c3461f9",
+      "date": "22/12/2026",
+      "message": "build(frontend): atualiza dist apos merge da PR #57 (PDV estoque negativo)"
+    },
     {
       "hash": "f416f4c",
       "date": "22/12/2026",
@@ -98,11 +103,6 @@
       "hash": "e9420de",
       "date": "17/12/2026",
       "message": "fix(whatsapp): corrige EBUSY ao limpar sessao secundaria no Docker, QR base64 e botao Gerar QR"
-    },
-    {
-      "hash": "34ba8df",
-      "date": "17/12/2026",
-      "message": "build(frontend): atualiza dist com painel da Ponte Claudio (Configuracoes)"
     }
   ]
 }

@@ -11,6 +11,8 @@ interface InventoryItem {
   descricao: string;
   quantidade_contada: number;
   quantidade_vendida: number;
+  vendas_digifarma?: number;
+  vendas_belinha_pendentes?: number;
   data_hora_bip: string;
   data_hora_ultimo_bip?: string;
 }
@@ -20,6 +22,8 @@ interface ReportItem {
   descricao: string;
   quantidade_contada: number;
   vendas_periodo: number;
+  vendas_digifarma?: number;
+  vendas_belinha_pendentes?: number;
   saldo_anterior?: number | null;
   estoque_corrigido: number | null;
   divergencia?: number | null;
@@ -143,6 +147,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
   const [itemParaExcluir, setItemParaExcluir] = useState<InventoryItem | null>(null);
   const [isResetting, setIsResetting] = useState(false);
+  const [pendenciasBelinhaTotal, setPendenciasBelinhaTotal] = useState(0);
   
   // Edição inline
   const [editingBarcode, setEditingBarcode] = useState<string | null>(null);
@@ -174,6 +179,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         const data = await res.json();
         if (data.active && data.session && data.session.id === session.id) {
           setItems(data.items);
+          setPendenciasBelinhaTotal(Number(data.pendencias_belinha_total) || 0);
         }
       } catch (err) {
         // Silencioso: a próxima atualização tenta de novo.
@@ -236,9 +242,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         if (data.active) {
           setSession(data.session);
           setItems(data.items);
+          setPendenciasBelinhaTotal(Number(data.pendencias_belinha_total) || 0);
         } else {
           setSession(null);
           setItems([]);
+          setPendenciasBelinhaTotal(0);
         }
       }
     } catch (err) {
@@ -655,7 +663,15 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   if (report) {
     return (
       <div className="flex flex-col gap-5 p-4 md:p-6 bg-slate-50 dark:bg-zinc-950 rounded-2xl min-h-screen">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+        {pendenciasBelinhaTotal > 0 && (
+        <div className="bg-orange-500/10 border border-orange-500/35 text-orange-800 dark:text-orange-300 px-4 py-3 rounded-2xl flex items-center gap-2.5 text-xs md:text-sm font-bold shadow-sm">
+          <AlertTriangle className="w-5 h-5 text-orange-500 shrink-0" />
+          <span>
+            Há {pendenciasBelinhaTotal} unidade(s) vendida(s) no BelinhaPDV ainda pendente(s) de sincronização com o Digifarma. Elas já aparecem na compensação abaixo (sem duplicar as já sincronizadas), mas sincronize o BelinhaPDV antes de finalizar para evitar baixa dupla no estoque.
+          </span>
+        </div>
+      )}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
               <Check className="w-6 h-6 text-green-500" /> Relatório de Sincronização do Inventário
@@ -738,7 +754,14 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                           <div className="text-xs text-slate-400 font-mono mt-0.5">{item.codigo_barras}</div>
                         </td>
                         <td className="p-4 text-center font-bold">{item.quantidade_contada}</td>
-                        <td className="p-4 text-center text-amber-600 font-bold">-{item.vendas_periodo}</td>
+                        <td className="p-4 text-center text-amber-600 font-bold" title={item.vendas_belinha_pendentes ? `Digifarma: ${item.vendas_digifarma || 0} | BelinhaPDV pendente: ${item.vendas_belinha_pendentes}` : undefined}>
+                          -{item.vendas_periodo}
+                          {(item.vendas_belinha_pendentes || 0) > 0 && (
+                            <div className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">
+                              +{item.vendas_belinha_pendentes} pend. Belinha
+                            </div>
+                          )}
+                        </td>
                         <td className="p-4 text-center">{item.saldo_anterior === null || item.saldo_anterior === undefined ? '—' : item.saldo_anterior}</td>
                         <td className="p-4 text-center text-green-600 dark:text-green-400 font-bold text-base bg-green-50/20 dark:bg-green-500/5">
                           {item.estoque_corrigido === null || item.estoque_corrigido === undefined ? '—' : item.estoque_corrigido}
@@ -924,6 +947,14 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </span>
         </div>
       )}
+      {pendenciasBelinhaTotal > 0 && (
+        <div className="bg-orange-500/10 border border-orange-500/35 text-orange-800 dark:text-orange-300 px-4 py-3 rounded-2xl flex items-center gap-2.5 text-xs md:text-sm font-bold shadow-sm">
+          <AlertTriangle className="w-5 h-5 text-orange-500 shrink-0" />
+          <span>
+            Há {pendenciasBelinhaTotal} unidade(s) vendida(s) no BelinhaPDV ainda pendente(s) de sincronização com o Digifarma. Elas já aparecem na compensação abaixo (sem duplicar as já sincronizadas), mas sincronize o BelinhaPDV antes de finalizar para evitar baixa dupla no estoque.
+          </span>
+        </div>
+      )}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-green-50 dark:bg-green-500/10 rounded-xl flex items-center justify-center text-green-500 animate-pulse">
@@ -1100,8 +1131,20 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                       )}
                     </td>
                     <td className="p-4 text-center font-bold text-amber-600">
-                      <span className="flex items-center justify-center gap-1">
-                        <ShoppingCart className="w-3.5 h-3.5" /> -{item.quantidade_vendida}
+                      <span
+                        className="flex flex-col items-center justify-center gap-0.5"
+                        title={(item.vendas_belinha_pendentes || 0) > 0
+                          ? `Digifarma: ${item.vendas_digifarma || 0} | BelinhaPDV pendente: ${item.vendas_belinha_pendentes}`
+                          : 'Vendas reais no Digifarma (já inclui vendas sincronizadas do BelinhaPDV)'}
+                      >
+                        <span className="flex items-center justify-center gap-1">
+                          <ShoppingCart className="w-3.5 h-3.5" /> -{item.quantidade_vendida}
+                        </span>
+                        {(item.vendas_belinha_pendentes || 0) > 0 && (
+                          <span className="text-[10px] font-semibold text-orange-600 dark:text-orange-400">
+                            ({item.vendas_belinha_pendentes} pend. Belinha)
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className="p-4 text-center text-xs text-slate-400 font-mono">
@@ -1281,8 +1324,13 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             <div className="text-sm text-slate-500 dark:text-zinc-400 flex flex-col gap-2">
               <p>Você está finalizando a contagem com a **loja aberta**.</p>
               <p className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl text-amber-700 dark:text-amber-300 font-medium">
-                <strong>Regra de Compensação:</strong> Quaisquer vendas efetuadas no PDV dos itens contados após o primeiro bip de cada item serão subtraídas da contagem final para evitar furos de estoque.
+                <strong>Regra de Compensação:</strong> Quaisquer vendas efetuadas no PDV (Digifarma e BelinhaPDV) dos itens contados após o primeiro bip de cada item serão subtraídas da contagem final para evitar furos de estoque.
               </p>
+              {pendenciasBelinhaTotal > 0 && session.modo_teste !== 1 && (
+                <p className="p-3 bg-orange-50 dark:bg-orange-950/25 border border-orange-200 dark:border-orange-900/40 rounded-xl text-orange-700 dark:text-orange-300 font-semibold">
+                  Atenção: há {pendenciasBelinhaTotal} unidade(s) do BelinhaPDV pendente(s) de sincronização com o Digifarma. Sincronize antes de finalizar para evitar baixa dupla no estoque.
+                </p>
+              )}
               {session.modo_teste === 1 ? (
                 <p className="font-bold text-amber-600">
                   Aviso: O Modo de Teste está ATIVO. Esta finalização apenas gerará o relatório e NÃO atualizará o saldo no Digifarma.

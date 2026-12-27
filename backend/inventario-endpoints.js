@@ -82,6 +82,29 @@ function colunaExiste(db, tabela, coluna) {
   return colunas.some(c => c.name === coluna);
 }
 
+function tabelaExiste(db, tabela) {
+  const row = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tabela);
+  return Boolean(row);
+}
+
+// Normaliza sale_date + sale_time (ou created_at) do BelinhaPDV para 'YYYY-MM-DD HH:mm:ss'
+// (relógio local da farmácia, mesmo formato de formatarDataFirebird).
+function normalizarTimestampVendaLocal(saleDate, saleTime, createdAt) {
+  const data = String(saleDate || '').trim();
+  const hora = String(saleTime || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+    const horaNorm = /^\d{2}:\d{2}(:\d{2})?$/.test(hora)
+      ? (hora.length === 5 ? `${hora}:00` : hora)
+      : '00:00:00';
+    return `${data} ${horaNorm}`;
+  }
+  const criado = String(createdAt || '').trim().replace('T', ' ');
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(criado)) {
+    return criado.slice(0, 19);
+  }
+  return '';
+}
+
 /**
  * Garante o schema do inventário (idempotente):
  * - cria tabelas se não existirem;
@@ -210,11 +233,164 @@ module.exports = function (db, deps = {}) {
     return session;
   }
 
-  // Soma das vendas reais no Digifarma após o primeiro bip de cada item.
-  // Retorna { porCodigo: Map, fonte: 'digifarma' | 'local-fallback' }.
+  // Consulta vendas locais do BelinhaPDV (sales/sale_items) após o primeiro bip
+  // de cada item, com blindagem contra duplicidade com o Digifarma:
+  // - Quando incluirSincronizadas === false (padrão com Digifarma online),
+  //   retorna APENAS vendas ainda não sincronizadas (PENDENTE/ERRO/FALHA e sem
+  //   digifarma_venda_id válido / ausente do conjunto retornado pelo Firebird).
+  // - Quando incluirSincronizadas === true (fallback offline em /status),
+  //   inclui todas as vendas locais não canceladas.
+  function vendasBelinhaLocais(items, opcoes = {}) {
+    const incluirSincronizadas = Boolean(opcoes.incluirSincronizadas);
+    const vendaNotaIdsNoDigifarma = opcoes.vendaNotaIdsNoDigifarma || new Set();
+    const produtoIdPorCodigo = opcoes.produtoIdPorCodigo || new Map();
+
+    const porCodigo = new Map(items.map(i => [i.codigo_barras, 0]));
+    const vendasPendentes = [];
+
+    if (items.length === 0 || !tabelaExiste(db, 'sales') || !tabelaExiste(db, 'sale_items')) {
+      return { porCodigo, vendasPendentes };
+    }
+
+    const bipPorCodigo = new Map(items.map(i => [
+      i.codigo_barras,
+      formatarDataFirebird(new Date(i.data_hora_bip))
+    ]));
+    const bipMaisAntigo = [...bipPorCodigo.values()].sort()[0];
+    const dataMaisAntiga = bipMaisAntigo.slice(0, 10);
+
+    // Mapeia product_id -> codigo_barras (via cache local e mapa opcional)
+    // para casar vendas do BelinhaPDV mesmo quando barcode estiver vazio.
+    const codigosPorProductId = new Map();
+    const registrarVinculoProdutoId = (prodId, codigoBarras) => {
+      const pid = String(prodId || '').trim();
+      const cb = String(codigoBarras || '').trim();
+      if (!pid || !cb || !porCodigo.has(cb)) return;
+      if (!codigosPorProductId.has(pid)) codigosPorProductId.set(pid, new Set());
+      codigosPorProductId.get(pid).add(cb);
+    };
+
+    for (const [cb, pid] of produtoIdPorCodigo.entries()) {
+      registrarVinculoProdutoId(pid, cb);
+    }
+
+    if (tabelaExiste(db, 'digifarma_products_cache')) {
+      const codigos = [...porCodigo.keys()];
+      for (let inicio = 0; inicio < codigos.length; inicio += 200) {
+        const lote = codigos.slice(inicio, inicio + 200);
+        const placeholders = lote.map(() => '?').join(', ');
+        const rows = db.prepare(`
+          SELECT codigo_barras, produto_id
+          FROM digifarma_products_cache
+          WHERE codigo_barras IN (${placeholders})
+        `).all(...lote);
+        for (const r of rows) {
+          registrarVinculoProdutoId(r.produto_id, r.codigo_barras);
+        }
+      }
+    }
+
+    const sCols = new Set(db.prepare('PRAGMA table_info(sales)').all().map(c => c.name));
+    const siCols = new Set(db.prepare('PRAGMA table_info(sale_items)').all().map(c => c.name));
+    const exprSyncStatus = sCols.has('digifarma_sync_status') ? 's.digifarma_sync_status' : "'PENDENTE'";
+    const exprVendaId = sCols.has('digifarma_venda_id') ? 's.digifarma_venda_id' : 'NULL';
+    const exprCreatedAt = sCols.has('created_at') ? 's.created_at' : 'NULL';
+    const exprIsCancelled = siCols.has('is_cancelled') ? 'COALESCE(si.is_cancelled, 0)' : '0';
+
+    const linhas = db.prepare(`
+      SELECT
+        si.id AS sale_item_id,
+        s.id AS sale_id,
+        s.sale_date,
+        s.sale_time,
+        ${exprCreatedAt} AS created_at,
+        ${exprSyncStatus} AS digifarma_sync_status,
+        ${exprVendaId} AS digifarma_venda_id,
+        si.barcode,
+        si.product_code,
+        si.quantity
+      FROM sale_items si
+      JOIN sales s ON si.sale_id = s.id
+      WHERE UPPER(COALESCE(s.status, 'CONCLUIDA')) NOT IN ('CANCELADA', 'CANCELADO')
+        AND ${exprIsCancelled} = 0
+        AND (
+          s.sale_date >= ?
+          OR (s.sale_date IS NULL AND ${exprCreatedAt} >= ?)
+        )
+    `).all(dataMaisAntiga, bipMaisAntigo);
+
+    const itensContabilizados = new Set();
+
+    for (const linha of linhas) {
+      if (itensContabilizados.has(linha.sale_item_id)) continue;
+
+      const syncStatus = String(linha.digifarma_sync_status || 'PENDENTE').trim().toUpperCase();
+      const digifarmaVendaId = Number(linha.digifarma_venda_id);
+      const temVendaIdValido = Number.isFinite(digifarmaVendaId) && digifarmaVendaId > 0;
+      const jaSincronizada = syncStatus === 'SINCRONIZADO' || temVendaIdValido ||
+        (temVendaIdValido && vendaNotaIdsNoDigifarma.has(digifarmaVendaId));
+
+      if (!incluirSincronizadas && jaSincronizada) {
+        continue;
+      }
+
+      const quando = normalizarTimestampVendaLocal(linha.sale_date, linha.sale_time, linha.created_at);
+      if (!quando) continue;
+
+      const barcode = String(linha.barcode || '').trim();
+      const productCode = String(linha.product_code || '').trim();
+
+      let codigoAlvo = null;
+      if (barcode && porCodigo.has(barcode)) {
+        codigoAlvo = barcode;
+      } else if (productCode && porCodigo.has(productCode)) {
+        codigoAlvo = productCode;
+      } else if (productCode && codigosPorProductId.has(productCode)) {
+        const candidatos = [...codigosPorProductId.get(productCode)];
+        if (candidatos.length === 1) {
+          codigoAlvo = candidatos[0];
+        }
+      }
+
+      if (!codigoAlvo) continue;
+      if (quando < bipPorCodigo.get(codigoAlvo)) continue;
+
+      const qtd = Number(linha.quantity) || 0;
+      if (qtd <= 0) continue;
+
+      itensContabilizados.add(linha.sale_item_id);
+      porCodigo.set(codigoAlvo, porCodigo.get(codigoAlvo) + qtd);
+
+      if (!jaSincronizada) {
+        vendasPendentes.push({
+          sale_id: linha.sale_id,
+          codigo_barras: codigoAlvo,
+          quantidade: qtd,
+          status_sync: syncStatus,
+          data_hora: quando
+        });
+      }
+    }
+
+    return { porCodigo, vendasPendentes };
+  }
+
+  // Soma das vendas reais no Digifarma após o primeiro bip de cada item,
+  // complementada pelas vendas do BelinhaPDV ainda não sincronizadas (sem duplicar).
+  // Retorna { porCodigo, porCodigoDigifarma, porCodigoBelinhaPendentes, vendasPendentes, fonte }.
   async function vendasDesdePrimeiroBip(session, items) {
     const porCodigo = new Map(items.map(i => [i.codigo_barras, 0]));
-    if (items.length === 0) return { porCodigo, fonte: 'digifarma' };
+    const porCodigoDigifarma = new Map(items.map(i => [i.codigo_barras, 0]));
+    const porCodigoBelinhaPendentes = new Map(items.map(i => [i.codigo_barras, 0]));
+    if (items.length === 0) {
+      return {
+        porCodigo,
+        porCodigoDigifarma,
+        porCodigoBelinhaPendentes,
+        vendasPendentes: [],
+        fonte: 'digifarma'
+      };
+    }
 
     try {
       const bipPorCodigo = new Map(items.map(i => [
@@ -223,13 +399,16 @@ module.exports = function (db, deps = {}) {
       ]));
       const bipMaisAntigo = [...bipPorCodigo.values()].sort()[0];
       const codigos = [...porCodigo.keys()];
+      const vendaNotaIdsNoDigifarma = new Set();
 
       // Consulta em lotes para não estourar o limite de parâmetros.
       for (let inicio = 0; inicio < codigos.length; inicio += 200) {
         const lote = codigos.slice(inicio, inicio + 200);
         const placeholders = lote.map(() => '?').join(', ');
         const linhas = await queryDigifarma(`
-          SELECT p.COD_BARRAS AS COD_BARRAS, v.VENDA_DATA_HORA AS VENDA_DATA_HORA,
+          SELECT v.VENDA_NOTA_ID AS VENDA_NOTA_ID,
+                 p.COD_BARRAS AS COD_BARRAS,
+                 v.VENDA_DATA_HORA AS VENDA_DATA_HORA,
                  COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS QTD
           FROM ITEM_VENDAS iv
           JOIN CAB_VENDAS v ON iv.VENDA_NOTA_ID = v.VENDA_NOTA_ID
@@ -238,19 +417,43 @@ module.exports = function (db, deps = {}) {
             AND v.CAIXA_ID > 0
             AND v.VENDA_DATA_HORA >= ?
             AND p.COD_BARRAS IN (${placeholders})
-          GROUP BY p.COD_BARRAS, v.VENDA_DATA_HORA
+          GROUP BY v.VENDA_NOTA_ID, p.COD_BARRAS, v.VENDA_DATA_HORA
         `, [bipMaisAntigo, ...lote]);
 
         for (const linha of linhas || []) {
+          if (linha.VENDA_NOTA_ID !== undefined && linha.VENDA_NOTA_ID !== null) {
+            vendaNotaIdsNoDigifarma.add(Number(linha.VENDA_NOTA_ID));
+          }
           const codigo = String(linha.COD_BARRAS || '').trim();
           if (!porCodigo.has(codigo)) continue;
           const quando = normalizarTimestampFirebird(linha.VENDA_DATA_HORA);
           if (quando >= bipPorCodigo.get(codigo)) {
-            porCodigo.set(codigo, porCodigo.get(codigo) + (Number(linha.QTD) || 0));
+            const qtd = Number(linha.QTD) || 0;
+            porCodigoDigifarma.set(codigo, porCodigoDigifarma.get(codigo) + qtd);
+            porCodigo.set(codigo, porCodigo.get(codigo) + qtd);
           }
         }
       }
-      return { porCodigo, fonte: 'digifarma' };
+
+      // Complementa com vendas locais do BelinhaPDV ainda não sincronizadas no Digifarma.
+      const belinha = vendasBelinhaLocais(items, {
+        incluirSincronizadas: false,
+        vendaNotaIdsNoDigifarma
+      });
+      for (const [codigo, qtd] of belinha.porCodigo.entries()) {
+        if (qtd > 0) {
+          porCodigoBelinhaPendentes.set(codigo, qtd);
+          porCodigo.set(codigo, (porCodigo.get(codigo) || 0) + qtd);
+        }
+      }
+
+      return {
+        porCodigo,
+        porCodigoDigifarma,
+        porCodigoBelinhaPendentes,
+        vendasPendentes: belinha.vendasPendentes,
+        fonte: 'digifarma'
+      };
     } catch (e) {
       console.warn('[Inventário API] Vendas reais indisponíveis, usando fallback local:', e.message);
       for (const item of items) {
@@ -259,9 +462,23 @@ module.exports = function (db, deps = {}) {
           FROM vendas_durante_inventario
           WHERE sessao_id = ? AND codigo_barras = ?
         `).get(session.id, item.codigo_barras);
-        porCodigo.set(item.codigo_barras, row ? Number(row.total) || 0 : 0);
+        const total = row ? Number(row.total) || 0 : 0;
+        porCodigo.set(item.codigo_barras, total);
       }
-      return { porCodigo, fonte: 'local-fallback' };
+      const belinha = vendasBelinhaLocais(items, { incluirSincronizadas: true });
+      for (const [codigo, qtd] of belinha.porCodigo.entries()) {
+        if (qtd > 0) {
+          porCodigoBelinhaPendentes.set(codigo, qtd);
+          porCodigo.set(codigo, (porCodigo.get(codigo) || 0) + qtd);
+        }
+      }
+      return {
+        porCodigo,
+        porCodigoDigifarma,
+        porCodigoBelinhaPendentes,
+        vendasPendentes: belinha.vendasPendentes,
+        fonte: 'local-fallback'
+      };
     }
   }
 
@@ -280,17 +497,27 @@ module.exports = function (db, deps = {}) {
         ORDER BY datetime(COALESCE(data_hora_ultimo_bip, data_hora_bip)) DESC
       `).all(activeSession.id);
 
-      const { porCodigo, fonte } = await vendasDesdePrimeiroBip(activeSession, items);
+      const {
+        porCodigo,
+        porCodigoDigifarma,
+        porCodigoBelinhaPendentes,
+        vendasPendentes,
+        fonte
+      } = await vendasDesdePrimeiroBip(activeSession, items);
       const itemsWithSales = items.map(item => ({
         ...item,
-        quantidade_vendida: porCodigo.get(item.codigo_barras) || 0
+        quantidade_vendida: porCodigo.get(item.codigo_barras) || 0,
+        vendas_digifarma: porCodigoDigifarma.get(item.codigo_barras) || 0,
+        vendas_belinha_pendentes: porCodigoBelinhaPendentes.get(item.codigo_barras) || 0
       }));
+      const pendenciasBelinhaTotal = vendasPendentes.reduce((soma, v) => soma + (Number(v.quantidade) || 0), 0);
 
       res.json({
         active: true,
         session: activeSession,
         items: itemsWithSales,
-        vendas_fonte: fonte
+        vendas_fonte: fonte,
+        pendencias_belinha_total: pendenciasBelinhaTotal
       });
     } catch (err) {
       console.error('[Inventário API] Erro em /status:', err);
@@ -537,8 +764,27 @@ module.exports = function (db, deps = {}) {
       const reports = [];
       const falhas = [];
 
+      // No modo real, impede finalizar se houver vendas do BelinhaPDV ainda não
+      // sincronizadas no Digifarma para algum item contado: o sync posterior de
+      // vendas executa `PROD_SALDO = PROD_SALDO - qtd`, o que causaria baixa dupla.
+      if (!modoTeste) {
+        const belinhaCheck = vendasBelinhaLocais(items, { incluirSincronizadas: false });
+        if (belinhaCheck.vendasPendentes.length > 0) {
+          const qtdVendas = new Set(belinhaCheck.vendasPendentes.map(v => v.sale_id)).size;
+          return res.status(409).json({
+            success: false,
+            code: 'BELINHA_SYNC_PENDENTE',
+            sessao_id,
+            error: `Existem ${qtdVendas} venda(s) do BelinhaPDV pendente(s) de sincronização com o Digifarma para itens desta contagem. Sincronize o BelinhaPDV antes de finalizar para evitar baixa dupla no estoque.`,
+            vendas_pendentes: belinhaCheck.vendasPendentes
+          });
+        }
+      }
+
       for (const item of items) {
         let totalVendido = 0;
+        let vendasDigifarmaItem = 0;
+        let vendasBelinhaPendItem = 0;
         let estoqueCorrigido = null;
         let saldoAnterior = item.saldo_anterior;
         let syncSuccess = false;
@@ -547,13 +793,17 @@ module.exports = function (db, deps = {}) {
 
         try {
           if (modoTeste) {
-            // Simulação: compensa com vendas reais se o Digifarma responder;
-            // saldo anterior vem do cache local. Nada é gravado.
+            // Simulação: compensa com vendas reais do Digifarma + pendentes do
+            // BelinhaPDV (sem duplicar as já sincronizadas). Nada é gravado.
             try {
-              const { porCodigo } = await vendasDesdePrimeiroBip(session, [item]);
-              totalVendido = porCodigo.get(item.codigo_barras) || 0;
+              const resVendas = await vendasDesdePrimeiroBip(session, [item]);
+              totalVendido = resVendas.porCodigo.get(item.codigo_barras) || 0;
+              vendasDigifarmaItem = resVendas.porCodigoDigifarma.get(item.codigo_barras) || 0;
+              vendasBelinhaPendItem = resVendas.porCodigoBelinhaPendentes.get(item.codigo_barras) || 0;
             } catch (e) {
               totalVendido = 0;
+              vendasDigifarmaItem = 0;
+              vendasBelinhaPendItem = 0;
             }
             if (saldoAnterior === null || saldoAnterior === undefined) {
               try {
@@ -585,6 +835,16 @@ module.exports = function (db, deps = {}) {
                 .run(saldoAnterior, item.id);
             }
 
+            // Revalida vendas pendentes também por produtoId (caso barcode estivesse vazio na venda local).
+            const belinhaItemCheck = vendasBelinhaLocais([item], {
+              incluirSincronizadas: false,
+              produtoIdPorCodigo: new Map([[item.codigo_barras, produtoId]])
+            });
+            if (belinhaItemCheck.vendasPendentes.length > 0) {
+              const ids = [...new Set(belinhaItemCheck.vendasPendentes.map(v => v.sale_id))].join(', ');
+              throw new Error(`Venda(s) do BelinhaPDV pendente(s) de sincronização para este produto (${ids}). Sincronize antes de finalizar para evitar baixa dupla.`);
+            }
+
             // 2. Vendas desde o PRIMEIRO bip (fuso explícito, caixa válido).
             const dataBipStr = formatarDataFirebird(new Date(item.data_hora_bip));
             const salesRealtime = await dbFirebird.query(`
@@ -599,6 +859,8 @@ module.exports = function (db, deps = {}) {
             totalVendido = salesRealtime && salesRealtime.length > 0
               ? Number(salesRealtime[0].TOTAL_VENDIDO_POS_BIP) || 0
               : 0;
+            vendasDigifarmaItem = totalVendido;
+            vendasBelinhaPendItem = 0;
 
             estoqueCorrigido = Math.max(0, item.quantidade_contada - totalVendido);
 
@@ -669,6 +931,8 @@ module.exports = function (db, deps = {}) {
           descricao: item.descricao,
           quantidade_contada: item.quantidade_contada,
           vendas_periodo: totalVendido,
+          vendas_digifarma: vendasDigifarmaItem,
+          vendas_belinha_pendentes: vendasBelinhaPendItem,
           saldo_anterior: saldoAnterior,
           estoque_corrigido: estoqueCorrigido,
           divergencia: (saldoAnterior === null || saldoAnterior === undefined || estoqueCorrigido === null)
@@ -1058,5 +1322,6 @@ module.exports = function (db, deps = {}) {
 module.exports.ensureInventarioSchema = ensureInventarioSchema;
 module.exports.formatarDataFirebird = formatarDataFirebird;
 module.exports.normalizarTimestampFirebird = normalizarTimestampFirebird;
+module.exports.normalizarTimestampVendaLocal = normalizarTimestampVendaLocal;
 module.exports.parseMoedaBR = parseMoedaBR;
 module.exports.validarQuantidadeBip = validarQuantidadeBip;
