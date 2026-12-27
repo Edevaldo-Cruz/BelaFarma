@@ -92,12 +92,20 @@ function criarMockDigifarma() {
     }
     if (sql.includes('SELECT PRODUTO_ID FROM PRODUTOS')) {
       return mock.produtos
-        .filter(p => p.COD_BARRAS === params[0] || p.PRODUTO === params[1])
+        .filter(p =>
+          params.includes(p.COD_BARRAS) ||
+          (p.COD_BARRAS_HOSPITALAR && params.includes(p.COD_BARRAS_HOSPITALAR)) ||
+          p.PRODUTO === params[params.length - 1]
+        )
         .map(p => ({ PRODUTO_ID: p.PRODUTO_ID }));
     }
     if (sql.includes('SELECT PRODUTO FROM PRODUTOS')) {
       return mock.produtos
-        .filter(p => p.COD_BARRAS === params[0] || p.PRODUTO_ID === params[1])
+        .filter(p =>
+          params.includes(p.COD_BARRAS) ||
+          (p.COD_BARRAS_HOSPITALAR && params.includes(p.COD_BARRAS_HOSPITALAR)) ||
+          params.includes(p.PRODUTO_ID)
+        )
         .map(p => ({ PRODUTO: p.PRODUTO }));
     }
     throw new Error(`SQL não mockado em queryDigifarma: ${sql.slice(0, 80)}`);
@@ -112,9 +120,12 @@ function criarMockDigifarma() {
       detach() {},
       async query(sql, params = []) {
         if (mock.offline) throw new Error('Servidor do Digifarma Offline ou Inacessível.');
-        if (sql.includes('SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS')) {
+        if (sql.includes('SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE')) {
           return mock.produtos
-            .filter(p => p.COD_BARRAS === params[0])
+            .filter(p =>
+              params.includes(p.COD_BARRAS) ||
+              (p.COD_BARRAS_HOSPITALAR && params.includes(p.COD_BARRAS_HOSPITALAR))
+            )
             .map(p => ({ PRODUTO_ID: p.PRODUTO_ID, PROD_SALDO: p.PROD_SALDO }));
         }
         if (sql.includes('TOTAL_VENDIDO_POS_BIP') || sql.includes('TOTAL_SAIDAS')) {
@@ -473,6 +484,43 @@ describe('contagem e compensação', () => {
     assert.equal(mock.produtos.find(p => p.COD_BARRAS === '7899095264182').PRODUTO.length <= 50, true);
 
     await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+  });
+
+  it('reconhece produto cadastrado por COD_BARRAS_HOSPITALAR e por variação de zeros à esquerda', async () => {
+    mock.produtos.push({
+      PRODUTO_ID: 30,
+      COD_BARRAS: '07896094912977',
+      COD_BARRAS_HOSPITALAR: '7896094999999',
+      PRODUTO: 'PRODUTO HOSPITALAR TESTE',
+      PROD_SALDO: 20,
+      PROD_PRVENDA: 15,
+      PROD_ATIVO: 'S'
+    });
+    const sessao = await iniciarSessao(base);
+
+    // Bipando sem o zero à esquerda (EAN-13 vs GTIN-14)
+    const bipZero = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7896094912977', quantidade: 12 });
+    assert.equal(bipZero.status, 200);
+    assert.equal(bipZero.data.item.isUnknown, false);
+    assert.equal(bipZero.data.item.descricao, 'PRODUTO HOSPITALAR TESTE');
+
+    // Bipando pelo código hospitalar
+    const bipHosp = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7896094999999', quantidade: 5 });
+    assert.equal(bipHosp.status, 200);
+    assert.equal(bipHosp.data.item.isUnknown, false);
+    assert.equal(bipHosp.data.item.descricao, 'PRODUTO HOSPITALAR TESTE');
+
+    // Tentar cadastrar pelo código hospitalar deve recusar como já existente
+    const dup = await requisitar(base, 'POST', '/produtos/cadastrar', {
+      sessao_id: sessao, codigo_barras: '7896094999999', descricao: 'DUPLICADO TESTE', preco: 10, estoque: 5
+    });
+    assert.equal(dup.status, 400);
+
+    // Remove segundo item para finalizar apenas o primeiro e validar o ajuste no PRODUTO_ID 30
+    await requisitar(base, 'DELETE', '/item', { sessao_id: sessao, codigo_barras: '7896094999999' });
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 30).PROD_SALDO, 12);
   });
 });
 

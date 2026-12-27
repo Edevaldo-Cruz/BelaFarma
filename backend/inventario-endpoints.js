@@ -65,6 +65,58 @@ function parseMoedaBR(valor) {
   return parseFloat(texto);
 }
 
+// Gera variações normalizadas de código de barras (remove espaços, trata zeros
+// à esquerda entre EAN-13/GTIN-14 e UPC-A) para localizar o mesmo produto no
+// Digifarma mesmo quando cadastrado com formato diferente ou em COD_BARRAS_HOSPITALAR.
+function buildBarcodeCandidates(codigoOuEan) {
+  const raw = String(codigoOuEan || '')
+    .replace(/[\r\n\t\x00-\x1F\x7F]/g, '')
+    .trim()
+    .replace(/\.0+$/, '');
+  const cleanNoSpaces = raw.replace(/\s+/g, '');
+  if (!raw && !cleanNoSpaces) {
+    return { raw: '', cleanNoSpaces: '', candidates: [] };
+  }
+  const set = new Set();
+  if (raw) set.add(raw);
+  if (cleanNoSpaces) set.add(cleanNoSpaces);
+  if (/^\d+$/.test(cleanNoSpaces)) {
+    const semZeros = cleanNoSpaces.replace(/^0+/, '');
+    if (semZeros) {
+      set.add(semZeros);
+      if (semZeros.length >= 6 && semZeros.length <= 13) {
+        set.add(semZeros.padStart(13, '0'));
+      }
+      if (semZeros.length >= 6 && semZeros.length <= 14) {
+        set.add(semZeros.padStart(14, '0'));
+      }
+    }
+    if (cleanNoSpaces.length === 14 && cleanNoSpaces.startsWith('0')) {
+      set.add(cleanNoSpaces.slice(1));
+    }
+  }
+  return { raw, cleanNoSpaces, candidates: Array.from(set).slice(0, 6) };
+}
+
+function montarCondicaoCodigoDigifarma(parsed, incluirProdutoId = false) {
+  const partes = [];
+  const params = [];
+  for (const bc of parsed.candidates) {
+    partes.push('COD_BARRAS = ?');
+    params.push(bc);
+    partes.push('COD_BARRAS_HOSPITALAR = ?');
+    params.push(bc);
+  }
+  if (incluirProdutoId && /^\d+$/.test(parsed.cleanNoSpaces)) {
+    const numVal = Number(parsed.cleanNoSpaces);
+    if (Number.isFinite(numVal) && numVal > 0 && numVal <= 2147483647) {
+      partes.push('PRODUTO_ID = ?');
+      params.push(numVal);
+    }
+  }
+  return { where: `(${partes.join(' OR ')})`, params };
+}
+
 // Quantidade de bip: padrão 1 quando omitida; rejeita zero, negativa e lixo.
 function validarQuantidadeBip(quantidade) {
   if (quantidade === undefined || quantidade === null || quantidade === '') {
@@ -874,36 +926,59 @@ module.exports = function (db, deps = {}) {
         return res.status(400).json({ error: validacao.erro });
       }
       const qtyToAdd = validacao.valor;
+      const barcodeParsed = buildBarcodeCandidates(codigo_barras);
+      const barcodeKey = barcodeParsed.cleanNoSpaces || String(codigo_barras).trim();
       let resolvedDesc = '';
 
       try {
-        const cachedProd = db.prepare('SELECT descricao FROM digifarma_products_cache WHERE codigo_barras = ? OR produto_id = ?').get(codigo_barras, codigo_barras);
-        if (cachedProd) resolvedDesc = cachedProd.descricao;
+        if (barcodeParsed.candidates.length > 0 && tabelaExiste(db, 'digifarma_products_cache')) {
+          const colsCache = new Set(db.prepare('PRAGMA table_info(digifarma_products_cache)').all().map(c => c.name));
+          const temHosp = colsCache.has('codigo_barras_hospitalar');
+          const ph = barcodeParsed.candidates.map(() => '?').join(', ');
+          const sqlCache = temHosp
+            ? `SELECT descricao FROM digifarma_products_cache WHERE codigo_barras IN (${ph}) OR codigo_barras_hospitalar IN (${ph}) OR produto_id IN (${ph}) LIMIT 1`
+            : `SELECT descricao FROM digifarma_products_cache WHERE codigo_barras IN (${ph}) OR produto_id IN (${ph}) LIMIT 1`;
+          const paramsCache = temHosp
+            ? [...barcodeParsed.candidates, ...barcodeParsed.candidates, ...barcodeParsed.candidates]
+            : [...barcodeParsed.candidates, ...barcodeParsed.candidates];
+          const cachedProd = db.prepare(sqlCache).get(...paramsCache);
+          if (cachedProd) resolvedDesc = cachedProd.descricao;
+        }
       } catch (e) {
-        console.warn(`[Inventário API] Falha ao consultar produto no cache local para EAN ${codigo_barras}:`, e.message);
+        console.warn(`[Inventário API] Falha ao consultar produto no cache local para EAN ${barcodeKey}:`, e.message);
       }
 
       if (!resolvedDesc) {
         try {
-          const isNumeric = /^\d+$/.test(codigo_barras);
-          const val = isNumeric ? parseInt(codigo_barras, 10) : NaN;
           let prodResult = [];
-          if (isNumeric && val <= 2147483647) {
+          const cond = montarCondicaoCodigoDigifarma(barcodeParsed, true);
+          try {
             prodResult = await queryDigifarma(
-              'SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO_ID = ?',
-              [codigo_barras, val]
+              `SELECT PRODUTO FROM PRODUTOS WHERE ${cond.where}`,
+              cond.params
             );
-          } else {
-            prodResult = await queryDigifarma(
-              'SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS = ?',
-              [codigo_barras]
-            );
+          } catch (hospErr) {
+            // Fallback caso o ambiente/mock não suporte COD_BARRAS_HOSPITALAR.
+            const ph = barcodeParsed.candidates.map(() => '?').join(', ');
+            const isNumeric = /^\d+$/.test(barcodeKey);
+            const val = isNumeric ? parseInt(barcodeKey, 10) : NaN;
+            if (isNumeric && val <= 2147483647) {
+              prodResult = await queryDigifarma(
+                `SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS IN (${ph}) OR PRODUTO_ID = ?`,
+                [...barcodeParsed.candidates, val]
+              );
+            } else {
+              prodResult = await queryDigifarma(
+                `SELECT PRODUTO FROM PRODUTOS WHERE COD_BARRAS IN (${ph})`,
+                barcodeParsed.candidates
+              );
+            }
           }
           if (prodResult && prodResult.length > 0) {
             resolvedDesc = prodResult[0].PRODUTO;
           }
         } catch (e) {
-          console.warn(`[Inventário API] Falha ao consultar produto no Digifarma para EAN ${codigo_barras}:`, e.message);
+          console.warn(`[Inventário API] Falha ao consultar produto no Digifarma para EAN ${barcodeKey}:`, e.message);
         }
       }
 
@@ -1123,12 +1198,29 @@ module.exports = function (db, deps = {}) {
             syncSuccess = true;
             dbErr = 'Simulado (Modo de Teste)';
           } else {
-            // 1. Localiza o produto: 0 = não encontrado; >1 = código duplicado.
-            const produtos = await dbFirebird.query(
-              'SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS = ?',
-              [item.codigo_barras]
-            );
-            if (!produtos || produtos.length === 0) {
+            // 1. Localiza o produto por COD_BARRAS, COD_BARRAS_HOSPITALAR ou variações
+            //    de zeros à esquerda: 0 = não encontrado; >1 = código duplicado.
+            const itemBarcodeParsed = buildBarcodeCandidates(item.codigo_barras);
+            const condItem = montarCondicaoCodigoDigifarma(itemBarcodeParsed, false);
+            let produtos = [];
+            try {
+              produtos = await dbFirebird.query(
+                `SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE ${condItem.where}`,
+                condItem.params
+              );
+            } catch (hospErr) {
+              produtos = await dbFirebird.query(
+                'SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS = ?',
+                [item.codigo_barras]
+              );
+            }
+            // Deduplica por PRODUTO_ID caso o mesmo produto case por dois campos.
+            const porId = new Map();
+            for (const p of produtos || []) {
+              porId.set(String(p.PRODUTO_ID), p);
+            }
+            produtos = [...porId.values()];
+            if (produtos.length === 0) {
               throw new Error('Produto não encontrado no Digifarma (código de barras sem cadastro).');
             }
             if (produtos.length > 1) {
@@ -1573,7 +1665,20 @@ module.exports = function (db, deps = {}) {
         });
       }
 
-      const checkExist = await queryDigifarma('SELECT PRODUTO_ID FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO = ?', [barcodeTrim, descUpper]);
+      const parsedCadastro = buildBarcodeCandidates(barcodeTrim);
+      const condCadastro = montarCondicaoCodigoDigifarma(parsedCadastro, false);
+      let checkExist = [];
+      try {
+        checkExist = await queryDigifarma(
+          `SELECT PRODUTO_ID FROM PRODUTOS WHERE ${condCadastro.where} OR PRODUTO = ?`,
+          [...condCadastro.params, descUpper]
+        );
+      } catch (hospErr) {
+        checkExist = await queryDigifarma(
+          'SELECT PRODUTO_ID FROM PRODUTOS WHERE COD_BARRAS = ? OR PRODUTO = ?',
+          [barcodeTrim, descUpper]
+        );
+      }
       if (checkExist && checkExist.length > 0) {
         return res.status(400).json({ error: 'Produto com este código de barras ou nome já existe no Digifarma.' });
       }
@@ -1903,3 +2008,4 @@ module.exports.montarDadosInventarioFiscal = montarDadosInventarioFiscal;
 module.exports.gerarArquivoSpedBlocoH = gerarArquivoSpedBlocoH;
 module.exports.gerarCsvInventarioFiscal = gerarCsvInventarioFiscal;
 module.exports.MOTIVOS_INVENTARIO_SPED = MOTIVOS_INVENTARIO_SPED;
+module.exports.buildBarcodeCandidates = buildBarcodeCandidates;
