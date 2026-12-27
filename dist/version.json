@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "c3461f9",
-  "commitMessage": "build(frontend): atualiza dist apos merge da PR #57 (PDV estoque negativo)",
-  "buildTime": "27/12/2026, 08:18:03",
+  "commitHash": "f94201d",
+  "commitMessage": "feat(inventario): considera vendas do BelinhaPDV sem duplicidade nem baixa dupla",
+  "buildTime": "27/12/2026, 08:36:25",
   "recentCommits": [
+    {
+      "hash": "f94201d",
+      "date": "27/12/2026",
+      "message": "feat(inventario): considera vendas do BelinhaPDV sem duplicidade nem baixa dupla"
+    },
     {
       "hash": "c3461f9",
       "date": "22/12/2026",
@@ -98,11 +103,6 @@
       "hash": "8489ad3",
       "date": "17/12/2026",
       "message": "build(frontend): atualiza dist com fix do QR Code do WhatsApp Secundario"
-    },
-    {
-      "hash": "e9420de",
-      "date": "17/12/2026",
-      "message": "fix(whatsapp): corrige EBUSY ao limpar sessao secundaria no Docker, QR base64 e botao Gerar QR"
     }
   ]
 }

@@ -105,6 +105,314 @@ function normalizarTimestampVendaLocal(saleDate, saleTime, createdAt) {
   return '';
 }
 
+// Motivos oficiais do registro H005 do SPED Fiscal (Guia Prático EFD ICMS/IPI)
+const MOTIVOS_INVENTARIO_SPED = {
+  '01': 'No final no período',
+  '02': 'Na mudança de forma de tributação da mercadoria (ICMS)',
+  '03': 'Na solicitação da baixa cadastral, paralisação temporária e outras situações',
+  '04': 'Na alteração de regime de pagamento - condição do contribuinte',
+  '05': 'Por determinação dos fiscos',
+  '06': 'Para controle das mercadorias sujeitas ao regime de substituição tributária - restituição/ressarcimento/complementação'
+};
+
+function round2(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function round3(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round((n + Number.EPSILON) * 1000) / 1000;
+}
+
+function somenteDigitos(valor) {
+  return String(valor || '').replace(/\D/g, '');
+}
+
+// Sanitiza texto para campo do arquivo SPED (pipe-delimited): remove '|',
+// quebras de linha e acentos básicos para máxima compatibilidade com o PVA.
+function sanitizarCampoSped(valor, maxLen = 120) {
+  const limpo = String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[|\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return maxLen > 0 ? limpo.slice(0, maxLen) : limpo;
+}
+
+function formatarDecimalSped(valor, casas = 2) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return (0).toFixed(casas).replace('.', ',');
+  return n.toFixed(casas).replace('.', ',');
+}
+
+// Converte 'YYYY-MM-DD' (ou ISO) para 'DDMMAAAA'.
+function formatarDataSped(dataStr) {
+  const m = String(dataStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '3112' + String(new Date().getFullYear());
+  return `${m[3]}${m[2]}${m[1]}`;
+}
+
+function normalizarDataRef(dataStr) {
+  const m = String(dataStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  return `${new Date().getFullYear()}-12-31`;
+}
+
+function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '01', escopo = 'estoque_completo', sessaoId = null, itens = [] }) {
+  const dataRefNorm = normalizarDataRef(dataReferencia);
+  const motivoNorm = MOTIVOS_INVENTARIO_SPED[motivo] ? motivo : '01';
+
+  const itensNormalizados = [];
+  let valorTotalCusto = 0;
+  let valorTotalVenda = 0;
+  let totalUnidades = 0;
+  let semNcm = 0;
+  let ncmInvalido = 0;
+  let semCusto = 0;
+  let semEan = 0;
+
+  for (const bruto of itens) {
+    const quantidade = round3(bruto.quantidade);
+    if (quantidade <= 0) continue;
+
+    const custoUnitario = round2(bruto.custo_unitario);
+    const precoVenda = round2(bruto.preco_venda);
+    const valorItemCusto = round2(quantidade * custoUnitario);
+    const valorItemVenda = round2(quantidade * precoVenda);
+    const ncm = somenteDigitos(bruto.ncm);
+    const cest = somenteDigitos(bruto.cest);
+    const ean = somenteDigitos(bruto.codigo_barras);
+    const unidade = sanitizarCampoSped(bruto.unidade || 'UND', 6).toUpperCase() || 'UND';
+    const codItem = sanitizarCampoSped(bruto.codigo_item || ean || bruto.descricao, 60);
+
+    const alertas = [];
+    if (!ncm) {
+      semNcm++;
+      alertas.push('SEM_NCM');
+    } else if (ncm.length !== 8) {
+      ncmInvalido++;
+      alertas.push('NCM_INVALIDO');
+    }
+    if (custoUnitario <= 0) {
+      semCusto++;
+      alertas.push('SEM_CUSTO');
+    }
+    if (!ean) {
+      semEan++;
+      alertas.push('SEM_EAN');
+    }
+
+    valorTotalCusto = round2(valorTotalCusto + valorItemCusto);
+    valorTotalVenda = round2(valorTotalVenda + valorItemVenda);
+    totalUnidades = round3(totalUnidades + quantidade);
+
+    itensNormalizados.push({
+      codigo_item: codItem,
+      codigo_barras: ean,
+      descricao: String(bruto.descricao || '').trim(),
+      unidade,
+      ncm,
+      cest,
+      quantidade,
+      custo_unitario: custoUnitario,
+      valor_total_custo: valorItemCusto,
+      preco_venda: precoVenda,
+      valor_total_venda: valorItemVenda,
+      origem_custo: bruto.origem_custo || (custoUnitario > 0 ? 'PROD_CMV' : 'SEM_CUSTO'),
+      origem_saldo: bruto.origem_saldo || (escopo === 'sessao' ? 'INVENTARIO_SESSAO' : 'DIGIFARMA'),
+      alertas
+    });
+  }
+
+  itensNormalizados.sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+
+  return {
+    empresa: {
+      cnpj: somenteDigitos(empresa.cnpj || ''),
+      razao_social: String(empresa.razao_social || 'BELA FARMA SUL LTDA').trim(),
+      nome_fantasia: String(empresa.nome_fantasia || '').trim(),
+      inscricao_estadual: somenteDigitos(empresa.inscricao_estadual || ''),
+      logradouro: String(empresa.logradouro || '').trim(),
+      numero: String(empresa.numero || '').trim(),
+      bairro: String(empresa.bairro || '').trim(),
+      municipio: String(empresa.municipio || '').trim(),
+      cod_municipio_ibge: somenteDigitos(empresa.cod_municipio_ibge || ''),
+      uf: String(empresa.uf || 'MG').trim().toUpperCase(),
+      cep: somenteDigitos(empresa.cep || ''),
+      regime_tributario: Number(empresa.regime_tributario) || 1,
+      contador_nome: String(empresa.contador_nome || '').trim(),
+      contador_crc: String(empresa.contador_crc || '').trim(),
+      contador_cnpj: somenteDigitos(empresa.contador_cnpj || '')
+    },
+    data_referencia: dataRefNorm,
+    motivo: motivoNorm,
+    motivo_descricao: MOTIVOS_INVENTARIO_SPED[motivoNorm],
+    escopo,
+    sessao_id: sessaoId,
+    gerado_em: new Date().toISOString(),
+    resumo: {
+      total_itens: itensNormalizados.length,
+      total_unidades: totalUnidades,
+      valor_total_custo: valorTotalCusto,
+      valor_total_venda: valorTotalVenda,
+      alertas: {
+        sem_ncm: semNcm,
+        ncm_invalido: ncmInvalido,
+        sem_custo: semCusto,
+        sem_ean: semEan
+      }
+    },
+    itens: itensNormalizados
+  };
+}
+
+// Gera arquivo TXT no layout oficial do SPED Fiscal (EFD ICMS/IPI) contendo:
+// - Bloco 0 (0000, 0001, 0005, 0190, 0200, 0990)
+// - Bloco H (H001, H005, H010, H990)
+// - Bloco 9 (9001, 9900, 9990, 9999)
+// Obs.: como o Bloco H normalmente é mesclado ao SPED mensal pelo escritório
+// contábil, todos os totalizadores são fechados e consistentes para importação/conferência.
+function gerarArquivoSpedBlocoH(dados) {
+  const emp = dados.empresa || {};
+  const dataSped = formatarDataSped(dados.data_referencia);
+  const anoRef = dados.data_referencia.slice(0, 4);
+  const dtIni = `0101${anoRef}`;
+  const dtFin = dataSped;
+  const indMovH = dados.itens.length > 0 ? '0' : '1';
+  const codPerfil = 'A';
+  const indAtiv = '1'; // 1 = Outros (comércio varejista)
+  const codVer = '019'; // Leiaute EFD ICMS/IPI vigente
+
+  const bloco0 = [
+    `|0000|${codVer}|0|${dtIni}|${dtFin}|${sanitizarCampoSped(emp.razao_social, 100)}|${emp.cnpj}|${''}|${sanitizarCampoSped(emp.uf, 2)}|${emp.inscricao_estadual}|${emp.cod_municipio_ibge}|${''}|${''}|${codPerfil}|${indAtiv}|`,
+    '|0001|0|',
+    `|0005|${sanitizarCampoSped(emp.nome_fantasia || emp.razao_social, 60)}|${emp.cep}|${sanitizarCampoSped(emp.logradouro, 60)}|${sanitizarCampoSped(emp.numero, 10)}||${sanitizarCampoSped(emp.bairro, 60)}||||`
+  ];
+
+  const unidades = new Set();
+  for (const item of dados.itens) {
+    unidades.add(item.unidade || 'UND');
+  }
+  if (unidades.size === 0) unidades.add('UND');
+  for (const und of [...unidades].sort()) {
+    const descUnd = und === 'CX' ? 'Caixa' : (und === 'FR' ? 'Frasco' : (und === 'KG' ? 'Quilograma' : 'Unidade'));
+    bloco0.push(`|0190|${und}|${descUnd}|`);
+  }
+
+  for (const item of dados.itens) {
+    // 0200: Tabela de Identificação do Item
+    const ncmCampo = item.ncm.length === 8 ? item.ncm : '';
+    const cestCampo = item.cest.length === 7 ? item.cest : '';
+    bloco0.push(
+      `|0200|${item.codigo_item}|${sanitizarCampoSped(item.descricao, 120)}|${item.codigo_barras}||${item.unidade}|00|${ncmCampo}|||${cestCampo}||||`
+    );
+  }
+  bloco0.push(`|0990|${bloco0.length + 1}|`);
+
+  const blocoH = [
+    `|H001|${indMovH}|`
+  ];
+  if (dados.itens.length > 0) {
+    blocoH.push(`|H005|${dataSped}|${formatarDecimalSped(dados.resumo.valor_total_custo, 2)}|${dados.motivo}|`);
+    for (const item of dados.itens) {
+      // H010: Inventário (IND_PROP = 0: item de propriedade do informante e em seu poder)
+      blocoH.push(
+        `|H010|${item.codigo_item}|${item.unidade}|${formatarDecimalSped(item.quantidade, 3)}|${formatarDecimalSped(item.custo_unitario, 2)}|${formatarDecimalSped(item.valor_total_custo, 2)}|0||||${formatarDecimalSped(item.valor_total_custo, 2)}|`
+      );
+    }
+  }
+  blocoH.push(`|H990|${blocoH.length + 1}|`);
+
+  const contagemPorRegistro = new Map();
+  for (const linha of [...bloco0, ...blocoH]) {
+    const reg = linha.split('|')[1];
+    contagemPorRegistro.set(reg, (contagemPorRegistro.get(reg) || 0) + 1);
+  }
+
+  // O bloco 9 conta todos os registros anteriores + os próprios 9001, 9900, 9990 e 9999.
+  const qtdRegistros9900 = contagemPorRegistro.size + 4; // 9001, 9900, 9990, 9999
+  const bloco9 = ['|9001|0|'];
+  for (const [reg, qtd] of contagemPorRegistro.entries()) {
+    bloco9.push(`|9900|${reg}|${qtd}|`);
+  }
+  bloco9.push('|9900|9001|1|');
+  bloco9.push(`|9900|9900|${qtdRegistros9900}|`);
+  bloco9.push('|9900|9990|1|');
+  bloco9.push('|9900|9999|1|');
+  bloco9.push(`|9990|${bloco9.length + 2}|`);
+
+  const totalLinhas = bloco0.length + blocoH.length + bloco9.length + 1;
+  bloco9.push(`|9999|${totalLinhas}|`);
+
+  return [...bloco0, ...blocoH, ...bloco9].join('\r\n') + '\r\n';
+}
+
+function escaparCsv(valor) {
+  const s = String(valor === undefined || valor === null ? '' : valor).replace(/"/g, '""');
+  return `"${s}"`;
+}
+
+// Gera planilha CSV fiscal (UTF-8 BOM, separador ';', vírgula decimal) para o contador.
+function gerarCsvInventarioFiscal(dados) {
+  const linhas = [
+    '\uFEFFData Referencia;Motivo;Codigo Interno;EAN;Descricao;Unidade;NCM;CEST;Quantidade;Custo Unitario (R$);Valor Total Custo (R$);Preco Venda Unit (R$);Valor Total Venda (R$);Origem Custo;Origem Saldo;Alertas'
+  ];
+
+  const fmtNum = (n, casas) => Number(n || 0).toFixed(casas).replace('.', ',');
+
+  for (const item of dados.itens) {
+    linhas.push([
+      escaparCsv(dados.data_referencia),
+      escaparCsv(`${dados.motivo} - ${dados.motivo_descricao}`),
+      escaparCsv(item.codigo_item),
+      escaparCsv(item.codigo_barras),
+      escaparCsv(item.descricao),
+      escaparCsv(item.unidade),
+      escaparCsv(item.ncm),
+      escaparCsv(item.cest),
+      escaparCsv(fmtNum(item.quantidade, 3)),
+      escaparCsv(fmtNum(item.custo_unitario, 2)),
+      escaparCsv(fmtNum(item.valor_total_custo, 2)),
+      escaparCsv(fmtNum(item.preco_venda, 2)),
+      escaparCsv(fmtNum(item.valor_total_venda, 2)),
+      escaparCsv(item.origem_custo),
+      escaparCsv(item.origem_saldo),
+      escaparCsv(item.alertas.join(', '))
+    ].join(';'));
+  }
+
+  linhas.push([
+    escaparCsv('TOTAL GERAL'),
+    escaparCsv(`${dados.resumo.total_itens} itens`),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv(fmtNum(dados.resumo.total_unidades, 3)),
+    escaparCsv(''),
+    escaparCsv(fmtNum(dados.resumo.valor_total_custo, 2)),
+    escaparCsv(''),
+    escaparCsv(fmtNum(dados.resumo.valor_total_venda, 2)),
+    escaparCsv(''),
+    escaparCsv(''),
+    escaparCsv('')
+  ].join(';'));
+
+  return linhas.join('\r\n') + '\r\n';
+}
+
+function columnSafeAdd(db, tabela, coluna, tipo) {
+  if (!colunaExiste(db, tabela, coluna)) {
+    db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${tipo}`);
+  }
+}
+
 /**
  * Garante o schema do inventário (idempotente):
  * - cria tabelas se não existirem;
@@ -150,13 +458,13 @@ function ensureInventarioSchema(db) {
   const colunasItem = [
     ['data_hora_ultimo_bip', 'TEXT'],
     ['saldo_anterior', 'REAL'],
+    ['vendas_periodo', 'REAL'],
+    ['estoque_corrigido', 'REAL'],
     ['sincronizado', 'INTEGER DEFAULT 0'],
     ['erro_sinc', 'TEXT']
   ];
   for (const [coluna, tipo] of colunasItem) {
-    if (!colunaExiste(db, 'itens_inventariados', coluna)) {
-      db.exec(`ALTER TABLE itens_inventariados ADD COLUMN ${coluna} ${tipo}`);
-    }
+    columnSafeAdd(db, 'itens_inventariados', coluna, tipo);
   }
   db.exec('UPDATE itens_inventariados SET data_hora_ultimo_bip = data_hora_bip WHERE data_hora_ultimo_bip IS NULL');
 
@@ -905,8 +1213,11 @@ module.exports = function (db, deps = {}) {
           console.error(`[Inventário API] Erro ao sincronizar item ${item.codigo_barras}:`, dbErr);
         }
 
-        db.prepare('UPDATE itens_inventariados SET sincronizado = ?, erro_sinc = ? WHERE id = ?')
-          .run(syncSuccess ? 1 : 0, syncSuccess ? null : dbErr, item.id);
+        db.prepare(`
+          UPDATE itens_inventariados
+          SET sincronizado = ?, erro_sinc = ?, vendas_periodo = ?, estoque_corrigido = ?
+          WHERE id = ?
+        `).run(syncSuccess ? 1 : 0, syncSuccess ? null : dbErr, totalVendido, estoqueCorrigido, item.id);
 
         if (!syncSuccess) {
           falhas.push({ codigo_barras: item.codigo_barras, descricao: item.descricao, erro: dbErr });
@@ -1316,6 +1627,265 @@ module.exports = function (db, deps = {}) {
     }
   });
 
+  // 14. Listar sessões de inventário (para exportar arquivos fiscais de sessões anteriores)
+  router.get('/sessoes', requireAdmin, (req, res) => {
+    try {
+      const sessoes = db.prepare(`
+        SELECT s.id, s.data_inicio, s.data_fim, s.status, s.modo_teste,
+               COUNT(i.id) AS total_itens
+        FROM sessoes_inventario s
+        LEFT JOIN itens_inventariados i ON i.sessao_id = s.id
+        GROUP BY s.id
+        ORDER BY datetime(s.data_inicio) DESC
+        LIMIT 30
+      `).all();
+      res.json({ success: true, sessoes });
+    } catch (err) {
+      console.error('[Inventário API] Erro ao listar sessões:', err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Helper para coletar os dados fiscais da empresa e dos itens do inventário anual.
+  async function carregarDadosFiscais({ escopo = 'estoque_completo', sessaoId = null, dataReferencia, motivo = '01' }) {
+    let empresa = {};
+    if (tabelaExiste(db, 'fiscal_settings')) {
+      try {
+        empresa = db.prepare("SELECT * FROM fiscal_settings WHERE id = 'primary'").get()
+          || db.prepare('SELECT * FROM fiscal_settings LIMIT 1').get()
+          || {};
+      } catch (e) {
+        empresa = {};
+      }
+    }
+
+    // Carrega mapa do cache local para complementar NCM/CEST/custo quando disponível.
+    const cachePorBarcode = new Map();
+    const cachePorProdId = new Map();
+    if (tabelaExiste(db, 'digifarma_products_cache')) {
+      const colsCache = new Set(db.prepare('PRAGMA table_info(digifarma_products_cache)').all().map(c => c.name));
+      const selCols = [
+        'codigo_barras', 'produto_id', 'descricao', 'estoque_atual', 'preco_venda',
+        colsCache.has('preco_custo') ? 'preco_custo' : '0 AS preco_custo',
+        colsCache.has('ncm') ? 'ncm' : "'' AS ncm",
+        colsCache.has('cest') ? 'cest' : "'' AS cest"
+      ].join(', ');
+      const rowsCache = db.prepare(`SELECT ${selCols} FROM digifarma_products_cache`).all();
+      for (const r of rowsCache) {
+        if (r.codigo_barras) cachePorBarcode.set(String(r.codigo_barras).trim(), r);
+        if (r.produto_id) cachePorProdId.set(String(r.produto_id).trim(), r);
+      }
+    }
+
+    let itensBrutos = [];
+
+    if (escopo === 'sessao') {
+      if (!sessaoId) {
+        const err = new Error('sessao_id é obrigatório para o escopo de sessão.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const session = db.prepare('SELECT * FROM sessoes_inventario WHERE id = ?').get(sessaoId);
+      if (!session) {
+        const err = new Error('Sessão de inventário não encontrada.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const rowsSessao = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? ORDER BY descricao ASC').all(sessaoId);
+
+      // Tenta enriquecer com dados fiscais do Digifarma (NCM/CEST/unidade/custo real).
+      const digiPorBarcode = new Map();
+      const codigos = rowsSessao.map(r => String(r.codigo_barras || '').trim()).filter(Boolean);
+      try {
+        for (let inicio = 0; inicio < codigos.length; inicio += 200) {
+          const lote = codigos.slice(inicio, inicio + 200);
+          const placeholders = lote.map(() => '?').join(', ');
+          const linhas = await queryDigifarma(`
+            SELECT PRODUTO_ID, COD_BARRAS, PRODUTO, PROD_UNIDADE, PROD_SALDO,
+                   PROD_PRVENDA, PROD_PRCOMPRA, VALOR_ULT_COMPRA, PROD_CMV, NCM, CEST
+            FROM PRODUTOS
+            WHERE COD_BARRAS IN (${placeholders})
+          `, lote);
+          for (const p of linhas || []) {
+            digiPorBarcode.set(String(p.COD_BARRAS || '').trim(), p);
+          }
+        }
+      } catch (e) {
+        console.warn('[Inventário Fiscal] Digifarma indisponível para enriquecimento de sessão; usando cache local:', e.message);
+      }
+
+      itensBrutos = rowsSessao.map(r => {
+        const cb = String(r.codigo_barras || '').trim();
+        const dg = digiPorBarcode.get(cb);
+        const ca = cachePorBarcode.get(cb) || (dg ? cachePorProdId.get(String(dg.PRODUTO_ID)) : null);
+        const cmv = dg ? Number(dg.PROD_CMV) || 0 : 0;
+        const ultCompra = dg ? Number(dg.VALOR_ULT_COMPRA) || 0 : 0;
+        const prCompra = dg ? Number(dg.PROD_PRCOMPRA) || 0 : 0;
+        const custoCache = ca ? Number(ca.preco_custo) || 0 : 0;
+
+        let custoUnit = 0;
+        let origemCusto = 'SEM_CUSTO';
+        if (cmv > 0) { custoUnit = cmv; origemCusto = 'PROD_CMV'; }
+        else if (ultCompra > 0) { custoUnit = ultCompra; origemCusto = 'VALOR_ULT_COMPRA'; }
+        else if (prCompra > 0) { custoUnit = prCompra; origemCusto = 'PROD_PRCOMPRA'; }
+        else if (custoCache > 0) { custoUnit = custoCache; origemCusto = 'CACHE_CUSTO'; }
+
+        const qtd = r.estoque_corrigido !== null && r.estoque_corrigido !== undefined
+          ? Number(r.estoque_corrigido)
+          : Number(r.quantidade_contada) || 0;
+
+        return {
+          codigo_item: dg ? String(dg.PRODUTO_ID) : (ca && ca.produto_id ? String(ca.produto_id) : cb),
+          codigo_barras: cb,
+          descricao: (dg && dg.PRODUTO) || r.descricao || (ca && ca.descricao) || '',
+          unidade: (dg && dg.PROD_UNIDADE) || 'UND',
+          ncm: (dg && dg.NCM) || (ca && ca.ncm) || '',
+          cest: (dg && dg.CEST) || (ca && ca.cest) || '',
+          quantidade: qtd,
+          custo_unitario: custoUnit,
+          preco_venda: (dg && Number(dg.PROD_PRVENDA)) || (ca && Number(ca.preco_venda)) || 0,
+          origem_custo: origemCusto,
+          origem_saldo: r.estoque_corrigido !== null && r.estoque_corrigido !== undefined ? 'INVENTARIO_FINALIZADO' : 'CONTAGEM_SESSAO'
+        };
+      });
+    } else {
+      // Escopo completo (padrão para entrega anual à Receita Federal / SEFAZ):
+      // busca todos os produtos ativos com PROD_SALDO > 0 no Digifarma.
+      try {
+        const produtos = await queryDigifarma(`
+          SELECT PRODUTO_ID, COD_BARRAS, PRODUTO, PROD_UNIDADE, PROD_SALDO,
+                 PROD_PRVENDA, PROD_PRCOMPRA, VALOR_ULT_COMPRA, PROD_CMV, NCM, CEST
+          FROM PRODUTOS
+          WHERE PROD_ATIVO = 'S' AND PROD_SALDO > 0
+        `);
+        itensBrutos = (produtos || []).map(p => {
+          const cb = String(p.COD_BARRAS || '').trim();
+          const ca = cachePorBarcode.get(cb) || cachePorProdId.get(String(p.PRODUTO_ID || '').trim());
+          const cmv = Number(p.PROD_CMV) || 0;
+          const ultCompra = Number(p.VALOR_ULT_COMPRA) || 0;
+          const prCompra = Number(p.PROD_PRCOMPRA) || 0;
+          const custoCache = ca ? Number(ca.preco_custo) || 0 : 0;
+
+          let custoUnit = 0;
+          let origemCusto = 'SEM_CUSTO';
+          if (cmv > 0) { custoUnit = cmv; origemCusto = 'PROD_CMV'; }
+          else if (ultCompra > 0) { custoUnit = ultCompra; origemCusto = 'VALOR_ULT_COMPRA'; }
+          else if (prCompra > 0) { custoUnit = prCompra; origemCusto = 'PROD_PRCOMPRA'; }
+          else if (custoCache > 0) { custoUnit = custoCache; origemCusto = 'CACHE_CUSTO'; }
+
+          return {
+            codigo_item: String(p.PRODUTO_ID || cb),
+            codigo_barras: cb,
+            descricao: String(p.PRODUTO || '').trim(),
+            unidade: String(p.PROD_UNIDADE || 'UND').trim(),
+            ncm: p.NCM || (ca && ca.ncm) || '',
+            cest: p.CEST || (ca && ca.cest) || '',
+            quantidade: Number(p.PROD_SALDO) || 0,
+            custo_unitario: custoUnit,
+            preco_venda: Number(p.PROD_PRVENDA) || (ca && Number(ca.preco_venda)) || 0,
+            origem_custo: origemCusto,
+            origem_saldo: 'DIGIFARMA_SALDO_ATUAL'
+          };
+        });
+      } catch (dgErr) {
+        // Fallback gracioso usando digifarma_products_cache se o Firebird estiver offline.
+        console.warn('[Inventário Fiscal] Digifarma indisponível para escopo completo; usando cache local:', dgErr.message);
+        itensBrutos = [...cachePorBarcode.values()]
+          .filter(ca => Number(ca.estoque_atual) > 0)
+          .map(ca => {
+            const custo = Number(ca.preco_custo) || 0;
+            return {
+              codigo_item: String(ca.produto_id || ca.codigo_barras),
+              codigo_barras: String(ca.codigo_barras || ''),
+              descricao: String(ca.descricao || ''),
+              unidade: 'UND',
+              ncm: ca.ncm || '',
+              cest: ca.cest || '',
+              quantidade: Number(ca.estoque_atual) || 0,
+              custo_unitario: custo,
+              preco_venda: Number(ca.preco_venda) || 0,
+              origem_custo: custo > 0 ? 'CACHE_CUSTO' : 'SEM_CUSTO',
+              origem_saldo: 'CACHE_LOCAL_FALLBACK'
+            };
+          });
+      }
+    }
+
+    return montarDadosInventarioFiscal({
+      empresa,
+      dataReferencia,
+      motivo,
+      escopo,
+      sessaoId,
+      itens: itensBrutos
+    });
+  }
+
+  // 15. Resumo/prévia fiscal antes de baixar (mostra totais e alertas de NCM/custo)
+  router.get('/fiscal/resumo', requireAdmin, async (req, res) => {
+    try {
+      const escopo = req.query.escopo === 'sessao' ? 'sessao' : 'estoque_completo';
+      const sessaoId = req.query.sessao_id ? String(req.query.sessao_id) : null;
+      const dataReferencia = req.query.data_referencia ? String(req.query.data_referencia) : `${new Date().getFullYear()}-12-31`;
+      const motivo = req.query.motivo ? String(req.query.motivo) : '01';
+
+      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo });
+      res.json({
+        success: true,
+        empresa: dados.empresa,
+        data_referencia: dados.data_referencia,
+        motivo: dados.motivo,
+        motivo_descricao: dados.motivo_descricao,
+        escopo: dados.escopo,
+        sessao_id: dados.sessao_id,
+        resumo: dados.resumo,
+        amostra_alertas: dados.itens.filter(i => i.alertas.length > 0).slice(0, 10)
+      });
+    } catch (err) {
+      const code = err.statusCode || 500;
+      console.error('[Inventário Fiscal] Erro em /fiscal/resumo:', err);
+      res.status(code).json({ success: false, error: err.message });
+    }
+  });
+
+  // 16. Exportar arquivos fiscais para Receita Federal / Contador (SPED Bloco H .txt, CSV, JSON p/ Livro PDF)
+  router.get('/fiscal/exportar', requireAdmin, async (req, res) => {
+    try {
+      const formato = String(req.query.formato || 'sped').toLowerCase();
+      const escopo = req.query.escopo === 'sessao' ? 'sessao' : 'estoque_completo';
+      const sessaoId = req.query.sessao_id ? String(req.query.sessao_id) : null;
+      const dataReferencia = req.query.data_referencia ? String(req.query.data_referencia) : `${new Date().getFullYear()}-12-31`;
+      const motivo = req.query.motivo ? String(req.query.motivo) : '01';
+
+      if (!['sped', 'csv', 'json'].includes(formato)) {
+        return res.status(400).json({ success: false, error: 'Formato inválido. Use sped, csv ou json.' });
+      }
+
+      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo });
+      const sufixo = escopo === 'sessao' && sessaoId ? `${dados.data_referencia}_${sessaoId}` : `${dados.data_referencia}_completo`;
+
+      if (formato === 'sped') {
+        const conteudo = gerarArquivoSpedBlocoH(dados);
+        res.setHeader('Content-Type', 'text/plain; charset=iso-8859-1');
+        res.setHeader('Content-Disposition', `attachment; filename="SPED_BlocoH_Inventario_${sufixo}.txt"`);
+        return res.send(conteudo);
+      }
+
+      if (formato === 'csv') {
+        const conteudo = gerarCsvInventarioFiscal(dados);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="Inventario_Fiscal_${sufixo}.csv"`);
+        return res.send(conteudo);
+      }
+
+      return res.json({ success: true, ...dados });
+    } catch (err) {
+      const code = err.statusCode || 500;
+      console.error('[Inventário Fiscal] Erro em /fiscal/exportar:', err);
+      res.status(code).json({ success: false, error: err.message });
+    }
+  });
+
   return router;
 };
 
@@ -1325,3 +1895,10 @@ module.exports.normalizarTimestampFirebird = normalizarTimestampFirebird;
 module.exports.normalizarTimestampVendaLocal = normalizarTimestampVendaLocal;
 module.exports.parseMoedaBR = parseMoedaBR;
 module.exports.validarQuantidadeBip = validarQuantidadeBip;
+module.exports.sanitizarCampoSped = sanitizarCampoSped;
+module.exports.formatarDecimalSped = formatarDecimalSped;
+module.exports.formatarDataSped = formatarDataSped;
+module.exports.montarDadosInventarioFiscal = montarDadosInventarioFiscal;
+module.exports.gerarArquivoSpedBlocoH = gerarArquivoSpedBlocoH;
+module.exports.gerarCsvInventarioFiscal = gerarCsvInventarioFiscal;
+module.exports.MOTIVOS_INVENTARIO_SPED = MOTIVOS_INVENTARIO_SPED;

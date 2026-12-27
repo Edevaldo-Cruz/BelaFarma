@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Barcode, ClipboardList, Check, RefreshCw, X, Play, 
-  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save
+  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save, FileText
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { useToast } from './ToastContext';
+import { InventoryFiscalExportModal } from './InventoryFiscalExportModal';
 
 interface InventoryItem {
   codigo_barras: string;
@@ -148,6 +149,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const [itemParaExcluir, setItemParaExcluir] = useState<InventoryItem | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   const [pendenciasBelinhaTotal, setPendenciasBelinhaTotal] = useState(0);
+  const [isFiscalExportOpen, setIsFiscalExportOpen] = useState(false);
   
   // Edição inline
   const [editingBarcode, setEditingBarcode] = useState<string | null>(null);
@@ -680,12 +682,20 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
               Estoque corrigido descontando as vendas que ocorreram no PDV durante a contagem.
             </p>
           </div>
-          <button
-            onClick={() => setReport(null)}
-            className="flex items-center gap-1.5 px-4 py-2.5 bg-red-500 text-white rounded-xl font-bold hover:bg-red-600 transition-all text-sm shadow-sm"
-          >
-            <Play className="w-4 h-4" /> Iniciar Novo Inventário
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setIsFiscalExportOpen(true)}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-800 dark:bg-zinc-700 text-white rounded-xl font-bold hover:bg-slate-900 dark:hover:bg-zinc-600 transition-all text-sm shadow-sm"
+            >
+              <FileText className="w-4 h-4" /> Arquivos Receita / SPED
+            </button>
+            <button
+              onClick={() => setReport(null)}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-red-500 text-white rounded-xl font-bold hover:bg-red-600 transition-all text-sm shadow-sm"
+            >
+              <Play className="w-4 h-4" /> Iniciar Novo Inventário
+            </button>
+          </div>
         </div>
 
         {/* Abas */}
@@ -860,6 +870,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             )}
           </div>
         )}
+        <InventoryFiscalExportModal
+          isOpen={isFiscalExportOpen}
+          onClose={() => setIsFiscalExportOpen(false)}
+          defaultSessaoId={finishedSessionId}
+        />
       </div>
     );
   }
@@ -927,8 +942,21 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                 </>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsFiscalExportOpen(true)}
+              className="w-full flex items-center justify-center gap-2 py-3.5 bg-slate-800 hover:bg-slate-900 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-white font-bold rounded-2xl transition-all text-sm shadow-sm"
+            >
+              <FileText className="w-4 h-4" /> Arquivos para Receita / SPED
+            </button>
           </div>
         </div>
+        <InventoryFiscalExportModal
+          isOpen={isFiscalExportOpen}
+          onClose={() => setIsFiscalExportOpen(false)}
+          defaultSessaoId={null}
+        />
       </div>
     );
   }

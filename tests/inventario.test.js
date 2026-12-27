@@ -17,7 +17,14 @@ const Database = backendRequire('better-sqlite3');
 const express = backendRequire('express');
 
 const criarRouterInventario = require('../backend/inventario-endpoints.js');
-const { formatarDataFirebird, parseMoedaBR, validarQuantidadeBip } = criarRouterInventario;
+const {
+  formatarDataFirebird,
+  parseMoedaBR,
+  validarQuantidadeBip,
+  montarDadosInventarioFiscal,
+  gerarArquivoSpedBlocoH,
+  gerarCsvInventarioFiscal
+} = criarRouterInventario;
 
 // ---------------------------------------------------------------------------
 // Mock do Digifarma
@@ -54,8 +61,14 @@ function criarMockDigifarma() {
       });
       return [];
     }
+    if (sql.includes("PROD_ATIVO = 'S' AND PROD_SALDO > 0")) {
+      return mock.produtos.filter(p => p.PROD_ATIVO === 'S' && Number(p.PROD_SALDO) > 0);
+    }
     if (sql.includes("PROD_ATIVO = 'S'")) {
       return mock.produtos.filter(p => p.PROD_ATIVO === 'S');
+    }
+    if (sql.includes('WHERE COD_BARRAS IN')) {
+      return mock.produtos.filter(p => params.includes(p.COD_BARRAS));
     }
     if (sql.includes('GROUP BY v.VENDA_NOTA_ID, p.COD_BARRAS') || sql.includes('GROUP BY p.COD_BARRAS')) {
       mock.sqlVendas.push(sql);
@@ -780,5 +793,187 @@ describe('integração BelinhaPDV sem duplicidade', () => {
     assert.equal(status.data.items[0].quantidade_vendida, 2);
 
     await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+  });
+});
+
+describe('arquivos fiscais (Receita / SPED Bloco H / CSV)', () => {
+  it('gerarArquivoSpedBlocoH fecha todos os totalizadores e sanitiza pipes/acentos', () => {
+    const dados = montarDadosInventarioFiscal({
+      empresa: {
+        cnpj: '47.378.578/0001-40',
+        razao_social: 'Bela Farma Sul Ltda',
+        nome_fantasia: 'Drogaria Bela Farma',
+        inscricao_estadual: '0041234560089',
+        municipio: 'JUIZ DE FORA',
+        cod_municipio_ibge: '3136702',
+        uf: 'MG',
+        cep: '36033-000',
+        logradouro: 'RUA PREVIDENCIARIOS',
+        numero: '100',
+        bairro: 'PREVIDENCIARIOS'
+      },
+      dataReferencia: '2026-12-31',
+      motivo: '01',
+      itens: [
+        {
+          codigo_item: '101',
+          codigo_barras: '7891111111111',
+          descricao: 'Dipirona | Sódiça 500mg',
+          unidade: 'CX',
+          ncm: '30049099',
+          cest: '1300400',
+          quantidade: 10,
+          custo_unitario: 4.5,
+          preco_venda: 12.9
+        },
+        {
+          codigo_item: '102',
+          codigo_barras: '7892222222222',
+          descricao: 'Produto Sem NCM e Sem Custo',
+          unidade: 'UND',
+          ncm: '',
+          cest: '',
+          quantidade: 2,
+          custo_unitario: 0,
+          preco_venda: 15
+        },
+        {
+          codigo_item: '103',
+          codigo_barras: '7893333333333',
+          descricao: 'Estoque Zero Ignorado',
+          unidade: 'UND',
+          ncm: '30049099',
+          cest: '',
+          quantidade: 0,
+          custo_unitario: 5,
+          preco_venda: 10
+        }
+      ]
+    });
+
+    assert.equal(dados.resumo.total_itens, 2);
+    assert.equal(dados.resumo.valor_total_custo, 45);
+    assert.equal(dados.resumo.alertas.sem_ncm, 1);
+    assert.equal(dados.resumo.alertas.sem_custo, 1);
+
+    const txt = gerarArquivoSpedBlocoH(dados);
+    const linhas = txt.trim().split('\r\n');
+
+    // Confere integridade de |9999|TOTAL|
+    const reg9999 = linhas[linhas.length - 1].split('|');
+    assert.equal(reg9999[1], '9999');
+    assert.equal(Number(reg9999[2]), linhas.length);
+
+    // Confere |0990| e |H990|
+    const idx0990 = linhas.findIndex(l => l.startsWith('|0990|'));
+    const idxH001 = linhas.findIndex(l => l.startsWith('|H001|'));
+    const idxH990 = linhas.findIndex(l => l.startsWith('|H990|'));
+    const idx9001 = linhas.findIndex(l => l.startsWith('|9001|'));
+    const idx9990 = linhas.findIndex(l => l.startsWith('|9990|'));
+    assert.equal(Number(linhas[idx0990].split('|')[2]), idx0990 + 1);
+    assert.equal(Number(linhas[idxH990].split('|')[2]), idxH990 - idxH001 + 1);
+    assert.equal(Number(linhas[idx9990].split('|')[2]), idx9990 - idx9001 + 2);
+
+    // Confere H005 com data DDMMAAAA e soma exata
+    const linhaH005 = linhas.find(l => l.startsWith('|H005|')).split('|');
+    assert.equal(linhaH005[2], '31122026');
+    assert.equal(linhaH005[3], '45,00');
+    assert.equal(linhaH005[4], '01');
+
+    // Nenhum campo com pipe extra ou acento na descrição 0200
+    const linha0200 = linhas.find(l => l.startsWith('|0200|101|'));
+    assert.ok(linha0200.includes('Dipirona Sodica 500mg'));
+
+    // CSV fiscal
+    const csv = gerarCsvInventarioFiscal(dados);
+    assert.ok(csv.startsWith('\uFEFFData Referencia;'));
+    assert.ok(csv.includes('30049099'));
+    assert.ok(csv.includes('"TOTAL GERAL"'));
+  });
+
+  it('endpoints /sessoes, /fiscal/resumo e /fiscal/exportar funcionam e exigem admin', async () => {
+    const db = criarBancoBase();
+    db.exec(`
+      CREATE TABLE fiscal_settings (
+        id TEXT PRIMARY KEY,
+        cnpj TEXT,
+        razao_social TEXT,
+        nome_fantasia TEXT,
+        inscricao_estadual TEXT,
+        municipio TEXT,
+        cod_municipio_ibge TEXT,
+        uf TEXT,
+        cep TEXT,
+        logradouro TEXT,
+        numero TEXT,
+        bairro TEXT
+      );
+      INSERT INTO fiscal_settings VALUES (
+        'primary', '47378578000140', 'BELA FARMA SUL LTDA', 'DROGARIA BELA FARMA',
+        '0041234560089', 'JUIZ DE FORA', '3136702', 'MG', '36033000',
+        'RUA PREVIDENCIARIOS', '100', 'PREVIDENCIARIOS'
+      );
+    `);
+
+    const mock = criarMockDigifarma();
+    mock.produtos.push({
+      PRODUTO_ID: 20, COD_BARRAS: '7890000000020', PRODUTO: 'LOSARTANA 50MG',
+      PROD_UNIDADE: 'CX', PROD_SALDO: 15, PROD_PRVENDA: 18, PROD_CMV: 6.2,
+      VALOR_ULT_COMPRA: 6.5, PROD_PRCOMPRA: 7, NCM: '30049099', CEST: '1300400', PROD_ATIVO: 'S'
+    });
+    mock.produtos.push({
+      PRODUTO_ID: 21, COD_BARRAS: '7890000000021', PRODUTO: 'ZERADO',
+      PROD_UNIDADE: 'UND', PROD_SALDO: 0, PROD_PRVENDA: 10, PROD_CMV: 5,
+      NCM: '30049099', CEST: '', PROD_ATIVO: 'S'
+    });
+
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      // Sem admin -> 403
+      const negado = await requisitar(base, 'GET', '/fiscal/resumo', undefined, false);
+      assert.equal(negado.status, 403);
+
+      // Escopo estoque completo (só saldo > 0 -> 1 item)
+      const resumo = await requisitar(base, 'GET', '/fiscal/resumo?escopo=estoque_completo&data_referencia=2026-12-31&motivo=01');
+      assert.equal(resumo.status, 200);
+      assert.equal(resumo.data.resumo.total_itens, 1);
+      assert.equal(resumo.data.resumo.valor_total_custo, 93); // 15 * 6.20
+
+      // Download SPED TXT
+      const resSped = await fetch(`${base}/fiscal/exportar?formato=sped&escopo=estoque_completo&data_referencia=2026-12-31&motivo=01`, {
+        headers: { 'x-admin': '1' }
+      });
+      assert.equal(resSped.status, 200);
+      const spedTxt = await resSped.text();
+      assert.ok(spedTxt.includes('|H005|31122026|93,00|01|'));
+      assert.ok(spedTxt.includes('|H010|20|CX|15,000|6,20|93,00|0||||93,00|'));
+
+      // Download CSV
+      const resCsv = await fetch(`${base}/fiscal/exportar?formato=csv&escopo=estoque_completo&data_referencia=2026-12-31&motivo=01`, {
+        headers: { 'x-admin': '1' }
+      });
+      assert.equal(resCsv.status, 200);
+      const csvTxt = await resCsv.text();
+      assert.ok(csvTxt.includes('LOSARTANA 50MG'));
+      assert.ok(csvTxt.includes('30049099'));
+
+      // Sessão finalizada e escopo=sessao + /sessoes
+      const sessao = await iniciarSessao(base);
+      await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7890000000020', quantidade: 12 });
+      const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      assert.equal(fim.status, 200);
+
+      const sessoesRes = await requisitar(base, 'GET', '/sessoes');
+      assert.equal(sessoesRes.status, 200);
+      assert.equal(sessoesRes.data.sessoes.length, 1);
+
+      const jsonSessao = await requisitar(base, 'GET', `/fiscal/exportar?formato=json&escopo=sessao&sessao_id=${sessao}&data_referencia=2026-12-31`);
+      assert.equal(jsonSessao.status, 200);
+      assert.equal(jsonSessao.data.itens.length, 1);
+      assert.equal(jsonSessao.data.itens[0].quantidade, 12);
+      assert.equal(jsonSessao.data.resumo.valor_total_custo, 74.4); // 12 * 6.20
+    } finally {
+      server.close();
+    }
   });
 });
