@@ -1467,7 +1467,7 @@ module.exports = function (db, deps = {}) {
           const h2Match = html.match(/<h2[^>]*class="[^"]*(?:font-medium|product|title)[^"]*"[^>]*>([\s\S]*?)<\/h2>/i)
                        || html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
           if (h2Match) {
-            const productName = h2Match[1].replace(/<[^>]+>/g, '').trim();
+            const productName = h2Match[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 50).trim();
             return res.json({ success: true, name: productName });
           }
         }
@@ -1490,7 +1490,7 @@ module.exports = function (db, deps = {}) {
               if (data.product.brands) {
                 productName = `${productName} (${data.product.brands})`;
               }
-              return res.json({ success: true, name: productName });
+              return res.json({ success: true, name: String(productName).replace(/\s+/g, ' ').trim().slice(0, 50).trim() });
             }
           }
         } catch (fonteErr) {
@@ -1518,7 +1518,8 @@ module.exports = function (db, deps = {}) {
       }
 
       const barcodeTrim = String(codigo_barras).trim();
-      const descUpper = String(descricao).trim().toUpperCase();
+      // Coluna PRODUTO no Firebird (Digifarma) é VARCHAR(50); evita erro SQL -303 (string right truncation).
+      const descUpper = String(descricao).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 50).trim();
       const valPrice = parseMoedaBR(preco);
       const valStock = estoque === undefined ? 0 : Number(estoque);
 

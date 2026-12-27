@@ -458,6 +458,22 @@ describe('contagem e compensação', () => {
     assert.equal(mock.updates.filter(u => u.produtoId === produtoNovo.PRODUTO_ID).length, 1);
     assert.equal(mock.produtos.find(p => p.COD_BARRAS === '789').PROD_SALDO, 10);
   });
+
+  it('cadastrar produto com descrição > 50 caracteres trunca para caber no Firebird (evita erro -303)', async () => {
+    const sessao = await iniciarSessao(base);
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7899095264182', quantidade: 15 });
+
+    const nomeLongo = 'Stomaliv 0,50g/g + 2,15g/g + 2,15g/g, envelope com 5g, sabor abacaxi, antiacido efervescente 98chx';
+    const cadastro = await requisitar(base, 'POST', '/produtos/cadastrar', {
+      sessao_id: sessao, codigo_barras: '7899095264182', descricao: nomeLongo,
+      preco: '0,00', estoque: 15
+    });
+    assert.equal(cadastro.status, 200);
+    assert.ok(cadastro.data.product.name.length <= 50);
+    assert.equal(mock.produtos.find(p => p.COD_BARRAS === '7899095264182').PRODUTO.length <= 50, true);
+
+    await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+  });
 });
 
 describe('modo de teste e cache', () => {

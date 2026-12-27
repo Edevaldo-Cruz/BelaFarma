@@ -484,7 +484,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             const lookupRes = await fetch(`/api/inventario/lookup?ean=${item.codigo_barras}`);
             const lookupData = await lookupRes.json();
             if (lookupRes.ok && lookupData.success && lookupData.name) {
-              setUnknownName(lookupData.name);
+              setUnknownName(String(lookupData.name).replace(/\s+/g, ' ').trim().slice(0, 50));
             }
           } catch (lookupErr) {
             console.error('Erro de lookup:', lookupErr);
@@ -1266,13 +1266,19 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             <div className="flex flex-col gap-3">
               {/* Descrição */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-slate-600 dark:text-zinc-300">Descrição do Produto:</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-600 dark:text-zinc-300">Descrição do Produto:</label>
+                  <span className={`text-[11px] font-bold ${unknownName.length >= 50 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+                    {unknownName.length}/50
+                  </span>
+                </div>
                 <input
                   type="text"
+                  maxLength={50}
                   className="px-4 py-2.5 bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-800 rounded-xl outline-none focus:border-red-500 font-bold text-slate-800 dark:text-white text-sm"
                   placeholder="Ex: Cimegripe 20 caps"
                   value={unknownName}
-                  onChange={(e) => setUnknownName(e.target.value)}
+                  onChange={(e) => setUnknownName(e.target.value.slice(0, 50))}
                   autoFocus
                 />
               </div>

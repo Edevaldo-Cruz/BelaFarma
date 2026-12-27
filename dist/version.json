@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "f94201d",
-  "commitMessage": "feat(inventario): considera vendas do BelinhaPDV sem duplicidade nem baixa dupla",
-  "buildTime": "27/12/2026, 08:36:25",
+  "commitHash": "7f73338",
+  "commitMessage": "feat(inventario): exportacao fiscal anual (SPED Bloco H, CSV e Livro Modelo 7)",
+  "buildTime": "27/12/2026, 08:51:41",
   "recentCommits": [
+    {
+      "hash": "7f73338",
+      "date": "27/12/2026",
+      "message": "feat(inventario): exportacao fiscal anual (SPED Bloco H, CSV e Livro Modelo 7)"
+    },
     {
       "hash": "f94201d",
       "date": "27/12/2026",
@@ -98,11 +103,6 @@
       "hash": "9906054",
       "date": "17/12/2026",
       "message": "feat(claudio): trava obrigatoria de estoque, variacao de emojis e long-polling (?waitMs) no inbox"
-    },
-    {
-      "hash": "8489ad3",
-      "date": "17/12/2026",
-      "message": "build(frontend): atualiza dist com fix do QR Code do WhatsApp Secundario"
     }
   ]
 }
