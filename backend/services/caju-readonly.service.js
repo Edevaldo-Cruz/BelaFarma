@@ -631,9 +631,24 @@ function createCajuReadonlyService(db, deps = {}) {
     return {
       regrasComerciais: {
         sotonBloqueada: true,
+        dpcCarrinhoPausado: true,
+        dpcCarrinhoPausaMotivo: 'Pausa de carrinho na DPC desde 19/12/2026 (atrasos > 15 dias). Cotar apenas para referência.',
         cotacaoAutomaticaDesativada: true,
         fluxoDiretoCotacaoECarrinho: true,
-        proibidoSemConfirmacao: ['limparCarrinho', 'finalizarPedido'],
+        portaisAtivosCotacao: ['ORIENTE', 'DISTRIMED', 'MG_MEDICAMENTOS', 'DIVIMED', 'PROFARMA', 'DPC'],
+        portaisAtivosCarrinho: ['ORIENTE', 'DISTRIMED', 'MG_MEDICAMENTOS', 'DIVIMED', 'PROFARMA'],
+        proibidoSemConfirmacao: ['limparCarrinho', 'finalizarPedido', 'removerOuReduzirLinhaCarrinho'],
+        minimosPortais: {
+          ORIENTE: 450,
+          MG_MEDICAMENTOS: 300,
+          DIVIMED: 300,
+          DPC_SEM_ST: 300,
+          DISTRIMED_POR_CATEGORIA: {
+            FARMA: 150,
+            DEDICADA_PERFUMARIA: 150,
+            FRALDAS: 150
+          }
+        },
         distrimedMinimosPorCategoria: {
           FARMA: 150,
           DEDICADA_PERFUMARIA: 150,

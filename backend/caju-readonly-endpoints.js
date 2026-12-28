@@ -6,14 +6,19 @@ const { createCajuDiretorService } = require('./services/caju-diretor.service');
 const { createCajuClaudioService } = require('./services/caju-claudio.service');
 const { createClaudioWhatsappBridgeService } = require('./services/claudio-whatsapp-bridge.service');
 const { createClaudioTrainingService } = require('./services/claudio-training.service');
+const { createCajuBelapedService } = require('./services/caju-belaped.service');
+const { buscarProdutosPedidos } = require('./services/belaped-produtos-pedidos.service');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada do Claudio — Issues #50, #52, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
+// Únicas rotas POST permitidas (escrita estritamente escopada — Issues #50, #52, #62, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
 const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/faltas-registrar',
   '/pedidos',
   '/whatsapp/outbox',
   '/atendimento/chamar-humano',
-  '/treinamento/responder'
+  '/treinamento/responder',
+  '/belaped/cotar',
+  '/belaped/carrinho/adicionar',
+  '/belaped/carrinhos/consultar'
 ]);
 
 /**
@@ -40,7 +45,7 @@ function criarMiddlewareAuthCaju(getToken = () => process.env.CAJU_READONLY_TOKE
     if (!isReadMethod && !isScopedWrite) {
       return res.status(405).json({
         sucesso: false,
-        erro: 'API do Caju é somente leitura (POST permitido apenas em /faltas-registrar e /pedidos).'
+        erro: 'Método não permitido. Esta API aceita GET/HEAD e apenas as rotas POST escopadas (sem limparCarrinho/finalizarPedido).'
       });
     }
 
@@ -75,6 +80,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const claudioService = deps.claudioService || createCajuClaudioService(db, deps);
   const whatsappBridge = deps.whatsappBridge || createClaudioWhatsappBridgeService(db, deps);
   const trainingService = deps.trainingService || createClaudioTrainingService(db, deps);
+  const belapedService = deps.belapedService || createCajuBelapedService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -89,8 +95,17 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/pedidos',
         'POST /api/caju/whatsapp/outbox',
         'POST /api/caju/atendimento/chamar-humano',
-        'POST /api/caju/treinamento/responder'
+        'POST /api/caju/treinamento/responder',
+        'POST /api/caju/belaped/cotar',
+        'POST /api/caju/belaped/carrinho/adicionar',
+        'POST /api/caju/belaped/carrinhos/consultar'
       ],
+      regrasBelaped: {
+        sotonBloqueada: true,
+        dpcCarrinhoPausado: true,
+        limparCarrinhoProibido: true,
+        finalizarPedidoProibido: true
+      },
       timestamp: new Date().toISOString(),
       geradoEm: new Date().toISOString(),
       fonte: 'belafarma_api_caju',
@@ -98,6 +113,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/health',
         'GET /api/caju/produtos-contexto?q=<termo>&eans=<ean1,ean2>&limit=50&force=false',
         'GET /api/caju/produtos-atendimento?q=<termo>&categoria=TODOS&apenasEmEstoque=true&apenasComImagem=false&priorizarBaixoGiro=true&maxVendas90d=&minEstoque=1&limit=30',
+        'GET /api/caju/produtos-pedidos?q=<termo>&dias=30&status=TODOS&distribuidora=&limit=50',
         'GET /api/caju/faltas-importantes?limit=40&minVendas90d=4&maxEstoque=0&categoria=TODOS',
         'GET /api/caju/pedidos-recentes?dias=14',
         'GET /api/caju/portais-regras',
@@ -113,6 +129,11 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'GET /api/caju/treinamento/pendentes?limit=10&incluirRefazer=true',
         'GET /api/caju/treinamento/media/:filename',
         'POST /api/caju/treinamento/responder',
+        'POST /api/caju/belaped/cotar',
+        'POST /api/caju/belaped/carrinho/adicionar',
+        'POST /api/caju/belaped/carrinhos/consultar',
+        'GET /api/caju/belaped/jobs?limit=20',
+        'GET /api/caju/belaped/jobs/:jobId',
         'POST /api/caju/whatsapp/outbox',
         'POST /api/caju/atendimento/chamar-humano',
         'POST /api/caju/faltas-registrar',
@@ -415,6 +436,92 @@ function createCajuReadonlyRouter(db, deps = {}) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('[CajuTraining] Erro em POST /treinamento/responder:', err.message);
       return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 17) Issue #62 — Busca unificada de produtos pedidos (pedidos, carrinhos e NFs)
+  router.get('/produtos-pedidos', (req, res) => {
+    try {
+      const dados = buscarProdutosPedidos(db, {
+        q: req.query.q || '',
+        dias: req.query.dias ?? 30,
+        status: req.query.status || 'TODOS',
+        distribuidora: req.query.distribuidora || '',
+        limit: Number(req.query.limit) || 50
+      });
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuBelaped] Erro em GET /produtos-pedidos:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 18) Issue #62 — Orquestração assíncrona dos 6 robôs BelaPed (cotar, consultar carrinhos e adicionar SEM limpar/finalizar)
+  router.post('/belaped/cotar', (req, res) => {
+    try {
+      const job = belapedService.iniciarCotacao(req.body || {});
+      return res.status(202).json({ sucesso: true, ...job });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuBelaped] Erro em POST /belaped/cotar:', err.message);
+      return res.status(status).json({
+        sucesso: false,
+        erro: err.message,
+        ...(err.detalhes ? { detalhes: err.detalhes } : {})
+      });
+    }
+  });
+
+  router.post('/belaped/carrinho/adicionar', (req, res) => {
+    try {
+      const job = belapedService.iniciarAdicaoCarrinho(req.body || {});
+      return res.status(202).json({ sucesso: true, ...job });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuBelaped] Erro em POST /belaped/carrinho/adicionar:', err.message);
+      return res.status(status).json({
+        sucesso: false,
+        erro: err.message,
+        ...(err.detalhes ? { detalhes: err.detalhes } : {})
+      });
+    }
+  });
+
+  router.post('/belaped/carrinhos/consultar', (req, res) => {
+    try {
+      const job = belapedService.iniciarConsultaCarrinhos(req.body || {});
+      return res.status(202).json({ sucesso: true, ...job });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuBelaped] Erro em POST /belaped/carrinhos/consultar:', err.message);
+      return res.status(status).json({
+        sucesso: false,
+        erro: err.message,
+        ...(err.detalhes ? { detalhes: err.detalhes } : {})
+      });
+    }
+  });
+
+  router.get('/belaped/jobs', (req, res) => {
+    try {
+      const dados = belapedService.listarJobs(req.query.limit || 20);
+      return res.json({ sucesso: true, ...dados });
+    } catch (err) {
+      console.error('[CajuBelaped] Erro em GET /belaped/jobs:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  router.get('/belaped/jobs/:jobId', (req, res) => {
+    try {
+      const job = belapedService.obterJob(req.params.jobId);
+      if (!job) {
+        return res.status(404).json({ sucesso: false, erro: 'Job BelaPed não encontrado.' });
+      }
+      return res.json({ sucesso: true, ...job });
+    } catch (err) {
+      console.error('[CajuBelaped] Erro em GET /belaped/jobs/:jobId:', err.message);
+      return res.status(500).json({ sucesso: false, erro: err.message });
     }
   });
 
