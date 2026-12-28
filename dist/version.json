@@ -1,9 +1,24 @@
 {
   "version": "1.2.6",
-  "commitHash": "42a3835",
-  "commitMessage": "fix(inventario): prioriza ativo e COD_BARRAS exato, bloqueia bip invalido e adiciona feedback de finalizacao",
-  "buildTime": "28/12/2026, 14:44:24",
+  "commitHash": "56474c1",
+  "commitMessage": "docs(belaped): padroniza pesquisa nos portais e resposta em tabelas para qualquer IA",
+  "buildTime": "28/12/2026, 16:03:24",
   "recentCommits": [
+    {
+      "hash": "56474c1",
+      "date": "28/12/2026",
+      "message": "docs(belaped): padroniza pesquisa nos portais e resposta em tabelas para qualquer IA"
+    },
+    {
+      "hash": "794713c",
+      "date": "28/12/2026",
+      "message": "fix(inventario): preenche FORNECEDOR_ID e campos padrao do Digifarma ao cadastrar produto"
+    },
+    {
+      "hash": "6e81e67",
+      "date": "28/12/2026",
+      "message": "feat(inventario): painel persistente de erros e botao Arquivos Receita/SPED na tela de contagem"
+    },
     {
       "hash": "42a3835",
       "date": "28/12/2026",
@@ -88,21 +103,6 @@
       "hash": "056bb78",
       "date": "18/12/2026",
       "message": "fix(ui): importa icone Bot em TopMenuBar e Sidebar + atualiza dist"
-    },
-    {
-      "hash": "ca8ad6d",
-      "date": "18/12/2026",
-      "message": "build(frontend): atualiza dist com Laboratorio de Treinamento do Claudio e selo Somente Leitura"
-    },
-    {
-      "hash": "fca515c",
-      "date": "18/12/2026",
-      "message": "feat(claudio-training): trava Somente Leitura no WhatsApp Principal, coleta 90d com fotos e Laboratorio de Treinamento"
-    },
-    {
-      "hash": "69a7c18",
-      "date": "18/12/2026",
-      "message": "build(frontend): atualiza dist com alerta global do Claudio + notificacao Windows"
     }
   ]
 }

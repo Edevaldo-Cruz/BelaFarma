@@ -32,6 +32,10 @@ interface FiscalResumoResponse {
     total_unidades: number;
     valor_total_custo: number;
     valor_total_venda: number;
+    total_excluidos?: number;
+    total_unidades_excluidas?: number;
+    valor_venda_excluidos?: number;
+    enriquecidos_auto?: number;
     alertas: {
       sem_ncm: number;
       ncm_invalido: number;
@@ -90,7 +94,8 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
   const [sessoes, setSessoes] = useState<SessaoResumo[]>([]);
   const [resumo, setResumo] = useState<FiscalResumoResponse | null>(null);
   const [isLoadingResumo, setIsLoadingResumo] = useState(false);
-  const [isExporting, setIsExporting] = useState<'sped' | 'csv' | 'pdf' | null>(null);
+  const [isExporting, setIsExporting] = useState<'sped' | 'csv' | 'csv_excluidos' | 'pdf' | null>(null);
+  const [somenteValidos, setSomenteValidos] = useState(true);
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -126,7 +131,8 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
       const params = new URLSearchParams({
         escopo,
         data_referencia: dataReferencia,
-        motivo
+        motivo,
+        somente_validos: somenteValidos ? '1' : '0'
       });
       if (escopo === 'sessao' && sessaoId) {
         params.set('sessao_id', sessaoId);
@@ -150,16 +156,17 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
   useEffect(() => {
     if (!isOpen) return;
     carregarResumo();
-  }, [isOpen, escopo, sessaoId, dataReferencia, motivo]);
+  }, [isOpen, escopo, sessaoId, dataReferencia, motivo, somenteValidos]);
 
   if (!isOpen) return null;
 
-  const buildParams = (formato: 'sped' | 'csv' | 'json') => {
+  const buildParams = (formato: 'sped' | 'csv' | 'csv_excluidos' | 'json') => {
     const params = new URLSearchParams({
       formato,
       escopo,
       data_referencia: dataReferencia,
-      motivo
+      motivo,
+      somente_validos: somenteValidos ? '1' : '0'
     });
     if (escopo === 'sessao' && sessaoId) {
       params.set('sessao_id', sessaoId);
@@ -167,7 +174,7 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
     return params.toString();
   };
 
-  const handleDownload = async (formato: 'sped' | 'csv') => {
+  const handleDownload = async (formato: 'sped' | 'csv' | 'csv_excluidos') => {
     if (escopo === 'sessao' && !sessaoId) {
       addToast('Selecione uma sessão de inventário antes de exportar.', 'warning');
       return;
@@ -187,7 +194,9 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
       link.href = url;
       link.download = formato === 'sped'
         ? `SPED_BlocoH_Inventario_${sufixo}.txt`
-        : `Inventario_Fiscal_${sufixo}.csv`;
+        : formato === 'csv_excluidos'
+          ? `Inventario_Itens_Removidos_Para_Correcao_${sufixo}.csv`
+          : `Inventario_Fiscal_${sufixo}.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -195,7 +204,9 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
       addToast(
         formato === 'sped'
           ? 'Arquivo SPED Fiscal (Bloco H) gerado com sucesso!'
-          : 'Planilha fiscal CSV gerada com sucesso!',
+          : formato === 'csv_excluidos'
+            ? 'Lista de itens removidos (para correção) baixada!'
+            : 'Planilha fiscal CSV gerada com sucesso!',
         'success'
       );
     } catch {
@@ -427,6 +438,17 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
               )}
             </select>
           )}
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-green-50 dark:bg-green-950/25 border border-green-200 dark:border-green-900/40 cursor-pointer text-xs text-green-900 dark:text-green-200">
+            <input
+              type="checkbox"
+              checked={somenteValidos}
+              onChange={(e) => setSomenteValidos(e.target.checked)}
+              className="mt-0.5 accent-green-600"
+            />
+            <span>
+              <strong>Remover automaticamente produtos com falta de dados</strong> (sem NCM, NCM inválido, sem custo unitário, sem código ou sem descrição) para evitar erro na Receita Federal / PVA do SPED.
+            </span>
+          </label>
         </div>
 
         {/* Resumo fiscal ao vivo */}
@@ -473,16 +495,45 @@ export const InventoryFiscalExportModal: React.FC<InventoryFiscalExportModalProp
                 <strong>Empresa:</strong> {resumo.empresa.razao_social} ({formatCnpj(resumo.empresa.cnpj)}) • IE: {resumo.empresa.inscricao_estadual || '—'}
               </div>
 
-              {totalAlertas > 0 ? (
-                <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-medium">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+              {(resumo.resumo.enriquecidos_auto || 0) > 0 && (
+                <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50 dark:bg-blue-950/25 border border-blue-200 dark:border-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-medium">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
-                    Atenção cadastral antes de enviar ao contador:{' '}
-                    <strong>{resumo.resumo.alertas.sem_ncm}</strong> sem NCM,{' '}
-                    <strong>{resumo.resumo.alertas.ncm_invalido}</strong> com NCM inválido,{' '}
-                    <strong>{resumo.resumo.alertas.sem_custo}</strong> sem custo unitário e{' '}
-                    <strong>{resumo.resumo.alertas.sem_ean}</strong> sem EAN.
+                    <strong>{resumo.resumo.enriquecidos_auto}</strong> item(ns) tiveram NCM ou custo completados automaticamente a partir do cadastro local, histórico de compras ou última NF de entrada.
                   </span>
+                </div>
+              )}
+
+              {totalAlertas > 0 ? (
+                <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-300 text-xs font-medium">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                    <span>
+                      {somenteValidos ? (
+                        <>
+                          <strong>{resumo.resumo.total_excluidos || 0}</strong> item(ns) com falta de informação foram <strong>removidos automaticamente</strong> do arquivo final ({resumo.resumo.alertas.sem_ncm} sem NCM, {resumo.resumo.alertas.ncm_invalido} NCM inválido, {resumo.resumo.alertas.sem_custo} sem custo).
+                        </>
+                      ) : (
+                        <>
+                          Atenção cadastral antes de enviar ao contador:{' '}
+                          <strong>{resumo.resumo.alertas.sem_ncm}</strong> sem NCM,{' '}
+                          <strong>{resumo.resumo.alertas.ncm_invalido}</strong> com NCM inválido,{' '}
+                          <strong>{resumo.resumo.alertas.sem_custo}</strong> sem custo unitário e{' '}
+                          <strong>{resumo.resumo.alertas.sem_ean}</strong> sem EAN.
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {somenteValidos && (resumo.resumo.total_excluidos || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDownload('csv_excluidos')}
+                      disabled={isExporting !== null}
+                      className="self-start px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold transition-all disabled:opacity-50"
+                    >
+                      {isExporting === 'csv_excluidos' ? 'Gerando...' : `Baixar lista dos ${resumo.resumo.total_excluidos} removidos (.csv)`}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 p-2 rounded-xl bg-green-50 dark:bg-green-950/25 border border-green-200 dark:border-green-900/40 text-green-700 dark:text-green-300 text-xs font-bold">

@@ -990,6 +990,28 @@ describe('arquivos fiscais (Receita / SPED Bloco H / CSV)', () => {
     assert.ok(csv.startsWith('\uFEFFData Referencia;'));
     assert.ok(csv.includes('30049099'));
     assert.ok(csv.includes('"TOTAL GERAL"'));
+
+    // Modo somenteValidos = true remove itens que dariam erro no PVA (SEM_NCM, NCM_INVALIDO, SEM_CUSTO)
+    const limpo = montarDadosInventarioFiscal({
+      empresa: { cnpj: '47378578000140', razao_social: 'Bela Farma Sul Ltda', uf: 'MG', inscricao_estadual: '0041234560089', cod_municipio_ibge: '3136702' },
+      dataReferencia: '2026-12-31',
+      motivo: '01',
+      somenteValidos: true,
+      itens: [
+        { codigo_item: '101', codigo_barras: '7891111111111', descricao: 'OK COM NCM E CUSTO', unidade: 'CX', ncm: '30049099', quantidade: 10, custo_unitario: 4.5, preco_venda: 12.9 },
+        { codigo_item: '102', codigo_barras: '7892222222222', descricao: 'SEM NCM', unidade: 'UND', ncm: '', quantidade: 2, custo_unitario: 5, preco_venda: 15 },
+        { codigo_item: '103', codigo_barras: '7893333333333', descricao: 'SEM CUSTO', unidade: 'UND', ncm: '30049099', quantidade: 3, custo_unitario: 0, preco_venda: 10 },
+        { codigo_item: '104', codigo_barras: '', descricao: 'VALIDO SEM EAN', unidade: 'UND', ncm: '30049099', quantidade: 1, custo_unitario: 8, preco_venda: 20 }
+      ]
+    });
+    assert.equal(limpo.resumo.total_itens, 2);
+    assert.equal(limpo.resumo.total_excluidos, 2);
+    assert.equal(limpo.resumo.valor_total_custo, 53); // (10*4.5) + (1*8)
+    const spedLimpo = gerarArquivoSpedBlocoH(limpo);
+    assert.ok(spedLimpo.includes('|H005|31122026|53,00|01|'));
+    assert.ok(!spedLimpo.includes('SEM NCM'));
+    assert.ok(!spedLimpo.includes('SEM CUSTO'));
+    assert.ok(spedLimpo.includes('VALIDO SEM EAN'));
   });
 
   it('endpoints /sessoes, /fiscal/resumo e /fiscal/exportar funcionam e exigem admin', async () => {

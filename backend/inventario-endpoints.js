@@ -214,14 +214,25 @@ function normalizarDataRef(dataStr) {
   return `${new Date().getFullYear()}-12-31`;
 }
 
-function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '01', escopo = 'estoque_completo', sessaoId = null, itens = [] }) {
+function montarDadosInventarioFiscal({
+  empresa = {},
+  dataReferencia,
+  motivo = '01',
+  escopo = 'estoque_completo',
+  sessaoId = null,
+  itens = [],
+  somenteValidos = false
+}) {
   const dataRefNorm = normalizarDataRef(dataReferencia);
   const motivoNorm = MOTIVOS_INVENTARIO_SPED[motivo] ? motivo : '01';
 
   const itensNormalizados = [];
+  const itensExcluidos = [];
   let valorTotalCusto = 0;
   let valorTotalVenda = 0;
   let totalUnidades = 0;
+  let totalUnidadesExcluidas = 0;
+  let valorVendaExcluidos = 0;
   let semNcm = 0;
   let ncmInvalido = 0;
   let semCusto = 0;
@@ -238,8 +249,9 @@ function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '0
     const ncm = somenteDigitos(bruto.ncm);
     const cest = somenteDigitos(bruto.cest);
     const ean = somenteDigitos(bruto.codigo_barras);
+    const descricao = String(bruto.descricao || '').trim();
     const unidade = sanitizarCampoSped(bruto.unidade || 'UND', 6).toUpperCase() || 'UND';
-    const codItem = sanitizarCampoSped(bruto.codigo_item || ean || bruto.descricao, 60);
+    const codItem = sanitizarCampoSped(bruto.codigo_item || ean || descricao, 60);
 
     const alertas = [];
     if (!ncm) {
@@ -257,15 +269,19 @@ function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '0
       semEan++;
       alertas.push('SEM_EAN');
     }
+    if (!descricao) {
+      alertas.push('SEM_DESCRICAO');
+    }
+    if (!codItem) {
+      alertas.push('SEM_CODIGO');
+    }
 
-    valorTotalCusto = round2(valorTotalCusto + valorItemCusto);
-    valorTotalVenda = round2(valorTotalVenda + valorItemVenda);
-    totalUnidades = round3(totalUnidades + quantidade);
-
-    itensNormalizados.push({
+    // Erros bloqueantes no SPED Fiscal / Receita (SEM_EAN não bloqueia no Bloco H).
+    const errosBloqueantes = alertas.filter(a => a !== 'SEM_EAN');
+    const registro = {
       codigo_item: codItem,
       codigo_barras: ean,
-      descricao: String(bruto.descricao || '').trim(),
+      descricao,
       unidade,
       ncm,
       cest,
@@ -277,10 +293,23 @@ function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '0
       origem_custo: bruto.origem_custo || (custoUnitario > 0 ? 'PROD_CMV' : 'SEM_CUSTO'),
       origem_saldo: bruto.origem_saldo || (escopo === 'sessao' ? 'INVENTARIO_SESSAO' : 'DIGIFARMA'),
       alertas
-    });
+    };
+
+    if (somenteValidos && errosBloqueantes.length > 0) {
+      totalUnidadesExcluidas = round3(totalUnidadesExcluidas + quantidade);
+      valorVendaExcluidos = round2(valorVendaExcluidos + valorItemVenda);
+      itensExcluidos.push(registro);
+      continue;
+    }
+
+    valorTotalCusto = round2(valorTotalCusto + valorItemCusto);
+    valorTotalVenda = round2(valorTotalVenda + valorItemVenda);
+    totalUnidades = round3(totalUnidades + quantidade);
+    itensNormalizados.push(registro);
   }
 
   itensNormalizados.sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+  itensExcluidos.sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
 
   return {
     empresa: {
@@ -305,12 +334,16 @@ function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '0
     motivo_descricao: MOTIVOS_INVENTARIO_SPED[motivoNorm],
     escopo,
     sessao_id: sessaoId,
+    somente_validos: somenteValidos,
     gerado_em: new Date().toISOString(),
     resumo: {
       total_itens: itensNormalizados.length,
       total_unidades: totalUnidades,
       valor_total_custo: valorTotalCusto,
       valor_total_venda: valorTotalVenda,
+      total_excluidos: itensExcluidos.length,
+      total_unidades_excluidas: totalUnidadesExcluidas,
+      valor_venda_excluidos: valorVendaExcluidos,
       alertas: {
         sem_ncm: semNcm,
         ncm_invalido: ncmInvalido,
@@ -318,7 +351,8 @@ function montarDadosInventarioFiscal({ empresa = {}, dataReferencia, motivo = '0
         sem_ean: semEan
       }
     },
-    itens: itensNormalizados
+    itens: itensNormalizados,
+    itens_excluidos: itensExcluidos
   };
 }
 
@@ -1880,7 +1914,7 @@ module.exports = function (db, deps = {}) {
   });
 
   // Helper para coletar os dados fiscais da empresa e dos itens do inventário anual.
-  async function carregarDadosFiscais({ escopo = 'estoque_completo', sessaoId = null, dataReferencia, motivo = '01' }) {
+  async function carregarDadosFiscais({ escopo = 'estoque_completo', sessaoId = null, dataReferencia, motivo = '01', somenteValidos = false }) {
     let empresa = {};
     if (tabelaExiste(db, 'fiscal_settings')) {
       try {
@@ -2044,14 +2078,145 @@ module.exports = function (db, deps = {}) {
       }
     }
 
-    return montarDadosInventarioFiscal({
+    // Enriquece automaticamente NCM, CEST e custo unitário faltantes usando
+    // fontes REAIS do próprio banco (products, compras_estoque_cache e invoice_items),
+    // sem inventar valores. Assim salvamos o máximo de itens válidos no arquivo fiscal.
+    const extraPorChave = new Map();
+    const registrarExtra = (chave, patch) => {
+      const k = String(chave || '').trim();
+      if (!k) return;
+      const atual = extraPorChave.get(k) || {};
+      if (!atual.ncm && somenteDigitos(patch.ncm).length === 8) atual.ncm = somenteDigitos(patch.ncm);
+      if (!atual.cest && somenteDigitos(patch.cest).length === 7) atual.cest = somenteDigitos(patch.cest);
+      if (!(atual.custo > 0) && Number(patch.custo) > 0) {
+        atual.custo = Number(patch.custo);
+        atual.origem_custo = patch.origem_custo;
+      }
+      extraPorChave.set(k, atual);
+    };
+
+    if (tabelaExiste(db, 'products')) {
+      try {
+        const cols = new Set(db.prepare('PRAGMA table_info(products)').all().map(c => c.name));
+        const rows = db.prepare(`
+          SELECT
+            ${cols.has('barcode') ? 'barcode' : "'' AS barcode"},
+            ${cols.has('code') ? 'code' : "'' AS code"},
+            ${cols.has('ncm') ? 'ncm' : "'' AS ncm"},
+            ${cols.has('cest') ? 'cest' : "'' AS cest"},
+            ${cols.has('cost_price') ? 'cost_price' : '0 AS cost_price'}
+          FROM products
+        `).all();
+        for (const r of rows) {
+          const patch = { ncm: r.ncm, cest: r.cest, custo: r.cost_price, origem_custo: 'PRODUCTS_COST' };
+          registrarExtra(r.barcode, patch);
+          registrarExtra(r.code, patch);
+        }
+      } catch (e) { /* ignora se schema diferente */ }
+    }
+
+    if (tabelaExiste(db, 'compras_estoque_cache')) {
+      try {
+        const cols = new Set(db.prepare('PRAGMA table_info(compras_estoque_cache)').all().map(c => c.name));
+        const rows = db.prepare(`
+          SELECT
+            ${cols.has('codigo_barras') ? 'codigo_barras' : "'' AS codigo_barras"},
+            ${cols.has('produto_id') ? 'produto_id' : "'' AS produto_id"},
+            ${cols.has('custo_unitario') ? 'custo_unitario' : '0 AS custo_unitario'},
+            ${cols.has('preco_unitario_ult_compra') ? 'preco_unitario_ult_compra' : '0 AS preco_unitario_ult_compra'}
+          FROM compras_estoque_cache
+        `).all();
+        for (const r of rows) {
+          const custo = Number(r.custo_unitario) > 0 ? Number(r.custo_unitario) : Number(r.preco_unitario_ult_compra) || 0;
+          const origem = Number(r.custo_unitario) > 0 ? 'COMPRAS_CUSTO' : 'COMPRAS_ULT_COMPRA';
+          const patch = { custo, origem_custo: origem };
+          registrarExtra(r.codigo_barras, patch);
+          registrarExtra(r.produto_id, patch);
+        }
+      } catch (e) { /* ignora se schema diferente */ }
+    }
+
+    if (tabelaExiste(db, 'invoice_items')) {
+      try {
+        const cols = new Set(db.prepare('PRAGMA table_info(invoice_items)').all().map(c => c.name));
+        const colCusto = cols.has('unit_cost') ? 'unit_cost' : (cols.has('unit_price') ? 'unit_price' : '0');
+        const rows = db.prepare(`
+          SELECT
+            ${cols.has('barcode') ? 'barcode' : "'' AS barcode"},
+            ${cols.has('product_code') ? 'product_code' : "'' AS product_code"},
+            ${cols.has('ncm') ? 'ncm' : "'' AS ncm"},
+            ${colCusto} AS custo
+          FROM invoice_items
+          ORDER BY rowid DESC
+        `).all();
+        for (const r of rows) {
+          const patch = { ncm: r.ncm, custo: r.custo, origem_custo: 'ULTIMA_NF_ENTRADA' };
+          registrarExtra(r.barcode, patch);
+          registrarExtra(r.product_code, patch);
+        }
+      } catch (e) { /* ignora se schema diferente */ }
+    }
+
+    let enriquecidosAuto = 0;
+    itensBrutos = itensBrutos.map(it => {
+      const cb = String(it.codigo_barras || '').trim();
+      const cid = String(it.codigo_item || '').trim();
+      const ex1 = extraPorChave.get(cb);
+      const ex2 = extraPorChave.get(cid);
+      const ncmAtual = somenteDigitos(it.ncm);
+      const cestAtual = somenteDigitos(it.cest);
+      let ncm = it.ncm;
+      let cest = it.cest;
+      let custo = Number(it.custo_unitario) || 0;
+      let origemCusto = it.origem_custo;
+      let mudou = false;
+
+      if (ncmAtual.length !== 8) {
+        const ncmExtra = (ex1 && ex1.ncm) || (ex2 && ex2.ncm) || '';
+        if (ncmExtra) {
+          ncm = ncmExtra;
+          mudou = true;
+        }
+      }
+      if (cestAtual.length !== 7) {
+        const cestExtra = (ex1 && ex1.cest) || (ex2 && ex2.cest) || '';
+        if (cestExtra) {
+          cest = cestExtra;
+        }
+      }
+      if (custo <= 0) {
+        if (ex1 && ex1.custo > 0) {
+          custo = ex1.custo;
+          origemCusto = ex1.origem_custo;
+          mudou = true;
+        } else if (ex2 && ex2.custo > 0) {
+          custo = ex2.custo;
+          origemCusto = ex2.origem_custo;
+          mudou = true;
+        }
+      }
+      if (mudou) enriquecidosAuto++;
+      return { ...it, ncm, cest, custo_unitario: custo, origem_custo: origemCusto };
+    });
+
+    const dadosFinal = montarDadosInventarioFiscal({
       empresa,
       dataReferencia,
       motivo,
       escopo,
       sessaoId,
-      itens: itensBrutos
+      itens: itensBrutos,
+      somenteValidos
     });
+    dadosFinal.resumo.enriquecidos_auto = enriquecidosAuto;
+    return dadosFinal;
+  }
+
+  function parseSomenteValidos(valor, padrao = true) {
+    if (valor === undefined || valor === null || valor === '') return padrao;
+    const s = String(valor).toLowerCase().trim();
+    if (['0', 'false', 'nao', 'no'].includes(s)) return false;
+    return true;
   }
 
   // 15. Resumo/prévia fiscal antes de baixar (mostra totais e alertas de NCM/custo)
@@ -2061,8 +2226,9 @@ module.exports = function (db, deps = {}) {
       const sessaoId = req.query.sessao_id ? String(req.query.sessao_id) : null;
       const dataReferencia = req.query.data_referencia ? String(req.query.data_referencia) : `${new Date().getFullYear()}-12-31`;
       const motivo = req.query.motivo ? String(req.query.motivo) : '01';
+      const somenteValidos = parseSomenteValidos(req.query.somente_validos, true);
 
-      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo });
+      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo, somenteValidos });
       res.json({
         success: true,
         empresa: dados.empresa,
@@ -2071,8 +2237,9 @@ module.exports = function (db, deps = {}) {
         motivo_descricao: dados.motivo_descricao,
         escopo: dados.escopo,
         sessao_id: dados.sessao_id,
+        somente_validos: dados.somente_validos,
         resumo: dados.resumo,
-        amostra_alertas: dados.itens.filter(i => i.alertas.length > 0).slice(0, 10)
+        amostra_alertas: (somenteValidos ? dados.itens_excluidos : dados.itens.filter(i => i.alertas.length > 0)).slice(0, 10)
       });
     } catch (err) {
       const code = err.statusCode || 500;
@@ -2089,18 +2256,37 @@ module.exports = function (db, deps = {}) {
       const sessaoId = req.query.sessao_id ? String(req.query.sessao_id) : null;
       const dataReferencia = req.query.data_referencia ? String(req.query.data_referencia) : `${new Date().getFullYear()}-12-31`;
       const motivo = req.query.motivo ? String(req.query.motivo) : '01';
+      const somenteValidos = parseSomenteValidos(req.query.somente_validos, true);
 
-      if (!['sped', 'csv', 'json'].includes(formato)) {
-        return res.status(400).json({ success: false, error: 'Formato inválido. Use sped, csv ou json.' });
+      if (!['sped', 'csv', 'csv_excluidos', 'json'].includes(formato)) {
+        return res.status(400).json({ success: false, error: 'Formato inválido. Use sped, csv, csv_excluidos ou json.' });
       }
 
-      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo });
+      const dados = await carregarDadosFiscais({ escopo, sessaoId, dataReferencia, motivo, somenteValidos });
       const sufixo = escopo === 'sessao' && sessaoId ? `${dados.data_referencia}_${sessaoId}` : `${dados.data_referencia}_completo`;
 
       if (formato === 'sped') {
         const conteudo = gerarArquivoSpedBlocoH(dados);
         res.setHeader('Content-Type', 'text/plain; charset=iso-8859-1');
         res.setHeader('Content-Disposition', `attachment; filename="SPED_BlocoH_Inventario_${sufixo}.txt"`);
+        return res.send(conteudo);
+      }
+
+      if (formato === 'csv_excluidos') {
+        const dadosExcluidos = {
+          ...dados,
+          itens: dados.itens_excluidos,
+          resumo: {
+            ...dados.resumo,
+            total_itens: dados.itens_excluidos.length,
+            total_unidades: dados.resumo.total_unidades_excluidas,
+            valor_total_custo: 0,
+            valor_total_venda: dados.resumo.valor_venda_excluidos
+          }
+        };
+        const conteudo = gerarCsvInventarioFiscal(dadosExcluidos);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="Inventario_Itens_Removidos_Para_Correcao_${sufixo}.csv"`);
         return res.send(conteudo);
       }
 
