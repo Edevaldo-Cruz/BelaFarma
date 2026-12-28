@@ -1720,12 +1720,24 @@ module.exports = function (db, deps = {}) {
       await queryDigifarma(`
         INSERT INTO PRODUTOS (
           PRODUTO_ID, PRODUTO, COD_BARRAS, PROD_PRVENDA, PROD_SALDO,
-          PROD_ATIVO, CATEGORIA_ID, TRIBUTACAO_ID, PADRAO_COMISSAO_ID,
-          PROD_UNIDADE, TIPO_PRECO
+          PROD_ATIVO, CATEGORIA_ID, FORNECEDOR_ID, TRIBUTACAO_ID, PADRAO_COMISSAO_ID,
+          PROD_UNIDADE, TIPO_PRECO,
+          PROD_PRCOMPRA, VALOR_ULT_COMPRA, PROD_CMV, PROD_ESTMINIMO,
+          MARGEM_LUCRO, DESCONTO_MAXIMO,
+          PSICOTROPICO, ANTIMICROBIANO, USO_CONTINUO,
+          TRIBUTACAO_MONOFASICA, CST_PIS, CST_COFINS,
+          PROMOCAO_VISTA, PROMOCAO_CONVENIO, ATUALIZAR_PRECO,
+          IAT, IPPT, SIGN
         ) VALUES (
           ?, ?, ?, ?, ?,
-          'S', 5, 1, 2,
-          'UND', 'M'
+          'S', 5, 232, 1, 2,
+          'UND', 'M',
+          0, 0, 0, 0,
+          0, 0,
+          'N', 'N', 'N',
+          'N', '01', '01',
+          'N', 'N', 'S',
+          'A', 'T', 'DIGIFARMA '
         )
       `, [newId, descUpper, barcodeTrim, valPrice, valStock]);
 
