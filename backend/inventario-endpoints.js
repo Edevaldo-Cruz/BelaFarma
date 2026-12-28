@@ -928,6 +928,11 @@ module.exports = function (db, deps = {}) {
       const qtyToAdd = validacao.valor;
       const barcodeParsed = buildBarcodeCandidates(codigo_barras);
       const barcodeKey = barcodeParsed.cleanNoSpaces || String(codigo_barras).trim();
+      if (!barcodeKey || barcodeKey.length > 14 || /[^0-9A-Za-z._-]/.test(barcodeKey)) {
+        return res.status(400).json({
+          error: `Código de barras inválido ("${barcodeKey}"). Use apenas código de até 14 caracteres (sem "*" ou símbolos).`
+        });
+      }
       let resolvedDesc = '';
 
       try {
@@ -1199,19 +1204,25 @@ module.exports = function (db, deps = {}) {
             dbErr = 'Simulado (Modo de Teste)';
           } else {
             // 1. Localiza o produto por COD_BARRAS, COD_BARRAS_HOSPITALAR ou variações
-            //    de zeros à esquerda: 0 = não encontrado; >1 = código duplicado.
-            const itemBarcodeParsed = buildBarcodeCandidates(item.codigo_barras);
+            //    de zeros à esquerda: prioriza ativo + match exato em COD_BARRAS para
+            //    evitar falso erro de duplicidade quando outro cadastro só tem o código
+            //    no campo hospitalar, com zeros à esquerda diferentes ou está inativo.
+            const itemBarcodeStr = String(item.codigo_barras || '').trim();
+            if (!itemBarcodeStr || itemBarcodeStr.length > 14 || /[^0-9A-Za-z._-]/.test(itemBarcodeStr)) {
+              throw new Error(`Código de barras inválido ("${itemBarcodeStr}"). Remova este item da contagem e bipe apenas o código correto.`);
+            }
+            const itemBarcodeParsed = buildBarcodeCandidates(itemBarcodeStr);
             const condItem = montarCondicaoCodigoDigifarma(itemBarcodeParsed, false);
             let produtos = [];
             try {
               produtos = await dbFirebird.query(
-                `SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE ${condItem.where}`,
+                `SELECT PRODUTO_ID, COD_BARRAS, PROD_ATIVO, PROD_SALDO FROM PRODUTOS WHERE ${condItem.where}`,
                 condItem.params
               );
             } catch (hospErr) {
               produtos = await dbFirebird.query(
                 'SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE COD_BARRAS = ?',
-                [item.codigo_barras]
+                [itemBarcodeStr]
               );
             }
             // Deduplica por PRODUTO_ID caso o mesmo produto case por dois campos.
@@ -1220,11 +1231,27 @@ module.exports = function (db, deps = {}) {
               porId.set(String(p.PRODUTO_ID), p);
             }
             produtos = [...porId.values()];
+
+            // Se houver mais de 1 candidato, filtra apenas ativos (PROD_ATIVO = 'S') se existir algum.
+            if (produtos.length > 1) {
+              const ativos = produtos.filter(p => String(p.PROD_ATIVO || 'S').trim().toUpperCase() === 'S');
+              if (ativos.length > 0) {
+                produtos = ativos;
+              }
+            }
+            // Se ainda houver mais de 1 ativo, prioriza match exato em COD_BARRAS.
+            if (produtos.length > 1) {
+              const exatos = produtos.filter(p => String(p.COD_BARRAS || '').trim() === itemBarcodeStr);
+              if (exatos.length === 1) {
+                produtos = exatos;
+              }
+            }
             if (produtos.length === 0) {
               throw new Error('Produto não encontrado no Digifarma (código de barras sem cadastro).');
             }
             if (produtos.length > 1) {
-              throw new Error(`Código de barras duplicado no Digifarma (${produtos.length} produtos). Corrija o cadastro antes de finalizar; nenhum dos saldos foi alterado.`);
+              const ids = produtos.map(p => p.PRODUTO_ID).join(', ');
+              throw new Error(`Código de barras duplicado no Digifarma (${produtos.length} produtos ativos: IDs ${ids}). Corrija o cadastro antes de finalizar; nenhum dos saldos foi alterado.`);
             }
             const produtoId = produtos[0].PRODUTO_ID;
             if (saldoAnterior === null || saldoAnterior === undefined) {

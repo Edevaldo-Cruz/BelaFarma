@@ -158,6 +158,10 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const [isResetting, setIsResetting] = useState(false);
   const [pendenciasBelinhaTotal, setPendenciasBelinhaTotal] = useState(0);
   const [isFiscalExportOpen, setIsFiscalExportOpen] = useState(false);
+  const [finalizeErrorModal, setFinalizeErrorModal] = useState<{
+    error: string;
+    falhas: Array<{ codigo_barras: string; descricao: string; erro: string }>;
+  } | null>(null);
 
   // Autocomplete por nome (igual ao PDV) na barra de bip
   const [searchResults, setSearchResults] = useState<SearchSuggestion[]>([]);
@@ -687,9 +691,10 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   };
 
   const handleFinalizeInventory = async () => {
-    if (!session) return;
+    if (!session || isFinalizing) return;
     const isTest = session.modo_teste === 1;
     setIsConfirmFinalizeOpen(false);
+    setFinalizeErrorModal(null);
     setIsFinalizing(true);
 
     try {
@@ -698,7 +703,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessao_id: session.id })
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = {
+          success: false,
+          error: `O servidor demorou para responder (HTTP ${res.status}). Recarregue a página (Ctrl+Shift+R) para conferir se a sessão já foi finalizada ou quantos itens ficaram pendentes.`
+        };
+      }
 
       if (res.ok && data.success) {
         setReport(data.relatorio);
@@ -715,18 +729,18 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         }
       } else {
         // Falha total ou parcial: a sessão continua aberta para nova
-        // tentativa. Mostra o erro de verdade e os itens que falharam.
+        // tentativa. Mostra modal clara com o erro e os itens que falharam.
         const falhas = Array.isArray(data.falhas) ? data.falhas : [];
-        addToast(`❌ ${data.error || 'Erro ao finalizar inventário.'}`, 'error');
-        if (falhas.length > 0) {
-          const resumo = falhas.slice(0, 3).map((f: any) => `${f.descricao}: ${f.erro}`).join(' | ');
-          addToast(`Itens não sincronizados: ${resumo}${falhas.length > 3 ? ` (+${falhas.length - 3} outros)` : ''}`, 'error');
-        }
+        const msg = data.error || 'Erro ao finalizar inventário.';
+        setFinalizeErrorModal({ error: msg, falhas });
+        addToast(`❌ ${msg}`, 'error');
         fetchSessionStatus();
       }
     } catch (err) {
       console.error(err);
-      addToast('❌ Erro de conexão ao finalizar contagem.', 'error');
+      const msg = 'Erro de conexão ou tempo esgotado ao finalizar contagem. Recarregue a página para verificar quantos itens já foram sincronizados.';
+      setFinalizeErrorModal({ error: msg, falhas: [] });
+      addToast(`❌ ${msg}`, 'error');
     } finally {
       setIsFinalizing(false);
     }
@@ -1093,9 +1107,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           
           <button
             onClick={() => setIsConfirmFinalizeOpen(true)}
-            className="px-5 py-2.5 bg-red-500 text-white rounded-xl font-bold hover:bg-red-600 shadow-md hover:shadow-lg transition-all text-sm flex items-center justify-center gap-2"
+            disabled={isFinalizing}
+            className="px-5 py-2.5 bg-red-500 text-white rounded-xl font-bold hover:bg-red-600 shadow-md hover:shadow-lg transition-all text-sm flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            <Check className="w-4 h-4" /> {session.modo_teste === 1 ? 'Finalizar Simulação' : 'Finalizar e Compensar'}
+            {isFinalizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            {isFinalizing ? 'Finalizando...' : session.modo_teste === 1 ? 'Finalizar Simulação' : 'Finalizar e Compensar'}
           </button>
         </div>
       </div>
@@ -1575,6 +1591,72 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                 className="px-5 py-2 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all text-sm flex items-center gap-1.5 shadow-sm"
               >
                 <X className="w-4 h-4" /> Remover
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Overlay de carregamento durante a finalização */}
+      {isFinalizing && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 max-w-md w-full rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center gap-4">
+            <Loader2 className="w-12 h-12 text-red-500 animate-spin" />
+            <h3 className="text-lg font-bold text-slate-800 dark:text-white">
+              {session.modo_teste === 1 ? 'Gerando simulação do inventário...' : 'Finalizando e sincronizando no Digifarma...'}
+            </h3>
+            <p className="text-xs md:text-sm text-slate-500 dark:text-zinc-400">
+              Aguarde e <strong>não feche esta aba</strong>. O sistema está conferindo as vendas e validando o saldo de <strong>{items.length}</strong> item(ns).
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de erros na finalização */}
+      {finalizeErrorModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 max-w-2xl w-full rounded-3xl p-6 shadow-2xl flex flex-col gap-4 max-h-[85vh]">
+            <div className="flex justify-between items-start border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <h3 className="text-base font-bold text-red-600 dark:text-red-400 flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 shrink-0" /> A sessão continua aberta — itens pendentes
+              </h3>
+              <button
+                onClick={() => setFinalizeErrorModal(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+                title="Fechar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-zinc-300">{finalizeErrorModal.error}</p>
+            {finalizeErrorModal.falhas.length > 0 && (
+              <div className="overflow-y-auto border border-slate-200 dark:border-zinc-800 rounded-2xl max-h-[45vh]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 dark:bg-zinc-800 sticky top-0">
+                    <tr className="text-slate-600 dark:text-zinc-300 font-bold uppercase">
+                      <th className="p-2.5 whitespace-nowrap">Código</th>
+                      <th className="p-2.5 whitespace-nowrap">Produto</th>
+                      <th className="p-2.5 whitespace-nowrap">Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
+                    {finalizeErrorModal.falhas.map((f, idx) => (
+                      <tr key={`${f.codigo_barras}-${idx}`}>
+                        <td className="p-2.5 font-mono whitespace-nowrap">{f.codigo_barras}</td>
+                        <td className="p-2.5 font-bold text-slate-800 dark:text-white">{f.descricao}</td>
+                        <td className="p-2.5 text-red-600 dark:text-red-400">{f.erro}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                onClick={() => setFinalizeErrorModal(null)}
+                className="px-5 py-2 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold text-sm"
+              >
+                Entendi
               </button>
             </div>
           </div>

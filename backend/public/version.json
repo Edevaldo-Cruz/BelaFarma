@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "75ee160",
-  "commitMessage": "fix(inventario): busca produto por COD_BARRAS_HOSPITALAR e variacoes de zeros a esquerda",
-  "buildTime": "27/12/2026, 09:46:43",
+  "commitHash": "6dc7244",
+  "commitMessage": "feat(inventario): pesquisa por nome com autocomplete igual ao PDV na barra de bip",
+  "buildTime": "28/12/2026, 14:18:53",
   "recentCommits": [
+    {
+      "hash": "6dc7244",
+      "date": "27/12/2026",
+      "message": "feat(inventario): pesquisa por nome com autocomplete igual ao PDV na barra de bip"
+    },
     {
       "hash": "75ee160",
       "date": "27/12/2026",
@@ -98,11 +103,6 @@
       "hash": "d3d724b",
       "date": "18/12/2026",
       "message": "feat(claudio): alerta global em toda a Belinha com som, notificacao do Windows e abertura direta no PDV"
-    },
-    {
-      "hash": "a9ff13f",
-      "date": "17/12/2026",
-      "message": "build(frontend): atualiza dist com banner vermelho de intervencao humana no PDV"
     }
   ]
 }

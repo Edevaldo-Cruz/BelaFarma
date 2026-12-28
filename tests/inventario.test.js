@@ -127,13 +127,19 @@ function criarMockDigifarma() {
       detach() {},
       async query(sql, params = []) {
         if (mock.offline) throw new Error('Servidor do Digifarma Offline ou Inacessível.');
-        if (sql.includes('SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE')) {
+        if (sql.includes('SELECT PRODUTO_ID, COD_BARRAS, PROD_ATIVO, PROD_SALDO FROM PRODUTOS WHERE') ||
+            sql.includes('SELECT PRODUTO_ID, PROD_SALDO FROM PRODUTOS WHERE')) {
           return mock.produtos
             .filter(p =>
               params.includes(p.COD_BARRAS) ||
               (p.COD_BARRAS_HOSPITALAR && params.includes(p.COD_BARRAS_HOSPITALAR))
             )
-            .map(p => ({ PRODUTO_ID: p.PRODUTO_ID, PROD_SALDO: p.PROD_SALDO }));
+            .map(p => ({
+              PRODUTO_ID: p.PRODUTO_ID,
+              COD_BARRAS: p.COD_BARRAS,
+              PROD_ATIVO: p.PROD_ATIVO,
+              PROD_SALDO: p.PROD_SALDO
+            }));
         }
         if (sql.includes('TOTAL_VENDIDO_POS_BIP') || sql.includes('TOTAL_SAIDAS')) {
           mock.sqlVendas.push(sql);
@@ -528,6 +534,30 @@ describe('contagem e compensação', () => {
     const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
     assert.equal(fim.status, 200);
     assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 30).PROD_SALDO, 12);
+  });
+
+  it('rejeita bip com símbolo/tamanho > 14 e prioriza ativo + COD_BARRAS exato na finalização', async () => {
+    mock.produtos.push(
+      { PRODUTO_ID: 40, COD_BARRAS: '7896094910904', PRODUTO: 'ADOCANTE ATIVO EXATO', PROD_SALDO: 0, PROD_PRVENDA: 10, PROD_ATIVO: 'S' },
+      { PRODUTO_ID: 41, COD_BARRAS: '17896094910901', COD_BARRAS_HOSPITALAR: '7896094910904', PRODUTO: 'ADOCANTE HOSPITALAR', PROD_SALDO: 0, PROD_PRVENDA: 10, PROD_ATIVO: 'S' },
+      { PRODUTO_ID: 42, COD_BARRAS: '7896044952817', PRODUTO: 'GIOVANNA ATIVO', PROD_SALDO: 0, PROD_PRVENDA: 10, PROD_ATIVO: 'S' },
+      { PRODUTO_ID: 43, COD_BARRAS: '7896044952817', PRODUTO: 'GIOVANNA INATIVO', PROD_SALDO: 4, PROD_PRVENDA: 10, PROD_ATIVO: 'N' }
+    );
+    const sessao = await iniciarSessao(base);
+
+    // Bip inválido com "5*" colado deve falhar com 400 antes de entrar na sessão
+    const invalido = await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '5*7899095203235', quantidade: 1 });
+    assert.equal(invalido.status, 400);
+
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7896094910904', quantidade: 8 });
+    await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7896044952817', quantidade: 3 });
+
+    const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+    assert.equal(fim.status, 200);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 40).PROD_SALDO, 8);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 41).PROD_SALDO, 0);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 42).PROD_SALDO, 3);
+    assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 43).PROD_SALDO, 4);
   });
 });
 
