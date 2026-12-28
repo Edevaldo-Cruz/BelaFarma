@@ -16,6 +16,8 @@ interface InventoryItem {
   vendas_belinha_pendentes?: number;
   data_hora_bip: string;
   data_hora_ultimo_bip?: string;
+  sincronizado?: number;
+  erro_sinc?: string | null;
 }
 
 interface ReportItem {
@@ -162,6 +164,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
     error: string;
     falhas: Array<{ codigo_barras: string; descricao: string; erro: string }>;
   } | null>(null);
+  const [showOnlyErrors, setShowOnlyErrors] = useState(false);
 
   // Autocomplete por nome (igual ao PDV) na barra de bip
   const [searchResults, setSearchResults] = useState<SearchSuggestion[]>([]);
@@ -1055,6 +1058,10 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
     );
   }
 
+  const itensComErro = items.filter(i => i.sincronizado !== 1 && Boolean(i.erro_sinc));
+  const itensSincronizados = items.filter(i => i.sincronizado === 1);
+  const itensExibidos = showOnlyErrors ? itensComErro : items;
+
   // Interface de Contagem Ativa
   return (
     <div className="flex flex-col gap-4 p-4 md:p-6 bg-slate-50 dark:bg-zinc-950 rounded-2xl min-h-screen">
@@ -1097,7 +1104,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </div>
         </div>
         
-        <div className="flex w-full md:w-auto gap-3 items-center">
+        <div className="flex w-full md:w-auto gap-2 flex-wrap items-center">
+          <button
+            type="button"
+            onClick={() => setIsFiscalExportOpen(true)}
+            className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-white rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-1.5 shadow-sm"
+            title="Gerar arquivos para Receita Federal / SPED Bloco H, CSV e Livro Modelo 7"
+          >
+            <FileText className="w-4 h-4" /> Arquivos Receita / SPED
+          </button>
+
           <button
             onClick={() => setIsConfirmResetOpen(true)}
             className="px-4 py-2.5 border border-slate-200 dark:border-zinc-800 bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800/50 text-slate-700 dark:text-zinc-200 rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-1.5 shadow-sm"
@@ -1115,6 +1131,46 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </button>
         </div>
       </div>
+
+      {/* Resumo persistente de pendências de sincronização (visível mesmo após recarregar a página) */}
+      {itensComErro.length > 0 && (
+        <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 px-4 py-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs md:text-sm shadow-sm">
+          <div className="flex items-start gap-2.5 text-red-800 dark:text-red-300 font-medium">
+            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+            <span>
+              <strong>{itensSincronizados.length}</strong> item(ns) já sincronizado(s) OK no Digifarma e{' '}
+              <strong>{itensComErro.length}</strong> item(ns) com erro pendente. A sessão continua aberta até resolver os pendentes.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowOnlyErrors(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl font-bold text-xs border transition-all ${
+                showOnlyErrors
+                  ? 'bg-red-600 border-red-600 text-white'
+                  : 'bg-white dark:bg-zinc-900 border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50'
+              }`}
+            >
+              {showOnlyErrors ? 'Mostrar Todos' : `Filtrar Só Erros (${itensComErro.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFinalizeErrorModal({
+                error: `${itensComErro.length} item(ns) ainda não sincronizaram com o Digifarma. Corrija ou exclua os itens abaixo e clique em "Finalizar e Compensar" novamente.`,
+                falhas: itensComErro.map(i => ({
+                  codigo_barras: i.codigo_barras,
+                  descricao: i.descricao,
+                  erro: i.erro_sinc || 'Erro de sincronização'
+                }))
+              })}
+              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs transition-all"
+            >
+              Ver Relatório de Erros
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Input de Captura de Código de Barras (Scanner) */}
       <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-3xl p-5 md:p-6 shadow-sm flex flex-col items-center justify-center gap-4">
@@ -1278,11 +1334,24 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/80 text-sm text-slate-700 dark:text-zinc-200 font-medium">
-                {items.map((item, index) => (
-                  <tr key={index} className={`hover:bg-slate-50/50 dark:hover:bg-zinc-800/10 ${index === 0 ? 'bg-green-50/20 dark:bg-green-500/5 animate-fade-in' : ''}`}>
+                {itensExibidos.map((item, index) => (
+                  <tr key={item.codigo_barras} className={`hover:bg-slate-50/50 dark:hover:bg-zinc-800/10 ${item.sincronizado !== 1 && item.erro_sinc ? 'bg-red-50/40 dark:bg-red-950/15' : index === 0 ? 'bg-green-50/20 dark:bg-green-500/5 animate-fade-in' : ''}`}>
                     <td className="p-4">
-                      <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
+                      <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5 flex-wrap">
                         {item.descricao}
+                        {item.sincronizado === 1 && (
+                          <span className="text-[10px] bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 px-1.5 py-0.5 rounded font-bold">
+                            OK
+                          </span>
+                        )}
+                        {item.sincronizado !== 1 && item.erro_sinc && (
+                          <span
+                            className="text-[10px] bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 px-1.5 py-0.5 rounded font-bold"
+                            title={item.erro_sinc}
+                          >
+                            Erro sinc.
+                          </span>
+                        )}
                         {item.descricao === 'Produto Desconhecido' && (
                           <button
                             onClick={() => {
@@ -1703,6 +1772,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </div>
         </div>
       )}
+      <InventoryFiscalExportModal
+        isOpen={isFiscalExportOpen}
+        onClose={() => setIsFiscalExportOpen(false)}
+        defaultSessaoId={session.id}
+      />
     </div>
   );
 };

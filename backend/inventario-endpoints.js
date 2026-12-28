@@ -851,7 +851,8 @@ module.exports = function (db, deps = {}) {
       }
 
       const items = db.prepare(`
-        SELECT codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip
+        SELECT codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip,
+               sincronizado, erro_sinc
         FROM itens_inventariados
         WHERE sessao_id = ?
         ORDER BY datetime(COALESCE(data_hora_ultimo_bip, data_hora_bip)) DESC

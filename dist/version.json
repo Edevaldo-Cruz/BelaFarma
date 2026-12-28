@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "6dc7244",
-  "commitMessage": "feat(inventario): pesquisa por nome com autocomplete igual ao PDV na barra de bip",
-  "buildTime": "28/12/2026, 14:18:53",
+  "commitHash": "42a3835",
+  "commitMessage": "fix(inventario): prioriza ativo e COD_BARRAS exato, bloqueia bip invalido e adiciona feedback de finalizacao",
+  "buildTime": "28/12/2026, 14:44:24",
   "recentCommits": [
+    {
+      "hash": "42a3835",
+      "date": "28/12/2026",
+      "message": "fix(inventario): prioriza ativo e COD_BARRAS exato, bloqueia bip invalido e adiciona feedback de finalizacao"
+    },
     {
       "hash": "6dc7244",
       "date": "27/12/2026",
@@ -98,11 +103,6 @@
       "hash": "69a7c18",
       "date": "18/12/2026",
       "message": "build(frontend): atualiza dist com alerta global do Claudio + notificacao Windows"
-    },
-    {
-      "hash": "d3d724b",
-      "date": "18/12/2026",
-      "message": "feat(claudio): alerta global em toda a Belinha com som, notificacao do Windows e abertura direta no PDV"
     }
   ]
 }
