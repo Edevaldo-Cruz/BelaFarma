@@ -36,10 +36,11 @@ Este documento define as regras obrigatórias para **o Muse (agente da Meta)** e
       - `GET /api/caju/pedidos-recentes?dias=14` — pedidos recentes (`belaped_pedidos` + itens e `orders`) + NFs de entrada recentes do Digifarma (`CAB_NOTAS`).
       - `GET /api/caju/portais-regras` — mínimos dos portais, regras comerciais vigentes (Soton bloqueada, Distrimed R$ 150 por categoria, DPC R$ 300 s/ ST), regras por produto e equivalências (zero credenciais).
       - `GET /api/caju/economia-retroativa?dias=90&distribuidora=TODAS` — economia real retroativa por NF do Digifarma.
-    - **Endpoints/Skills de apoio:** `GET /api/belaped/produtos-pedidos`, `GET /api/belaped/pesquisa-produto`, `GET /api/erp/estoque/ruptura-critica` e a skill `.agents/skills/belaped-completar-minimo/SKILL.md`.
+    - **Endpoints/Skills de apoio:** `GET /api/belaped/produtos-pedidos`, `GET /api/belaped/pesquisa-produto`, `GET /api/erp/estoque/ruptura-critica`, `.agents/skills/belaped-cotacao-padrao/SKILL.md` (**padrão obrigatório de pesquisa nos portais e resposta em tabelas**) e `.agents/skills/belaped-completar-minimo/SKILL.md`.
 - **LIBERADO — BelaPed (Robôs de Compras/Distribuidoras):**
   - Rodar os robôs (`backend/belaped-robot-*.js`) contra portais reais para **fazer cotações** e **colocar itens nos carrinhos** (inclusive via `belaped-completar-minimo` ou cotações sob demanda).
   - **Fluxo direto de cotação + carrinho (AUTORIZADO pelo usuário em 13/12/2026):** ao receber uma lista de cotação, já cotar nos portais ativos (sem Soton) **e incluir automaticamente as melhores opções nos carrinhos das distribuidoras vencedoras** de uma vez, entregando o relatório completo em seguida.
+  - **Pausa de carrinho na DPC (DEFINIDO pelo usuário em 19/12/2026):** continuar **cotando na DPC** apenas para referência de preço, mas **NÃO adicionar itens no carrinho da DPC** até nova autorização explícita (atraso > 15 dias nas entregas).
   - Continua **estritamente proibido sem confirmação explícita do usuário:** `limparCarrinho()` e **finalizar compra / fechar pedido** (os carrinhos podem conter pedidos reais da farmácia em andamento).
 
 ## 4. Escopo Estrito (Não Atrapalhar o Trabalho Paralelo)
