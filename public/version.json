@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "e9963d0",
-  "commitMessage": "feat(caju-belaped): libera Etapa 1 completa, cotacao nos 6 portais e adicao segura ao carrinho (Issue #62)",
-  "buildTime": "30/12/2026, 16:20:27",
+  "commitHash": "6306d6c",
+  "commitMessage": "feat(provisions): adiciona historico de envios de pro-labore (Edevaldo e Nayane) com importacao Mercado Pago",
+  "buildTime": "30/12/2026, 16:43:43",
   "recentCommits": [
+    {
+      "hash": "6306d6c",
+      "date": "30/12/2026",
+      "message": "feat(provisions): adiciona historico de envios de pro-labore (Edevaldo e Nayane) com importacao Mercado Pago"
+    },
     {
       "hash": "e9963d0",
       "date": "28/12/2026",
@@ -98,11 +103,6 @@
       "hash": "29af32a",
       "date": "18/12/2026",
       "message": "feat(claudio-training): ia local do Raspberry Pi preenche lacunas em paralelo sem bloquear Claudio"
-    },
-    {
-      "hash": "d83b1ad",
-      "date": "18/12/2026",
-      "message": "build(frontend): atualiza dist com sandbox real do Claudio"
     }
   ]
 }

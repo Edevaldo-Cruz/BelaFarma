@@ -501,6 +501,9 @@ try {
     db.exec(createSuppliersTable);
     db.exec(createBoletosTable);
     db.exec(createMonthlyLimitsTable);
+    try {
+      db.prepare('INSERT OR IGNORE INTO monthly_limits (month, year, "limit") VALUES (?, ?, ?)').run(2, 2027, 18000);
+    } catch (e) {}
     db.exec(createDailyRecordsTable);
     db.exec(createFixedAccountsTable);
     db.exec(createFixedAccountPaymentsTable);

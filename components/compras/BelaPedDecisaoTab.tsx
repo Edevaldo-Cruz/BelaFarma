@@ -173,7 +173,7 @@ export const BelaPedDecisaoTab: React.FC<Props> = ({
   onNavegarTab,
   onRecarregarDados,
   orcamentoInfo,
-  janelaAlvoSelecionada = '2027-01',
+  janelaAlvoSelecionada = '2027-02',
   setJanelaAlvoSelecionada,
   abaInicial = 'pedido_semana'
 }) => {

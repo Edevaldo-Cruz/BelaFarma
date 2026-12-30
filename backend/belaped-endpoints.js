@@ -2683,10 +2683,18 @@ function belapedEndpoints(db) {
         todosMesesAno.push(calcularMes(m, anoAtual));
       }
 
-      // Janelas rolantes para os próximos 6 meses (atravessando virada de ano, ex: Out/26 a Mar/27)
+      // Janelas rolantes para os próximos 6 meses (exibe a partir de Fev/2027; Dez/2026 e Jan/2027 ocultos)
+      const MIN_JANELA_MES = '2027-02';
       const janelasDisponiveis = [];
+      let baseAnoJanela = anoAtual;
+      let baseMesJanela = mesAtual - 1; // 0-11
+      const chaveBaseAtual = `${baseAnoJanela}-${String(baseMesJanela + 1).padStart(2, '0')}`;
+      if (chaveBaseAtual < MIN_JANELA_MES) {
+        baseAnoJanela = 2027;
+        baseMesJanela = 1; // Fevereiro (0-11)
+      }
       for (let i = 0; i < 6; i++) {
-        const d = new Date(anoAtual, (mesAtual - 1) + i, 1);
+        const d = new Date(baseAnoJanela, baseMesJanela + i, 1);
         const mNum = d.getMonth() + 1;
         const aNum = d.getFullYear();
         const mCalc = calcularMes(mNum, aNum);
@@ -2694,7 +2702,7 @@ function belapedEndpoints(db) {
         janelasDisponiveis.push({
           chave: `${aNum}-${String(mNum).padStart(2, '0')}`,
           label: `${nomeCap} / ${aNum}`,
-          isMesAtual: i === 0,
+          isMesAtual: (aNum === anoAtual && mNum === mesAtual),
           ...mCalc
         });
       }

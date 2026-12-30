@@ -380,14 +380,18 @@ const App: React.FC = () => {
     const currentYear = today.getFullYear();
     const currentMonthIndex = today.getMonth(); // 0-11
 
-    // Mês 1 seguinte (M+1)
-    const m1Index = (currentMonthIndex + 1) % 12;
-    const y1 = currentMonthIndex + 1 > 11 ? currentYear + 1 : currentYear;
+    // Mês 1 seguinte (M+1), no mínimo Fev/2027 (Dez/2026 e Jan/2027 ocultos)
+    let m1Index = (currentMonthIndex + 1) % 12;
+    let y1 = currentMonthIndex + 1 > 11 ? currentYear + 1 : currentYear;
+    if (y1 < 2027 || (y1 === 2027 && m1Index < 1)) {
+      y1 = 2027;
+      m1Index = 1; // Fevereiro/2027
+    }
     const m1Number = m1Index + 1; // 1-12
 
-    // Mês 2 seguinte (M+2)
-    const m2Index = (currentMonthIndex + 2) % 12;
-    const y2 = currentMonthIndex + 2 > 11 ? currentYear + 1 : currentYear;
+    // Mês 2 seguinte (a partir de m1)
+    const m2Index = (m1Index + 1) % 12;
+    const y2 = m1Index + 1 > 11 ? y1 + 1 : y1;
     const m2Number = m2Index + 1; // 1-12
 
     if (!isAdmin) {

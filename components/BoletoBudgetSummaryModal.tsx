@@ -152,7 +152,7 @@ export const BoletoBudgetSummaryModal: React.FC<BoletoBudgetSummaryModalProps> =
   monthlyLimits,
   onClose
 }) => {
-  const [currentYear, setCurrentYear] = useState<number>(new Date().getFullYear());
+  const [currentYear, setCurrentYear] = useState<number>(Math.max(new Date().getFullYear(), 2027));
 
   const availableYears = useMemo(() => {
     const thisYear = new Date().getFullYear();
@@ -308,6 +308,9 @@ export const BoletoBudgetSummaryModal: React.FC<BoletoBudgetSummaryModalProps> =
         <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-3">
           {monthlyStats
             .filter(stat => {
+              // Ocultar Dez/2026 e Jan/2027; exibir Fev/2027 em diante
+              if (currentYear === 2026 && stat.monthIndex === 11) return false;
+              if (currentYear === 2027 && stat.monthIndex === 0) return false;
               if (currentYear !== today.getFullYear()) return true;
               return stat.monthIndex >= today.getMonth() - 1;
             })

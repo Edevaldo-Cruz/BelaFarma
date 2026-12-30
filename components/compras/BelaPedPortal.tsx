@@ -306,10 +306,11 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
     ano?: number;
   } | null>(null);
 
-  // Janela Alvo de Orçamento Ativa (Ex: '2027-01' ou primeiro mês liberado)
+  // Janela Alvo de Orçamento Ativa (a partir de '2027-02'; Dez/2026 e Jan/2027 ocultos)
   const [janelaAlvoSelecionada, setJanelaAlvoSelecionada] = useState<string>(() => {
     try {
-      return localStorage.getItem('belaped_janela_alvo') || '';
+      const saved = localStorage.getItem('belaped_janela_alvo') || '';
+      return saved >= '2027-02' ? saved : '';
     } catch {
       return '';
     }
@@ -1352,11 +1353,14 @@ export const BelaPedPortal: React.FC<BelaPedPortalProps> = ({
         if (resOrc && resOrc.ok) {
           const dataOrc = await resOrc.json();
           setOrcamentoInfo(dataOrc);
-          if (!janelaAlvoSelecionada && Array.isArray(dataOrc.janelasDisponiveis) && dataOrc.janelasDisponiveis.length > 0) {
-            const primeiraLiberada = dataOrc.janelasDisponiveis.find((j: any) => j.statusOrcamento === 'LIBERADO') || dataOrc.janelasDisponiveis[0];
-            if (primeiraLiberada) {
-              setJanelaAlvoSelecionada(primeiraLiberada.chave);
-              try { localStorage.setItem('belaped_janela_alvo', primeiraLiberada.chave); } catch {}
+          if (Array.isArray(dataOrc.janelasDisponiveis) && dataOrc.janelasDisponiveis.length > 0) {
+            const janelaAindaExiste = janelaAlvoSelecionada && dataOrc.janelasDisponiveis.some((j: any) => j.chave === janelaAlvoSelecionada);
+            if (!janelaAindaExiste) {
+              const primeiraLiberada = dataOrc.janelasDisponiveis.find((j: any) => j.statusOrcamento === 'LIBERADO') || dataOrc.janelasDisponiveis[0];
+              if (primeiraLiberada) {
+                setJanelaAlvoSelecionada(primeiraLiberada.chave);
+                try { localStorage.setItem('belaped_janela_alvo', primeiraLiberada.chave); } catch {}
+              }
             }
           }
         }
