@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "56474c1",
-  "commitMessage": "docs(belaped): padroniza pesquisa nos portais e resposta em tabelas para qualquer IA",
-  "buildTime": "28/12/2026, 16:03:24",
+  "commitHash": "e9963d0",
+  "commitMessage": "feat(caju-belaped): libera Etapa 1 completa, cotacao nos 6 portais e adicao segura ao carrinho (Issue #62)",
+  "buildTime": "30/12/2026, 16:20:27",
   "recentCommits": [
+    {
+      "hash": "e9963d0",
+      "date": "28/12/2026",
+      "message": "feat(caju-belaped): libera Etapa 1 completa, cotacao nos 6 portais e adicao segura ao carrinho (Issue #62)"
+    },
+    {
+      "hash": "0338e6f",
+      "date": "28/12/2026",
+      "message": "feat(inventario): enriquece NCM/custo de fontes reais e filtra invalidos no SPED Bloco H"
+    },
     {
       "hash": "56474c1",
       "date": "28/12/2026",
@@ -93,16 +103,6 @@
       "hash": "d83b1ad",
       "date": "18/12/2026",
       "message": "build(frontend): atualiza dist com sandbox real do Claudio"
-    },
-    {
-      "hash": "f7b35b4",
-      "date": "18/12/2026",
-      "message": "feat(claudio-training): ambiente sandbox real para Caju responder 90d sem enviar WhatsApp"
-    },
-    {
-      "hash": "056bb78",
-      "date": "18/12/2026",
-      "message": "fix(ui): importa icone Bot em TopMenuBar e Sidebar + atualiza dist"
     }
   ]
 }

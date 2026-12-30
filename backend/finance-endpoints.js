@@ -1375,6 +1375,257 @@ module.exports = function (db) {
     }
   });
 
+  // ─── Histórico de Envios / Retiradas de Pró-labore (Edevaldo & Nayane) ───
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  const initProlaboreWithdrawalsTable = () => {
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS prolabore_withdrawals (
+        id TEXT PRIMARY KEY,
+        partner TEXT NOT NULL,
+        amount REAL NOT NULL,
+        withdrawal_date TEXT NOT NULL,
+        competencia TEXT NOT NULL,
+        source_account TEXT NOT NULL DEFAULT 'Manual',
+        description TEXT,
+        external_tx_id TEXT UNIQUE,
+        created_by TEXT,
+        created_at TEXT NOT NULL
+      )
+    `).run();
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_prolabore_withdrawals_comp
+      ON prolabore_withdrawals (competencia, withdrawal_date)
+    `).run();
+  };
+  initProlaboreWithdrawalsTable();
+
+  const normalizePartner = (raw) => {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s.includes('edevaldo')) return 'Edevaldo';
+    if (s.includes('nayane')) return 'Nayane';
+    return null;
+  };
+
+  // GET /api/provisions/withdrawals?competencia=YYYY-MM&partner=Edevaldo|Nayane
+  router.get('/provisions/withdrawals', (req, res) => {
+    try {
+      initProlaboreWithdrawalsTable();
+      const { competencia, partner } = req.query;
+      const where = [];
+      const params = [];
+
+      if (competencia && /^\d{4}-\d{2}$/.test(String(competencia))) {
+        where.push('competencia = ?');
+        params.push(String(competencia));
+      }
+      if (partner) {
+        const pNorm = normalizePartner(partner);
+        if (pNorm) {
+          where.push('partner = ?');
+          params.push(pNorm);
+        }
+      }
+
+      const sql = `
+        SELECT * FROM prolabore_withdrawals
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+        ORDER BY withdrawal_date DESC, created_at DESC
+      `;
+      const items = db.prepare(sql).all(...params);
+
+      let totalEdevaldo = 0;
+      let totalNayane = 0;
+      for (const it of items) {
+        if (it.partner === 'Edevaldo') totalEdevaldo += Number(it.amount) || 0;
+        else if (it.partner === 'Nayane') totalNayane += Number(it.amount) || 0;
+      }
+
+      res.json({
+        success: true,
+        items,
+        summary: {
+          count: items.length,
+          totalEdevaldo: round2(totalEdevaldo),
+          totalNayane: round2(totalNayane),
+          totalGeral: round2(totalEdevaldo + totalNayane)
+        }
+      });
+    } catch (err) {
+      console.error('[Provisions API] Erro ao listar envios de pró-labore:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/provisions/withdrawals
+  router.post('/provisions/withdrawals', (req, res) => {
+    try {
+      initProlaboreWithdrawalsTable();
+      const body = req.body || {};
+      const partner = normalizePartner(body.partner);
+      if (!partner) {
+        return res.status(400).json({ success: false, error: 'Sócio inválido. Use Edevaldo ou Nayane.' });
+      }
+
+      const amount = round2(Number(String(body.amount ?? '').replace(',', '.')));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ success: false, error: 'Informe um valor maior que zero.' });
+      }
+
+      const rawDate = String(body.withdrawal_date || body.date || '').trim().slice(0, 10);
+      const withdrawalDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+      const competencia = withdrawalDate.slice(0, 7);
+      const sourceAccount = String(body.source_account || body.sourceAccount || 'Manual').trim() || 'Manual';
+      const description = String(body.description || '').trim();
+      const externalTxId = body.external_tx_id ? String(body.external_tx_id).trim() : null;
+      const createdBy = String(req.user?.name || body.created_by || 'Administrador').trim();
+      const now = new Date().toISOString();
+      const id = `plw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      if (externalTxId) {
+        const dup = db.prepare('SELECT id FROM prolabore_withdrawals WHERE external_tx_id = ?').get(externalTxId);
+        if (dup) {
+          return res.status(409).json({ success: false, error: 'Este lançamento já foi registrado.' });
+        }
+      }
+
+      db.prepare(`
+        INSERT INTO prolabore_withdrawals (
+          id, partner, amount, withdrawal_date, competencia,
+          source_account, description, external_tx_id, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id, partner, amount, withdrawalDate, competencia,
+        sourceAccount, description, externalTxId, createdBy, now
+      );
+
+      const created = db.prepare('SELECT * FROM prolabore_withdrawals WHERE id = ?').get(id);
+      res.status(201).json({ success: true, item: created });
+    } catch (err) {
+      console.error('[Provisions API] Erro ao registrar envio de pró-labore:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // DELETE /api/provisions/withdrawals/:id
+  router.delete('/provisions/withdrawals/:id', (req, res) => {
+    try {
+      initProlaboreWithdrawalsTable();
+      const { id } = req.params;
+      const info = db.prepare('DELETE FROM prolabore_withdrawals WHERE id = ?').run(id);
+      if (info.changes === 0) {
+        return res.status(404).json({ success: false, error: 'Lançamento não encontrado.' });
+      }
+      res.json({ success: true, deletedId: id });
+    } catch (err) {
+      console.error('[Provisions API] Erro ao excluir envio de pró-labore:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // POST /api/provisions/withdrawals/sync-open-finance
+  router.post('/provisions/withdrawals/sync-open-finance', async (req, res) => {
+    try {
+      initProlaboreWithdrawalsTable();
+      const openFinance = require('./services/open-finance.service');
+      if (!openFinance.isConfigured()) {
+        return res.status(400).json({
+          success: false,
+          error: 'Open Finance (Pluggy) ainda não está configurado neste servidor.'
+        });
+      }
+
+      const body = req.body || {};
+      const accountFilter = String(body.bankFilter || 'mercado').toLowerCase();
+      const contas = await openFinance.getContas();
+      const alvo = contas.filter(c => {
+        const label = String(c.customLabel || c.marketingName || c.name || '').toLowerCase();
+        if (accountFilter === 'all') return true;
+        return label.includes('mercado pago') || label.includes('mercadopago') || label.includes('mercado');
+      });
+
+      if (alvo.length === 0) {
+        return res.status(404).json({
+          success: false,
+          error: 'Nenhuma conta do Mercado Pago encontrada no Open Finance.'
+        });
+      }
+
+      const checkDup = db.prepare('SELECT id FROM prolabore_withdrawals WHERE external_tx_id = ?');
+      const insertStmt = db.prepare(`
+        INSERT INTO prolabore_withdrawals (
+          id, partner, amount, withdrawal_date, competencia,
+          source_account, description, external_tx_id, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      let imported = 0;
+      let skipped = 0;
+      const now = new Date().toISOString();
+
+      for (const c of alvo) {
+        const accLabel = String(c.customLabel || c.marketingName || c.name || 'Mercado Pago').trim();
+        const txs = await openFinance.getTransacoes({ accountId: c.id });
+
+        for (const t of txs) {
+          const val = Number(t.amount || 0);
+          if (!Number.isFinite(val) || val >= 0) continue;
+
+          const txt = [
+            t.description,
+            t.descriptionRaw,
+            t.paymentData && t.paymentData.receiver && t.paymentData.receiver.name
+          ].filter(Boolean).join(' ');
+
+          const partner = normalizePartner(txt);
+          if (!partner) continue;
+
+          const txId = String(t.id || '').trim();
+          if (!txId) continue;
+
+          if (checkDup.get(txId)) {
+            skipped++;
+            continue;
+          }
+
+          const rawDate = String(t.date || '').slice(0, 10);
+          const withdrawalDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+            ? rawDate
+            : new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+          const competencia = withdrawalDate.slice(0, 7);
+          const absVal = round2(Math.abs(val));
+          const id = `plw_of_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+          insertStmt.run(
+            id,
+            partner,
+            absVal,
+            withdrawalDate,
+            competencia,
+            accLabel,
+            String(t.description || 'Envio via Open Finance').trim(),
+            txId,
+            'Open Finance',
+            now
+          );
+          imported++;
+        }
+      }
+
+      res.json({
+        success: true,
+        accountsScanned: alvo.length,
+        imported,
+        skipped
+      });
+    } catch (err) {
+      console.error('[Provisions API] Erro ao sincronizar envios via Open Finance:', err);
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // Endpoint manual para sincronizar
   router.post('/sync-crediario', async (req, res) => {
     try {
