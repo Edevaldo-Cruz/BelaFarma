@@ -34,6 +34,19 @@ function normalizeModality(str) {
   return 'CREDITO';
 }
 
+function isCardAcquirerDescription(text) {
+  const d = String(text || '').toUpperCase();
+  return (
+    d.includes('REDE ') ||
+    d.includes('CIELO') ||
+    d.includes('STONE') ||
+    d.includes('GETNET') ||
+    d.includes('PAGSEGURO') ||
+    d.includes('C6 PAY') ||
+    d.includes('C6PAY')
+  );
+}
+
 const VALID_ALERT_CATEGORIES = ['CREDITO', 'DEBITO', 'IFOOD', 'PIX', 'BANCO'];
 
 class ConciliacaoExtratoService {
@@ -266,7 +279,25 @@ class ConciliacaoExtratoService {
    * Analisa e cruza o extrato com as bases internas de Maquininha e iFood
    */
   async obterPainelConciliacao(options = {}) {
-    const transacoes = await openFinance.getTransacoes(options);
+    let transacoes = [];
+    let transacoesCartoesEPix = [];
+    let c6Info = { c6Conectado: false, contaC6Nome: null };
+
+    if (options && options.accountId) {
+      transacoes = await openFinance.getTransacoes(options);
+      transacoesCartoesEPix = transacoes;
+    } else {
+      const [principalTx, c6Res] = await Promise.all([
+        openFinance.getTransacoes({}),
+        openFinance.getTransacoesC6({})
+      ]);
+      transacoes = principalTx;
+      transacoesCartoesEPix = c6Res.transacoes;
+      c6Info = {
+        c6Conectado: !c6Res.usedFallback && Boolean(c6Res.conta),
+        contaC6Nome: c6Res.conta ? (c6Res.conta.customLabel || c6Res.conta.marketingName || c6Res.conta.name) : null
+      };
+    }
     const concSalvas = this.getConciliacoesSalvas();
     const concMap = new Map();
     concSalvas.forEach(c => concMap.set(c.transaction_id, c));
@@ -291,7 +322,8 @@ class ConciliacaoExtratoService {
     let totalIFoodConciliado = 0;
     let totalIFoodPendente = 0;
 
-    for (const t of transacoes) {
+    // 1. Cartões (Débito/Crédito) e Pix (exceto direto) — checados no C6 (fallback Principal se C6 não conectado)
+    for (const t of transacoesCartoesEPix) {
       const valor = Number(t.amount || 0);
       if (valor <= 0) continue;
 
@@ -300,7 +332,7 @@ class ConciliacaoExtratoService {
       const dateStr = t.date ? t.date.substring(0, 10) : '';
       const concExistente = concMap.get(t.id);
 
-      const isRede = desc.includes('REDE ') || descRaw.includes('REDE ') || desc.includes('CIELO') || desc.includes('STONE');
+      const isRede = isCardAcquirerDescription(`${desc} ${descRaw}`);
       const isIFood = desc.includes('IFOOD') || descRaw.includes('IFOOD');
       const isPix = desc.includes('PIX') || desc.includes('QRS');
 
@@ -324,7 +356,8 @@ class ConciliacaoExtratoService {
         }
 
         let bandeira = 'Rede';
-        if (desc.includes('MAST')) bandeira = 'Mastercard';
+        if (desc.includes('C6 PAY') || desc.includes('C6PAY')) bandeira = 'C6 Pay';
+        else if (desc.includes('MAST')) bandeira = 'Mastercard';
         else if (desc.includes('VISA')) bandeira = 'Visa';
         else if (desc.includes('ELO')) bandeira = 'Elo';
 
@@ -337,14 +370,41 @@ class ConciliacaoExtratoService {
           data: dateStr,
           valor,
           descricao: t.description,
-          accountName: t._accountName || null,
+          accountName: t._accountName || c6Info.contaC6Nome || null,
           bandeira,
           modalidade,
           status: conciliado ? 'CONCILIADO' : (sugestaoMatch ? 'SUGESTAO' : 'NOVO_EXTRATO'),
           conciliacao: concExistente || null,
           sugestao: sugestaoMatch || null
         });
-      } else if (isIFood) {
+      } else if (isPix && !isIFood) {
+        itensPix.push({
+          id: t.id,
+          data: dateStr,
+          valor,
+          descricao: t.description,
+          accountName: t._accountName || c6Info.contaC6Nome || null,
+          pagador: t.paymentData?.payer?.documentNumber?.value || 'Balcão/Cliente',
+          status: concExistente ? 'CONCILIADO' : 'NOVO_EXTRATO'
+        });
+      }
+    }
+
+    // 2. iFood e Outros — checados na Conta Principal (Itaú) ou na conta filtrada
+    for (const t of transacoes) {
+      const valor = Number(t.amount || 0);
+      if (valor <= 0) continue;
+
+      const desc = (t.description || '').toUpperCase();
+      const descRaw = (t.descriptionRaw || '').toUpperCase();
+      const dateStr = t.date ? t.date.substring(0, 10) : '';
+      const concExistente = concMap.get(t.id);
+
+      const isRede = isCardAcquirerDescription(`${desc} ${descRaw}`);
+      const isIFood = desc.includes('IFOOD') || descRaw.includes('IFOOD');
+      const isPix = desc.includes('PIX') || desc.includes('QRS');
+
+      if (isIFood) {
         let sugestaoMatch = null;
         if (!concExistente) {
           sugestaoMatch = ifoodSales.find(s => {
@@ -373,17 +433,7 @@ class ConciliacaoExtratoService {
           conciliacao: concExistente || null,
           sugestao: sugestaoMatch || null
         });
-      } else if (isPix) {
-        itensPix.push({
-          id: t.id,
-          data: dateStr,
-          valor,
-          descricao: t.description,
-          accountName: t._accountName || null,
-          pagador: t.paymentData?.payer?.documentNumber?.value || 'Balcão/Cliente',
-          status: concExistente ? 'CONCILIADO' : 'NOVO_EXTRATO'
-        });
-      } else {
+      } else if (!isRede && !isPix) {
         itensOutros.push({
           id: t.id,
           data: dateStr,
@@ -490,7 +540,7 @@ class ConciliacaoExtratoService {
   /**
    * Concilia e baixa os recebíveis vencidos de Maquininha e iFood no banco de dados
    */
-  conciliarPendenciasSistema({ userName = 'Robô Open Finance', transacoesExtrato = [], somenteComMatchExtrato = false } = {}) {
+  conciliarPendenciasSistema({ userName = 'Robô Open Finance', transacoesExtrato = [], transacoesCartoes = null, somenteComMatchExtrato = false } = {}) {
     const today = getTodaySP();
     const now = new Date().toISOString();
 
@@ -509,13 +559,14 @@ class ConciliacaoExtratoService {
     `).all(today);
 
     const allTx = Array.isArray(transacoesExtrato) ? transacoesExtrato : [];
+    const allCardTx = Array.isArray(transacoesCartoes) ? transacoesCartoes : allTx;
 
-    const cardDeposits = allTx
+    const cardDeposits = allCardTx
       .filter(t => {
         const valor = Number(t.amount || 0);
         if (valor <= 0) return false;
         const d = `${t.description || ''} ${t.descriptionRaw || ''}`.toUpperCase();
-        return d.includes('REDE ') || d.includes('CIELO') || d.includes('STONE') || d.includes('GETNET') || d.includes('PAGSEGURO');
+        return isCardAcquirerDescription(d);
       })
       .map(t => {
         const d = `${t.description || ''} ${t.descriptionRaw || ''}`.toUpperCase();
@@ -713,10 +764,12 @@ class ConciliacaoExtratoService {
    * Concilia automaticamente todas as entradas do extrato e zera pendências vencidas no sistema
    */
   async autoConciliarTudo(userName = 'Robô Open Finance') {
-    const [painel, transacoes] = await Promise.all([
+    const [painel, transacoes, c6Res] = await Promise.all([
       this.obterPainelConciliacao(),
-      openFinance.getTransacoes()
+      openFinance.getTransacoes(),
+      openFinance.getTransacoesC6({})
     ]);
+    const transacoesCartoes = c6Res.transacoes;
 
     const paraConciliar = [];
 
@@ -762,7 +815,8 @@ class ConciliacaoExtratoService {
 
     const sistema = this.conciliarPendenciasSistema({
       userName,
-      transacoesExtrato: transacoes
+      transacoesExtrato: transacoes,
+      transacoesCartoes
     });
 
     return {

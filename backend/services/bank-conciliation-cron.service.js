@@ -147,15 +147,22 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
   };
 
   try {
-    const [itemStatus, saldo, transacoes, painel] = await Promise.all([
+    const [itemStatus, saldo, transacoes, c6Res, painel] = await Promise.all([
       openFinance.getItemStatus().catch(e => ({ error: e.message })),
       openFinance.getSaldo(),
-      openFinance.getTransacoes(), // Padrão: Conta Principal
+      openFinance.getTransacoes(), // Padrão: Conta Principal (Itaú — iFood/Saldo/Tarifas)
+      openFinance.getTransacoesC6({}), // C6: Cartões Débito/Crédito e Pix (exceto direto)
       conciliador.obterPainelConciliacao()
     ]);
 
     saldoPrincipal = Number(saldo?.saldoPrincipal ?? saldo?.saldoTotal ?? 0);
     const principalAccId = saldo?.contaPrincipal?.id || null;
+    const c6Conectado = !c6Res.usedFallback && Boolean(c6Res.conta);
+    const c6AccId = c6Res.conta?.id || principalAccId;
+    const c6Label = c6Conectado
+      ? (c6Res.conta.customLabel || c6Res.conta.marketingName || c6Res.conta.name || 'C6')
+      : 'Conta Principal (C6 ainda não conectado)';
+    const transacoesCartoesEPix = c6Res.transacoes || transacoes;
 
     // 1. Conexão / Consentimento Open Finance (BANCO)
     if (itemStatus) {
@@ -279,9 +286,11 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
     }
 
     // 5. Conciliar recebíveis internos SOMENTE quando houver match real no extrato
+    //    (Cartões checados no C6; iFood checado na Conta Principal)
     const sisRes = conciliador.conciliarPendenciasSistema({
       userName: `Rotina Diária (${origem})`,
       transacoesExtrato: transacoes,
+      transacoesCartoes: transacoesCartoesEPix,
       somenteComMatchExtrato: true
     });
     cardsBaixados = sisRes.totalCardsBaixados || 0;
@@ -301,7 +310,7 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
           actualValue: anom.netTotal,
           differenceValue: Number((anom.netTotal - anom.totalGross).toFixed(2)),
           referenceDate: anom.dueDate,
-          accountId: principalAccId
+          accountId: c6AccId
         });
       } else if (anom.tipo === 'TAXA_ACIMA_PADRAO') {
         pushAlert({
@@ -314,7 +323,7 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
           actualValue: anom.netTotal,
           differenceValue: Number((anom.netTotal - anom.totalGross).toFixed(2)),
           referenceDate: anom.dueDate,
-          accountId: principalAccId
+          accountId: c6AccId
         });
       }
     }
@@ -344,7 +353,7 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
         actualValue: 0,
         differenceValue: Number((-Number(row.total)).toFixed(2)),
         referenceDate: due,
-        accountId: principalAccId
+        accountId: c6AccId
       });
     }
 
@@ -373,18 +382,18 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
       });
     }
 
-    // 9. Auditoria Pix: comparar fechamento de caixa (cash_closings) vs entradas PIX na Conta Principal (últimos 7 dias)
+    // 9. Auditoria Pix: comparar fechamento de caixa (apenas Pix maquininha, SEM pixDirect) vs entradas PIX no C6 (últimos 7 dias)
     try {
       const closings = db.prepare(`
         SELECT substr(date, 1, 10) as dia,
-               COALESCE(SUM(pix), 0) + COALESCE(SUM(pixDirect), 0) as total_pix_caixa
+               COALESCE(SUM(pix), 0) as total_pix_caixa
         FROM cash_closings
         WHERE substr(date, 1, 10) >= ? AND substr(date, 1, 10) <= ?
         GROUP BY substr(date, 1, 10)
       `).all(seteDiasAtras, today);
 
       const pixBancoPorDia = new Map();
-      for (const t of transacoes) {
+      for (const t of transacoesCartoesEPix) {
         const valor = Number(t.amount || 0);
         if (valor <= 0) continue;
         const d = (t.description || '').toUpperCase();
@@ -406,12 +415,12 @@ async function executarRotinaDiaria({ origem = 'CRON', enviarWhatsapp = true } =
             category: 'PIX',
             nivel: 'ATENCAO',
             titulo: `Divergência de Pix no fechamento (${c.dia.split('-').reverse().join('/')})`,
-            detalhe: `Caixa registrou ${formatBRL(caixaPix)} em Pix, mas entraram ${formatBRL(bancoPix)} na Conta Principal.`,
+            detalhe: `Caixa registrou ${formatBRL(caixaPix)} em Pix (exceto direto na conta), mas entraram ${formatBRL(bancoPix)} em ${c6Label}.`,
             expectedValue: caixaPix,
             actualValue: bancoPix,
             differenceValue: diff,
             referenceDate: c.dia,
-            accountId: principalAccId
+            accountId: c6AccId
           });
         }
       }

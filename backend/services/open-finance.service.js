@@ -738,6 +738,47 @@ class OpenFinanceService {
   }
 
   /**
+   * Identifica se uma conta pertence ao C6 Bank (label, marketingName ou name)
+   */
+  isC6Account(acc) {
+    if (!acc) return false;
+    const label = String(acc.customLabel || acc.marketingName || acc.name || '').toLowerCase();
+    return /\bc6\b|c6\s*bank|c6bank|c6\s*pay/.test(label);
+  }
+
+  /**
+   * Retorna a conta do C6 Bank (para checagem de cartões débito/crédito e Pix de maquininha),
+   * ou null se ainda não estiver conectada no Open Finance.
+   */
+  async getContaC6() {
+    const contas = await this.getContas();
+    return contas.find(c => this.isC6Account(c)) || null;
+  }
+
+  /**
+   * Busca transações da conta C6 (cartões débito/crédito e Pix exceto direto na conta).
+   * Caso o C6 ainda não esteja conectado, faz fallback para a Conta Principal e indica usedFallback: true.
+   */
+  async getTransacoesC6(options = {}) {
+    const contaC6 = await this.getContaC6();
+    if (contaC6?.id) {
+      const transacoes = await this.getTransacoes({ ...options, accountId: contaC6.id });
+      return {
+        conta: contaC6,
+        usedFallback: false,
+        transacoes
+      };
+    }
+
+    const transacoes = await this.getTransacoes(options);
+    return {
+      conta: null,
+      usedFallback: true,
+      transacoes
+    };
+  }
+
+  /**
    * Classifica e analisa o extrato para conciliação da farmácia
    */
   async analisarExtrato(options = {}) {
@@ -771,7 +812,7 @@ class OpenFinanceService {
 
       if (valor > 0) {
         resumo.entradas += valor;
-        if (desc.includes('REDE ') || desc.includes('CIELO') || desc.includes('STONE') || desc.includes('GETNET') || desc.includes('PAGSEGURO') || desc.includes('IFOOD')) {
+        if (desc.includes('REDE ') || desc.includes('CIELO') || desc.includes('STONE') || desc.includes('GETNET') || desc.includes('PAGSEGURO') || desc.includes('C6 PAY') || desc.includes('C6PAY') || desc.includes('IFOOD')) {
           resumo.repassesCartao.push(item);
         } else if (desc.includes('PIX') || desc.includes('QRS')) {
           resumo.pixRecebidos.push(item);
