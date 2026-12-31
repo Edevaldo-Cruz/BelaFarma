@@ -194,12 +194,23 @@ function createCajuDiretorService(db, deps = {}) {
       const cabRows = await queryDigifarma(`
         SELECT
           v.VENDA_NOTA_ID,
-          COALESCE(v.VALOR_TOTAL, 0) AS VALOR_TOTAL,
-          COALESCE(v.VALOR_DESCONTO, 0) AS VALOR_DESCONTO,
+          COALESCE(v.VENDA_TOTAL, 0) AS VENDA_TOTAL,
+          COALESCE(v.DESCONTO_SUBTOTAL, 0) AS DESCONTO_SUBTOTAL,
           COALESCE(v.VALOR_DEVOLUCAO, 0) AS VALOR_DEVOLUCAO,
           v.CANCELADO
         FROM CAB_VENDAS v
         WHERE v.CAIXA_ID > 0
+          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
+          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
+      `, [inicioTs, fimTs], 30000);
+
+      const itemRows = await queryDigifarma(`
+        SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS QTD_ITENS
+        FROM ITEM_VENDAS iv
+        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = iv.VENDA_NOTA_ID
+        WHERE v.CAIXA_ID > 0
+          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
+          AND (iv.CANCELADO IS NULL OR iv.CANCELADO <> 'S')
           AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
           AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
       `, [inicioTs, fimTs], 30000);
@@ -209,23 +220,13 @@ function createCajuDiretorService(db, deps = {}) {
         const id = Number(r.VENDA_NOTA_ID || 0);
         if (id > 0) digiVendaIds.add(id);
         if (String(r.CANCELADO || '').toUpperCase() === 'S') {
-          cancelamentos = round2(cancelamentos + Number(r.VALOR_TOTAL || 0));
+          cancelamentos = round2(cancelamentos + Number(r.VENDA_TOTAL || 0));
         } else {
           qtdAtendimentos += 1;
-          descontos = round2(descontos + Number(r.VALOR_DESCONTO || 0));
+          descontos = round2(descontos + Number(r.DESCONTO_SUBTOTAL || 0));
           devolucoes = round2(devolucoes + Number(r.VALOR_DEVOLUCAO || 0));
         }
       }
-
-      const itemRows = await queryDigifarma(`
-        SELECT COALESCE(SUM(iv.ITEMVEND_QUANT), 0) AS QTD_ITENS
-        FROM ITEM_VENDAS iv
-        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = iv.VENDA_NOTA_ID
-        WHERE v.CAIXA_ID > 0
-          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
-          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
-          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
-      `, [inicioTs, fimTs], 30000);
 
       if (itemRows && itemRows[0]) {
         qtdItens = round2(Number(itemRows[0].QTD_ITENS || 0));
@@ -486,7 +487,7 @@ function createCajuDiretorService(db, deps = {}) {
           fp.BANDEIRA,
           COALESCE(fp.VALOR, 0) AS VALOR,
           COALESCE(fp.VALOR_CANCELADO, 0) AS VALOR_CANCELADO
-        FROM FORMAS_PAGAMENTO fp
+        FROM CAB_VENDAS_FPAGTOS fp
         JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = fp.VENDA_NOTA_ID
         WHERE v.CAIXA_ID > 0
           AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
@@ -670,9 +671,10 @@ function createCajuDiretorService(db, deps = {}) {
       throw criarErroValidacao('Período máximo permitido é de 366 dias.');
     }
 
-    const inicioTs = `${ini} 00:00:00`;
+    // Alinhado ao dia comercial da farmácia (03:00 -> 03:00 do dia seguinte)
+    const inicioTs = `${ini} 03:00:00`;
     const fimProxDia = addDiasYmd(fim, 1);
-    const fimTs = `${fimProxDia} 00:00:00`;
+    const fimTs = `${fimProxDia} 03:00:00`;
 
     let faturamento = 0;
     let qtdAtendimentos = 0;
@@ -748,14 +750,14 @@ function createCajuDiretorService(db, deps = {}) {
       }
     }
 
-    // 1. Digifarma (consultas estritamente sequenciais)
+    // 1. Digifarma (consultas estritamente sequenciais — só acumula após todas as 3 terem sucesso)
     try {
       const cabRows = await queryDigifarma(`
         SELECT
           v.VENDA_NOTA_ID,
           v.VENDA_DATA_HORA,
-          COALESCE(v.VALOR_TOTAL, 0) AS VALOR_TOTAL,
-          COALESCE(v.VALOR_DESCONTO, 0) AS VALOR_DESCONTO,
+          COALESCE(v.VENDA_TOTAL, 0) AS VENDA_TOTAL,
+          COALESCE(v.DESCONTO_SUBTOTAL, 0) AS DESCONTO_SUBTOTAL,
           COALESCE(v.VALOR_DEVOLUCAO, 0) AS VALOR_DEVOLUCAO
         FROM CAB_VENDAS v
         WHERE v.CAIXA_ID > 0
@@ -764,13 +766,51 @@ function createCajuDiretorService(db, deps = {}) {
           AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
       `, [inicioTs, fimTs], 45000);
 
+      const fpRows = await queryDigifarma(`
+        SELECT
+          v.VENDA_NOTA_ID,
+          COALESCE(v.VALOR_DEVOLUCAO, 0) AS VALOR_DEVOLUCAO,
+          fp.TIPO_PAGAMENTO_ID,
+          fp.BANDEIRA,
+          COALESCE(fp.VALOR, 0) AS VALOR,
+          COALESCE(fp.VALOR_CANCELADO, 0) AS VALOR_CANCELADO
+        FROM CAB_VENDAS_FPAGTOS fp
+        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = fp.VENDA_NOTA_ID
+        WHERE v.CAIXA_ID > 0
+          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
+          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
+          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
+      `, [inicioTs, fimTs], 45000);
+
+      const itemRows = await queryDigifarma(`
+        SELECT
+          iv.PRODUTO_ID,
+          p.PRODUTO,
+          p.APRESENTACAO,
+          COALESCE(iv.ITEMVEND_QUANT, 0) AS QTD,
+          COALESCE(iv.ITEMVEND_PRVENDA, 0) AS PRVENDA,
+          COALESCE(iv.ITEMVEND_QUANT, 0) * COALESCE(iv.ITEMVEND_PRVENDA, 0) AS TOTAL_ITEM,
+          COALESCE(p.PROD_CMV, 0) AS PROD_CMV,
+          COALESCE(p.VALOR_ULT_COMPRA, 0) AS VALOR_ULT_COMPRA,
+          COALESCE(p.PROD_PRCOMPRA, 0) AS PROD_PRCOMPRA
+        FROM ITEM_VENDAS iv
+        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = iv.VENDA_NOTA_ID
+        LEFT JOIN PRODUTOS p ON p.PRODUTO_ID = iv.PRODUTO_ID
+        WHERE v.CAIXA_ID > 0
+          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
+          AND (iv.CANCELADO IS NULL OR iv.CANCELADO <> 'S')
+          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
+          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
+      `, [inicioTs, fimTs], 60000);
+
+      // Só acumula quando todas as 3 queries do Digifarma foram bem-sucedidas
       digiOk = true;
       for (const v of cabRows || []) {
         const dfId = Number(v.VENDA_NOTA_ID || 0);
         if (dfId > 0) digiVendaIds.add(dfId);
 
-        const totalLiq = Math.max(0, round2(Number(v.VALOR_TOTAL || 0) - Number(v.VALOR_DEVOLUCAO || 0)));
-        const desc = Math.max(0, round2(Number(v.VALOR_DESCONTO || 0)));
+        const totalLiq = Math.max(0, round2(Number(v.VENDA_TOTAL || 0) - Number(v.VALOR_DEVOLUCAO || 0)));
+        const desc = Math.max(0, round2(Number(v.DESCONTO_SUBTOTAL || 0)));
         faturamento = round2(faturamento + totalLiq);
         descontoTotal = round2(descontoTotal + desc);
         valorBrutoItens = round2(valorBrutoItens + totalLiq + desc);
@@ -794,22 +834,6 @@ function createCajuDiretorService(db, deps = {}) {
         }
       }
 
-      const fpRows = await queryDigifarma(`
-        SELECT
-          v.VENDA_NOTA_ID,
-          COALESCE(v.VALOR_DEVOLUCAO, 0) AS VALOR_DEVOLUCAO,
-          fp.TIPO_PAGAMENTO_ID,
-          fp.BANDEIRA,
-          COALESCE(fp.VALOR, 0) AS VALOR,
-          COALESCE(fp.VALOR_CANCELADO, 0) AS VALOR_CANCELADO
-        FROM FORMAS_PAGAMENTO fp
-        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = fp.VENDA_NOTA_ID
-        WHERE v.CAIXA_ID > 0
-          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
-          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
-          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
-      `, [inicioTs, fimTs], 45000);
-
       const aggFp = aggregateDigifarmaPayments(fpRows || []);
       porFormaPagamento.dinheiro = round2(porFormaPagamento.dinheiro + aggFp.dinheiro);
       porFormaPagamento.pix = round2(porFormaPagamento.pix + aggFp.pix);
@@ -818,25 +842,6 @@ function createCajuDiretorService(db, deps = {}) {
       porFormaPagamento.cartaoDebito = round2(porFormaPagamento.cartaoDebito + aggFp.debit);
       porFormaPagamento.crediario = round2(porFormaPagamento.crediario + aggFp.crediario);
       porFormaPagamento.outros = round2(porFormaPagamento.outros + aggFp.outros);
-
-      const itemRows = await queryDigifarma(`
-        SELECT
-          iv.PRODUTO_ID,
-          p.PRODUTO,
-          p.APRESENTACAO,
-          COALESCE(iv.ITEMVEND_QUANT, 0) AS QTD,
-          COALESCE(iv.ITEMVEND_PRVENDA, 0) AS PRVENDA,
-          COALESCE(iv.ITEMVEND_TOTAL, 0) AS TOTAL_ITEM,
-          COALESCE(p.VALOR_ULT_COMPRA, 0) AS VALOR_ULT_COMPRA,
-          COALESCE(p.PROD_PRCOMPRA, 0) AS PROD_PRCOMPRA
-        FROM ITEM_VENDAS iv
-        JOIN CAB_VENDAS v ON v.VENDA_NOTA_ID = iv.VENDA_NOTA_ID
-        LEFT JOIN PRODUTOS p ON p.PRODUTO_ID = iv.PRODUTO_ID
-        WHERE v.CAIXA_ID > 0
-          AND (v.CANCELADO IS NULL OR v.CANCELADO <> 'S')
-          AND v.VENDA_DATA_HORA >= CAST(? AS TIMESTAMP)
-          AND v.VENDA_DATA_HORA < CAST(? AS TIMESTAMP)
-      `, [inicioTs, fimTs], 60000);
 
       for (const it of itemRows || []) {
         const qtd = Number(it.QTD || 0);
@@ -848,13 +853,14 @@ function createCajuDiretorService(db, deps = {}) {
         const grupo = classificarGrupoVenda(nome);
         porGrupo[grupo] = round2(porGrupo[grupo] + fatItem);
 
-        const custoUnit = Number(it.VALOR_ULT_COMPRA || 0) > 0
-          ? Number(it.VALOR_ULT_COMPRA)
-          : Number(it.PROD_PRCOMPRA || 0);
+        const cmv = Number(it.PROD_CMV || 0);
+        const prCompra = Number(it.PROD_PRCOMPRA || 0);
+        const ultCompra = Number(it.VALOR_ULT_COMPRA || 0);
+        const custoUnit = cmv > 0 ? cmv : (prCompra > 0 ? prCompra : ultCompra);
         if (custoUnit > 0 && fatItem > 0) {
           receitaComCusto = round2(receitaComCusto + fatItem);
           custoTotalConfiavel = round2(custoTotalConfiavel + (custoUnit * qtd));
-          margemFonte = 'digifarma_valor_ult_compra_e_prcompra';
+          margemFonte = 'digifarma_cmv_prcompra_ult_compra';
         }
 
         const key = String(it.PRODUTO_ID || normTexto(nome));
@@ -883,9 +889,10 @@ function createCajuDiretorService(db, deps = {}) {
             s.digifarma_venda_id,
             s.digifarma_sync_status
           FROM sales s
-          WHERE s.sale_date >= ? AND s.sale_date <= ?
+          WHERE (s.sale_date > ? OR (s.sale_date = ? AND s.sale_time >= '03:00:00'))
+            AND (s.sale_date < ? OR (s.sale_date = ? AND s.sale_time < '03:00:00'))
             AND UPPER(COALESCE(s.status, '')) IN ('CONCLUIDA', 'FINALIZADA')
-        `).all(ini, fim);
+        `).all(ini, ini, fimProxDia, fimProxDia);
 
         const stmtItems = db.prepare(`
           SELECT product_code, product_name, quantity, unit_price, total_price, unit_cost
@@ -1176,6 +1183,9 @@ function createCajuDiretorService(db, deps = {}) {
     let valorEstoqueCusto = 0;
     let valorEstoqueVenda = 0;
     let qtdNegativos = 0;
+    let qtdCustoMaiorQueVenda = 0;
+    let excessoCustoEstimado = 0;
+    const distorcoes = [];
     const parados60d = { qtd: 0, valorCusto: 0 };
     const parados90d = { qtd: 0, valorCusto: 0 };
     const parados180d = { qtd: 0, valorCusto: 0 };
@@ -1183,7 +1193,7 @@ function createCajuDiretorService(db, deps = {}) {
     let digiOk = false;
     try {
       const produtos = await queryDigifarma(`
-        SELECT PRODUTO_ID, PROD_SALDO, VALOR_ULT_COMPRA, PROD_PRCOMPRA, PROD_PRVENDA
+        SELECT PRODUTO_ID, COD_BARRAS, PRODUTO, PROD_SALDO, PROD_CMV, VALOR_ULT_COMPRA, PROD_PRCOMPRA, PROD_PRVENDA
         FROM PRODUTOS
         WHERE PROD_ATIVO = 'S'
       `, [], 45000);
@@ -1213,15 +1223,33 @@ function createCajuDiretorService(db, deps = {}) {
         }
         if (saldo <= 0) continue;
 
-        const custoUnit = Number(p.VALOR_ULT_COMPRA || 0) > 0
-          ? Number(p.VALOR_ULT_COMPRA)
-          : Number(p.PROD_PRCOMPRA || 0);
+        const cmv = Number(p.PROD_CMV || 0);
+        const prCompra = Number(p.PROD_PRCOMPRA || 0);
+        const ultCompra = Number(p.VALOR_ULT_COMPRA || 0);
+        const custoUnit = cmv > 0 ? cmv : (prCompra > 0 ? prCompra : ultCompra);
+        const origemCusto = cmv > 0 ? 'PROD_CMV' : (prCompra > 0 ? 'PROD_PRCOMPRA' : (ultCompra > 0 ? 'VALOR_ULT_COMPRA' : 'SEM_CUSTO'));
         const vendaUnit = Number(p.PROD_PRVENDA || 0);
         const valCusto = custoUnit > 0 ? round2(saldo * custoUnit) : 0;
         const valVenda = vendaUnit > 0 ? round2(saldo * vendaUnit) : 0;
 
         valorEstoqueCusto = round2(valorEstoqueCusto + valCusto);
         valorEstoqueVenda = round2(valorEstoqueVenda + valVenda);
+
+        if (vendaUnit > 0 && custoUnit > vendaUnit * 1.1) {
+          const excesso = round2((custoUnit - vendaUnit) * saldo);
+          qtdCustoMaiorQueVenda += 1;
+          excessoCustoEstimado = round2(excessoCustoEstimado + excesso);
+          distorcoes.push({
+            produtoId: p.PRODUTO_ID,
+            ean: String(p.COD_BARRAS || '').trim() || null,
+            nome: String(p.PRODUTO || '').trim() || `Produto #${p.PRODUTO_ID}`,
+            saldo,
+            custoUnit: round2(custoUnit),
+            vendaUnit: round2(vendaUnit),
+            origemCusto,
+            excessoTotal: excesso
+          });
+        }
 
         const ultYmd = ultVendaMap.get(p.PRODUTO_ID) || null;
         if (!ultYmd || ultYmd < corte180) {
@@ -1310,6 +1338,11 @@ function createCajuDiretorService(db, deps = {}) {
       };
     }
 
+    const amostraTopDistortions = distorcoes
+      .slice()
+      .sort((a, b) => b.excessoTotal - a.excessoTotal)
+      .slice(0, 15);
+
     return {
       geradoEm,
       fonte: 'digifarma_produtos_e_vendas',
@@ -1319,6 +1352,11 @@ function createCajuDiretorService(db, deps = {}) {
       parados60d,
       parados90d,
       parados180d,
+      alertasCadastro: {
+        qtdCustoMaiorQueVenda,
+        excessoCustoEstimado,
+        amostraTopDistortions
+      },
       // Sem controle de lote/validade por unidade no Digifarma/Belinha -> null (nunca 0 disfarçado)
       vencendo30d: null,
       vencendo60d: null,

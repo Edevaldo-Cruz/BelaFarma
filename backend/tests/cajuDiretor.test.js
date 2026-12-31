@@ -247,7 +247,7 @@ function criarMockDigifarmaDiretor(capturedQueries = []) {
       ];
     }
 
-    if (s.includes('FROM FORMAS_PAGAMENTO')) {
+    if (s.includes('FROM CAB_VENDAS_FPAGTOS')) {
       return [
         { VENDA_NOTA_ID: 10, VALOR_DEVOLUCAO: 0, TIPO_PAGAMENTO_ID: 1, BANDEIRA: '', VALOR: 120.00, VALOR_CANCELADO: 0 },
         { VENDA_NOTA_ID: 11, VALOR_DEVOLUCAO: 0, TIPO_PAGAMENTO_ID: 8, BANDEIRA: 'PIX DIRETO', VALOR: 50.00, VALOR_CANCELADO: 0 }
@@ -269,25 +269,25 @@ function criarMockDigifarmaDiretor(capturedQueries = []) {
 
     if (s.includes('FROM ITEM_VENDAS')) {
       return [
-        { PRODUTO_ID: 1, PRODUTO: 'LOSARTANA 50MG', APRESENTACAO: 'GENERICO EMS C/30', QTD: 3, PRVENDA: 40.00, TOTAL_ITEM: 120.00, VALOR_ULT_COMPRA: 15.00, PROD_PRCOMPRA: 16.00 },
-        { PRODUTO_ID: 2, PRODUTO: 'DORFLEX', APRESENTACAO: 'C/36 COMP', QTD: 2, PRVENDA: 25.00, TOTAL_ITEM: 50.00, VALOR_ULT_COMPRA: 12.50, PROD_PRCOMPRA: 13.00 }
+        { PRODUTO_ID: 1, PRODUTO: 'LOSARTANA 50MG', APRESENTACAO: 'GENERICO EMS C/30', QTD: 3, PRVENDA: 40.00, TOTAL_ITEM: 120.00, PROD_CMV: 15.00, VALOR_ULT_COMPRA: 15.00, PROD_PRCOMPRA: 16.00 },
+        { PRODUTO_ID: 2, PRODUTO: 'DORFLEX', APRESENTACAO: 'C/36 COMP', QTD: 2, PRVENDA: 25.00, TOTAL_ITEM: 50.00, PROD_CMV: 12.50, VALOR_ULT_COMPRA: 12.50, PROD_PRCOMPRA: 13.00 }
       ];
     }
 
     if (s.includes('FROM CAB_VENDAS')) {
       return [
-        { VENDA_NOTA_ID: 10, VENDA_DATA_HORA: '2026-12-15 09:30:00', VALOR_TOTAL: 120.00, VALOR_DESCONTO: 10.00, VALOR_DEVOLUCAO: 0, CANCELADO: 'N' },
-        { VENDA_NOTA_ID: 11, VENDA_DATA_HORA: '2026-12-15 14:10:00', VALOR_TOTAL: 50.00, VALOR_DESCONTO: 0.00, VALOR_DEVOLUCAO: 0, CANCELADO: 'N' }
+        { VENDA_NOTA_ID: 10, VENDA_DATA_HORA: '2026-12-15 09:30:00', VENDA_TOTAL: 120.00, DESCONTO_SUBTOTAL: 10.00, VALOR_DEVOLUCAO: 0, CANCELADO: 'N' },
+        { VENDA_NOTA_ID: 11, VENDA_DATA_HORA: '2026-12-15 14:10:00', VENDA_TOTAL: 50.00, DESCONTO_SUBTOTAL: 0.00, VALOR_DEVOLUCAO: 0, CANCELADO: 'N' }
       ];
     }
 
     if (s.includes('FROM PRODUTOS')) {
       return [
-        { PRODUTO_ID: 1, PROD_SALDO: 10, VALOR_ULT_COMPRA: 10.00, PROD_PRCOMPRA: 10.00, PROD_PRVENDA: 20.00 },
-        { PRODUTO_ID: 2, PROD_SALDO: 5, VALOR_ULT_COMPRA: 20.00, PROD_PRCOMPRA: 20.00, PROD_PRVENDA: 35.00 },
-        { PRODUTO_ID: 3, PROD_SALDO: 4, VALOR_ULT_COMPRA: 25.00, PROD_PRCOMPRA: 25.00, PROD_PRVENDA: 50.00 },
-        { PRODUTO_ID: 4, PROD_SALDO: 2, VALOR_ULT_COMPRA: 50.00, PROD_PRCOMPRA: 50.00, PROD_PRVENDA: 90.00 },
-        { PRODUTO_ID: 5, PROD_SALDO: -3, VALOR_ULT_COMPRA: 10.00, PROD_PRCOMPRA: 10.00, PROD_PRVENDA: 20.00 }
+        { PRODUTO_ID: 1, COD_BARRAS: '7891', PRODUTO: 'PROD A', PROD_SALDO: 10, PROD_CMV: 10.00, VALOR_ULT_COMPRA: 10.00, PROD_PRCOMPRA: 10.00, PROD_PRVENDA: 20.00 },
+        { PRODUTO_ID: 2, COD_BARRAS: '7892', PRODUTO: 'PROD B', PROD_SALDO: 5, PROD_CMV: 20.00, VALOR_ULT_COMPRA: 20.00, PROD_PRCOMPRA: 20.00, PROD_PRVENDA: 35.00 },
+        { PRODUTO_ID: 3, COD_BARRAS: '7893', PRODUTO: 'PROD C', PROD_SALDO: 4, PROD_CMV: 25.00, VALOR_ULT_COMPRA: 25.00, PROD_PRCOMPRA: 25.00, PROD_PRVENDA: 50.00 },
+        { PRODUTO_ID: 4, COD_BARRAS: '7894', PRODUTO: 'PROD D', PROD_SALDO: 2, PROD_CMV: 50.00, VALOR_ULT_COMPRA: 50.00, PROD_PRCOMPRA: 50.00, PROD_PRVENDA: 90.00 },
+        { PRODUTO_ID: 5, COD_BARRAS: '7895', PRODUTO: 'PROD E', PROD_SALDO: -3, PROD_CMV: 10.00, VALOR_ULT_COMPRA: 10.00, PROD_PRCOMPRA: 10.00, PROD_PRVENDA: 20.00 }
       ];
     }
 
@@ -577,6 +577,99 @@ test('Issue #48 — GET /api/caju/pedidos-recentes usa CAST(? AS DATE) no Firebi
     assert.ok(!nfQuery.sql.includes('CURRENT_DATE - ?'), 'Nao pode usar CURRENT_DATE - ? no Firebird');
     assert.ok(nfQuery.sql.includes('CAST(? AS DATE)'), 'Deve usar CAST(? AS DATE)');
     assert.match(String(nfQuery.params[0]), /^\d{4}-\d{2}-\d{2}$/);
+  } finally {
+    server.close();
+    db.close();
+  }
+});
+
+test('Issue #60 — Queries Firebird reais em caju-diretor (sem FORMAS_PAGAMENTO/VALOR_TOTAL/VALOR_DESCONTO) e paridade com fechamento', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../services/caju-diretor.service.js'), 'utf8');
+  assert.ok(!src.includes('FORMAS_PAGAMENTO'), 'Nao pode referenciar tabela inexistente FORMAS_PAGAMENTO');
+  assert.ok(!src.includes('VALOR_TOTAL'), 'Nao pode referenciar coluna inexistente VALOR_TOTAL em CAB_VENDAS');
+  assert.ok(!src.includes('VALOR_DESCONTO'), 'Nao pode referenciar coluna inexistente VALOR_DESCONTO em CAB_VENDAS');
+  assert.ok(!src.includes('ITEMVEND_TOTAL'), 'Nao pode referenciar coluna inexistente ITEMVEND_TOTAL em ITEM_VENDAS');
+  assert.ok(src.includes('CAB_VENDAS_FPAGTOS'));
+  assert.ok(src.includes('VENDA_TOTAL'));
+  assert.ok(src.includes('DESCONTO_SUBTOTAL'));
+
+  const db = criarDbDiretorTeste();
+  const captured = [];
+  const router = createCajuReadonlyRouter(db, {
+    getToken: () => VALID_TOKEN,
+    queryDigifarma: criarMockDigifarmaDiretor(captured),
+    getLiveClosingData: async () => ({
+      totalSales: 250,
+      dinheiro: 120,
+      credit: 0,
+      debit: 0,
+      pix: 0,
+      pixDirect: 130,
+      crediario: 0,
+      outros: 0,
+      qtdVendas: 3,
+      fundoCaixa: 200,
+      crediarioReceipts: { cash: 0 },
+      digifarmaOffline: false
+    }),
+    now: () => FIXED_NOW
+  });
+  const { server, baseUrl } = await subirServidor(router);
+  try {
+    const vendas = await reqJson(baseUrl, '/api/caju/vendas-resumo?dataInicio=2026-12-15&dataFim=2026-12-15', {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    const fech = await reqJson(baseUrl, '/api/caju/fechamento?data=2026-12-15', {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    assert.equal(vendas.status, 200);
+    assert.equal(fech.status, 200);
+    assert.equal(vendas.body.faturamento, fech.body.fechamento.vendasBrutas);
+    assert.equal(vendas.body.qtdAtendimentos, fech.body.fechamento.qtdAtendimentos);
+    assert.equal(vendas.body.qtdItens, fech.body.fechamento.qtdItens);
+    assert.deepEqual(vendas.body.porFormaPagamento, fech.body.fechamento.recebidoPorForma);
+
+    const cabQuery = captured.find(q => q.sql.includes('FROM CAB_VENDAS v'));
+    assert.ok(cabQuery.params[0].endsWith('03:00:00'), 'Janela comercial deve iniciar às 03:00:00');
+    assert.ok(cabQuery.params[1].endsWith('03:00:00'), 'Janela comercial deve terminar às 03:00:00');
+  } finally {
+    server.close();
+    db.close();
+  }
+});
+
+test('Issue #60 — estoque-resumo prioriza PROD_CMV sobre VALOR_ULT_COMPRA distorcido e reporta alertasCadastro', async () => {
+  const db = criarDbDiretorTeste();
+  const router = createCajuReadonlyRouter(db, {
+    getToken: () => VALID_TOKEN,
+    queryDigifarma: async (sql) => {
+      if (String(sql).toUpperCase().includes('FROM PRODUTOS')) {
+        return [
+          // Epocler distorcido: VALOR_ULT_COMPRA = 284.48 (display), mas PROD_CMV = 3.50 real
+          { PRODUTO_ID: 1, COD_BARRAS: '7890001', PRODUTO: 'EPOCLER ABACAXI', PROD_SALDO: 10, PROD_CMV: 3.5, PROD_PRCOMPRA: 284.48, VALOR_ULT_COMPRA: 284.48, PROD_PRVENDA: 6.0 },
+          // Item realmente distorcido em todos os custos
+          { PRODUTO_ID: 2, COD_BARRAS: '7890002', PRODUTO: 'ITEM DISPLAY ERRADO', PROD_SALDO: 2, PROD_CMV: 0, PROD_PRCOMPRA: 0, VALOR_ULT_COMPRA: 100.0, PROD_PRVENDA: 10.0 }
+        ];
+      }
+      return [];
+    },
+    now: () => FIXED_NOW
+  });
+  const { server, baseUrl } = await subirServidor(router);
+  try {
+    const { status, body } = await reqJson(baseUrl, '/api/caju/estoque-resumo', {
+      headers: { 'X-Caju-Token': VALID_TOKEN }
+    });
+    assert.equal(status, 200);
+    // Epocler usa CMV 3.50*10=35, ITEM DISPLAY ERRADO usa 100*2=200 -> total 235 (não 3044.80)
+    assert.equal(body.valorEstoqueCusto, 235);
+    assert.equal(body.valorEstoqueVenda, 80); // 6*10 + 10*2
+    assert.equal(body.alertasCadastro.qtdCustoMaiorQueVenda, 1);
+    assert.equal(body.alertasCadastro.excessoCustoEstimado, 180); // (100 - 10) * 2
+    assert.equal(body.alertasCadastro.amostraTopDistortions[0].nome, 'ITEM DISPLAY ERRADO');
+    assert.equal(body.alertasCadastro.amostraTopDistortions[0].origemCusto, 'VALOR_ULT_COMPRA');
   } finally {
     server.close();
     db.close();
