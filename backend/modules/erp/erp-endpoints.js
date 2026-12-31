@@ -38,7 +38,8 @@ const {
   obterVendaDetalhada,
   obterResumoCaixaDoDia,
   obterBairrosMaisPedidos,
-  obterRelatorioAnaliticoEntregas
+  obterRelatorioAnaliticoEntregas,
+  atualizarEntregaVenda
 } = require('./erp-sales.service');
 
 const {
@@ -727,6 +728,23 @@ router.post('/sales/:saleId/items/:itemId/cancel', async (req, res) => {
     res.status(400).json({ success: false, error: err.message });
   }
 });
+
+// Atualizar status de entrega (Entrega vs Venda Local, bairro e canal) de uma venda
+const handleUpdateSaleDelivery = (req, res) => {
+  try {
+    const resultado = atualizarEntregaVenda(req.params.saleId, {
+      is_delivery: req.body?.is_delivery,
+      delivery_neighborhood: req.body?.delivery_neighborhood,
+      delivery_channel: req.body?.delivery_channel
+    });
+    res.json(resultado);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+};
+
+router.patch('/sales/:saleId/delivery', handleUpdateSaleDelivery);
+router.patch('/pos/sales/:saleId/delivery', handleUpdateSaleDelivery);
 
 // Movimentações de Caixa (Sangria e Suprimento)
 router.post('/pos/cash-movement', async (req, res) => {

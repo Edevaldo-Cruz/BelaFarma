@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "e317cbd",
-  "commitMessage": "fix(provisions): buscar mes completo (pageSize 500) no open finance e adicionar botao no card de pro-labore",
-  "buildTime": "31/12/2026, 09:32:33",
+  "commitHash": "145d4cb",
+  "commitMessage": "fix(provisions): corrigir rotas 404 duplicadas (/api/provisions) e sincronizar extratos automaticamente",
+  "buildTime": "31/12/2026, 09:40:41",
   "recentCommits": [
+    {
+      "hash": "145d4cb",
+      "date": "31/12/2026",
+      "message": "fix(provisions): corrigir rotas 404 duplicadas (/api/provisions) e sincronizar extratos automaticamente"
+    },
     {
       "hash": "e317cbd",
       "date": "31/12/2026",
@@ -98,11 +103,6 @@
       "hash": "794713c",
       "date": "28/12/2026",
       "message": "fix(inventario): preenche FORNECEDOR_ID e campos padrao do Digifarma ao cadastrar produto"
-    },
-    {
-      "hash": "6e81e67",
-      "date": "28/12/2026",
-      "message": "feat(inventario): painel persistente de erros e botao Arquivos Receita/SPED na tela de contagem"
     }
   ]
 }

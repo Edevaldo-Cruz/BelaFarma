@@ -308,9 +308,55 @@ function obterVendaDetalhada(saleId) {
 
   return {
     ...sale,
+    is_delivery: Number(sale.is_delivery || 0) === 1,
     origin: 'BELINHA',
     items,
     payments
+  };
+}
+
+/**
+ * Atualiza os dados de entrega (Entrega vs Venda Local, bairro e canal) de uma venda concluída do Belinha
+ */
+function atualizarEntregaVenda(saleId, payload = {}, deps = {}) {
+  const database = deps.db || db;
+  const normalizedId = String(saleId || '').trim();
+  if (!normalizedId || normalizedId.startsWith('DIGI-')) {
+    throw new Error('Somente vendas registradas no Belinha PDV podem ter a entrega editada.');
+  }
+
+  const sale = database.prepare('SELECT id, status, is_delivery, delivery_neighborhood, delivery_channel FROM sales WHERE id = ?').get(normalizedId);
+  if (!sale) {
+    throw new Error(`Venda ${normalizedId} não encontrada.`);
+  }
+
+  const isDelivery = Boolean(payload.is_delivery);
+  const neighborhood = isDelivery ? String(payload.delivery_neighborhood || '').trim() : '';
+  const channel = isDelivery
+    ? (String(payload.delivery_channel || 'WHATSAPP').trim().toUpperCase() || 'WHATSAPP')
+    : '';
+
+  if (isDelivery && !neighborhood) {
+    throw new Error('Informe o bairro para marcar a venda como entrega.');
+  }
+
+  database.prepare(`
+    UPDATE sales
+    SET is_delivery = ?,
+        delivery_neighborhood = ?,
+        delivery_channel = ?
+    WHERE id = ?
+  `).run(isDelivery ? 1 : 0, neighborhood, channel, normalizedId);
+
+  const updated = database.prepare('SELECT id, is_delivery, delivery_neighborhood, delivery_channel FROM sales WHERE id = ?').get(normalizedId);
+  return {
+    success: true,
+    sale: {
+      id: updated.id,
+      is_delivery: Number(updated.is_delivery || 0) === 1,
+      delivery_neighborhood: updated.delivery_neighborhood || '',
+      delivery_channel: updated.delivery_channel || ''
+    }
   };
 }
 
@@ -825,5 +871,6 @@ module.exports = {
   obterResumoCaixaDoDia,
   obterVendasBelinhaLive,
   obterBairrosMaisPedidos,
-  obterRelatorioAnaliticoEntregas
+  obterRelatorioAnaliticoEntregas,
+  atualizarEntregaVenda
 };

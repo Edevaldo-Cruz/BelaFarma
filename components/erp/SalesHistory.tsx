@@ -22,7 +22,9 @@ import {
   ChevronRight,
   Filter,
   Trash2,
-  AlertCircle
+  AlertCircle,
+  Truck,
+  MapPin
 } from 'lucide-react';
 import { useToast } from '../ToastContext';
 import { DanfeNfceModal } from './DanfeNfceModal';
@@ -58,6 +60,9 @@ interface SaleSummary {
   fiscal_error_message?: string;
   customer_cpf?: string;
   origin?: 'BELINHA' | 'DIGIFARMA';
+  is_delivery?: boolean;
+  delivery_neighborhood?: string;
+  delivery_channel?: string;
   recipe_type?: 'AMARELA' | 'AZUL' | 'BRANCA' | 'CREME' | null;
   controlled_count?: number;
 }
@@ -110,6 +115,11 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ user }) => {
   // Detalhes da Venda
   const [activeSaleDetail, setActiveSaleDetail] = useState<any | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [isEditingDelivery, setIsEditingDelivery] = useState(false);
+  const [editIsDelivery, setEditIsDelivery] = useState(false);
+  const [editNeighborhood, setEditNeighborhood] = useState('');
+  const [editChannel, setEditChannel] = useState('WHATSAPP');
+  const [isSavingDelivery, setIsSavingDelivery] = useState(false);
 
   // Fiscal
   const [activeDanfeModal, setActiveDanfeModal] = useState<any | null>(null);
@@ -805,6 +815,11 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ user }) => {
                       <td className="py-2.5 px-4 font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{s.id}</span>
+                          {s.is_delivery && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-700" title={`Entrega: ${s.delivery_neighborhood || 'Sem bairro'}`}>
+                              <Truck className="w-2.5 h-2.5" /> Entrega
+                            </span>
+                          )}
                           {s.recipe_type === 'AMARELA' && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-400 text-amber-950 border border-amber-500 shadow-xs" title="Receita Amarela (Notificação A)">
                               🟡 Amarela
@@ -1096,6 +1111,170 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ user }) => {
                 <span>Total Pago:</span>
                 <span className="font-mono text-emerald-600 dark:text-emerald-400">R$ {activeSaleDetail.total_value.toFixed(2)}</span>
               </div>
+            </div>
+
+            {/* Edição de Entrega vs Venda Local */}
+            <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 mb-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Truck className={`w-4 h-4 ${activeSaleDetail.is_delivery ? 'text-orange-500' : 'text-slate-400'}`} />
+                  <span className="font-bold text-slate-700 dark:text-slate-200">Tipo de Atendimento:</span>
+                  {activeSaleDetail.is_delivery ? (
+                    <span className="px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 border border-orange-300 dark:border-orange-700 font-bold">
+                      Entrega • {activeSaleDetail.delivery_neighborhood || 'Sem bairro'} ({activeSaleDetail.delivery_channel || 'WHATSAPP'})
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold">
+                      Venda Local
+                    </span>
+                  )}
+                </div>
+                {activeSaleDetail.origin !== 'DIGIFARMA' && !String(activeSaleDetail.id).startsWith('DIGI-') && !isEditingDelivery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditIsDelivery(Boolean(activeSaleDetail.is_delivery));
+                      setEditNeighborhood(activeSaleDetail.delivery_neighborhood || '');
+                      setEditChannel(activeSaleDetail.delivery_channel || 'WHATSAPP');
+                      setIsEditingDelivery(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 font-bold transition-colors cursor-pointer"
+                  >
+                    Editar Entrega
+                  </button>
+                )}
+              </div>
+
+              {isEditingDelivery && (
+                <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditIsDelivery(false)}
+                      className={`px-3 py-1 rounded-lg font-bold border transition-colors cursor-pointer ${
+                        !editIsDelivery
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      Venda Local
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditIsDelivery(true)}
+                      className={`px-3 py-1 rounded-lg font-bold border transition-colors cursor-pointer ${
+                        editIsDelivery
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                      }`}
+                    >
+                      Entrega
+                    </button>
+                  </div>
+
+                  {editIsDelivery && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {['Centro', 'Vila Nova', 'Santa Cruz', 'Jardim América', 'São José'].map(bairro => (
+                          <button
+                            key={bairro}
+                            type="button"
+                            onClick={() => setEditNeighborhood(bairro)}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-colors cursor-pointer ${
+                              editNeighborhood === bairro
+                                ? 'bg-orange-500 text-white border-orange-500'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {bairro}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex-1 min-w-[180px]">
+                          <MapPin className="w-3.5 h-3.5 text-orange-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={editNeighborhood}
+                            onChange={e => setEditNeighborhood(e.target.value)}
+                            placeholder="Bairro da entrega..."
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <select
+                          value={editChannel}
+                          onChange={e => setEditChannel(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:border-orange-500"
+                        >
+                          <option value="WHATSAPP">WhatsApp</option>
+                          <option value="TELEFONE">Telefone</option>
+                          <option value="BALCAO">Balcão</option>
+                          <option value="IFOOD">iFood / App</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingDelivery(false)}
+                      disabled={isSavingDelivery}
+                      className="px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingDelivery}
+                      onClick={async () => {
+                        if (editIsDelivery && !editNeighborhood.trim()) {
+                          addToast('Informe o bairro para marcar a venda como entrega.', 'warning');
+                          return;
+                        }
+                        setIsSavingDelivery(true);
+                        try {
+                          const res = await fetch(`/api/erp/sales/${encodeURIComponent(activeSaleDetail.id)}/delivery`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              is_delivery: editIsDelivery,
+                              delivery_neighborhood: editIsDelivery ? editNeighborhood.trim() : '',
+                              delivery_channel: editIsDelivery ? editChannel : ''
+                            })
+                          });
+                          const json = await res.json();
+                          if (res.ok && json.success) {
+                            setActiveSaleDetail((prev: any) => prev ? {
+                              ...prev,
+                              is_delivery: json.sale.is_delivery,
+                              delivery_neighborhood: json.sale.delivery_neighborhood,
+                              delivery_channel: json.sale.delivery_channel
+                            } : prev);
+                            setIsEditingDelivery(false);
+                            addToast(
+                              json.sale.is_delivery
+                                ? `Entrega atualizada (${json.sale.delivery_neighborhood}).`
+                                : 'Venda marcada como Venda Local.',
+                              'success'
+                            );
+                            fetchSales();
+                          } else {
+                            addToast(json.error || 'Erro ao atualizar entrega.', 'error');
+                          }
+                        } catch {
+                          addToast('Erro de comunicação ao atualizar entrega.', 'error');
+                        } finally {
+                          setIsSavingDelivery(false);
+                        }
+                      }}
+                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingDelivery ? 'Salvando...' : 'Salvar'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Ações da Modal de Detalhes */}

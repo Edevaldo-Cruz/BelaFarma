@@ -639,6 +639,11 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   // Inspeção de Itens da Venda e Exclusão Individual (Padrão Digifarma)
   const [inspectedSaleDetail, setInspectedSaleDetail] = useState<any | null>(null);
   const [isLoadingInspectedDetail, setIsLoadingInspectedDetail] = useState<boolean>(false);
+  const [isEditingSaleDelivery, setIsEditingSaleDelivery] = useState<boolean>(false);
+  const [editSaleIsDelivery, setEditSaleIsDelivery] = useState<boolean>(false);
+  const [editSaleNeighborhood, setEditSaleNeighborhood] = useState<string>('');
+  const [editSaleChannel, setEditSaleChannel] = useState<string>('WHATSAPP');
+  const [isSavingSaleDelivery, setIsSavingSaleDelivery] = useState<boolean>(false);
   const [itemToCancelInPdv, setItemToCancelInPdv] = useState<{ saleId: string; item: any } | null>(null);
   const [itemCancelReasonInPdv, setItemCancelReasonInPdv] = useState<string>('Devolução / Desistência no Balcão');
   const [isCancellingItemInPdv, setIsCancellingItemInPdv] = useState<boolean>(false);
@@ -3526,11 +3531,15 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
   // Carregar detalhes de uma venda para inspecionar e permitir exclusão individual de itens
   const handleInspectSale = async (saleId: string) => {
     setIsLoadingInspectedDetail(true);
+    setIsEditingSaleDelivery(false);
     try {
       const res = await fetch(`/api/erp/sales/${encodeURIComponent(saleId)}`);
       if (res.ok) {
         const json = await res.json();
         setInspectedSaleDetail(json.data);
+        setEditSaleIsDelivery(Boolean(json.data?.is_delivery));
+        setEditSaleNeighborhood(json.data?.delivery_neighborhood || '');
+        setEditSaleChannel(json.data?.delivery_channel || 'WHATSAPP');
       } else {
         addToast('Não foi possível carregar os itens desta venda.', 'error');
       }
@@ -3538,6 +3547,55 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
       addToast('Erro ao obter itens da venda.', 'error');
     } finally {
       setIsLoadingInspectedDetail(false);
+    }
+  };
+
+  const handleSaveInspectedSaleDelivery = async () => {
+    if (!inspectedSaleDetail) return;
+    if (editSaleIsDelivery && !editSaleNeighborhood.trim()) {
+      addToast('Informe o bairro para marcar a venda como entrega.', 'warning');
+      return;
+    }
+    setIsSavingSaleDelivery(true);
+    try {
+      const res = await fetch(`/api/erp/sales/${encodeURIComponent(inspectedSaleDetail.id)}/delivery`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          is_delivery: editSaleIsDelivery,
+          delivery_neighborhood: editSaleIsDelivery ? editSaleNeighborhood.trim() : '',
+          delivery_channel: editSaleIsDelivery ? editSaleChannel : ''
+        })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setInspectedSaleDetail((prev: any) => prev ? {
+          ...prev,
+          is_delivery: json.sale.is_delivery,
+          delivery_neighborhood: json.sale.delivery_neighborhood,
+          delivery_channel: json.sale.delivery_channel
+        } : prev);
+        setRecentSalesList(prev => prev.map(s => s.id === inspectedSaleDetail.id ? {
+          ...s,
+          is_delivery: json.sale.is_delivery,
+          delivery_neighborhood: json.sale.delivery_neighborhood,
+          delivery_channel: json.sale.delivery_channel
+        } : s));
+        setIsEditingSaleDelivery(false);
+        addToast(
+          json.sale.is_delivery
+            ? `Entrega atualizada (${json.sale.delivery_neighborhood}).`
+            : 'Venda marcada como Venda Local.',
+          'success'
+        );
+        fetchRecentSales(salesStartDate, salesEndDate, salesDeliveryFilter);
+      } else {
+        addToast(json.error || 'Erro ao atualizar entrega da venda.', 'error');
+      }
+    } catch {
+      addToast('Erro de comunicação ao atualizar entrega.', 'error');
+    } finally {
+      setIsSavingSaleDelivery(false);
     }
   };
 
@@ -6789,6 +6847,128 @@ export const BelinhaPDV: React.FC<BelinhaPDVProps> = ({ currentUser, onNavigate,
                       )}
                     </div>
                   </div>
+                </div>
+
+                <div className="mb-2.5 p-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Truck className={`w-4 h-4 ${inspectedSaleDetail.is_delivery ? 'text-orange-400' : 'text-slate-400'}`} />
+                      <span className="font-bold text-slate-200">
+                        Atendimento:
+                      </span>
+                      {inspectedSaleDetail.is_delivery ? (
+                        <span className="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/40 font-bold">
+                          Entrega • {inspectedSaleDetail.delivery_neighborhood || 'Sem bairro'} ({inspectedSaleDetail.delivery_channel || 'WHATSAPP'})
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 border border-slate-600 font-bold">
+                          Venda Local (Balcão)
+                        </span>
+                      )}
+                    </div>
+                    {inspectedSaleDetail.origin !== 'DIGIFARMA' && !String(inspectedSaleDetail.id).startsWith('DIGI-') && !isEditingSaleDelivery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditSaleIsDelivery(Boolean(inspectedSaleDetail.is_delivery));
+                          setEditSaleNeighborhood(inspectedSaleDetail.delivery_neighborhood || '');
+                          setEditSaleChannel(inspectedSaleDetail.delivery_channel || 'WHATSAPP');
+                          setIsEditingSaleDelivery(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-bold transition cursor-pointer"
+                      >
+                        Editar Entrega
+                      </button>
+                    )}
+                  </div>
+
+                  {isEditingSaleDelivery && (
+                    <div className="mt-2.5 pt-2.5 border-t border-slate-700/80 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditSaleIsDelivery(false)}
+                          className={`px-3 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                            !editSaleIsDelivery
+                              ? 'bg-emerald-600 text-white border-emerald-500'
+                              : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          }`}
+                        >
+                          Venda Local
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditSaleIsDelivery(true)}
+                          className={`px-3 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                            editSaleIsDelivery
+                              ? 'bg-orange-600 text-white border-orange-500'
+                              : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          }`}
+                        >
+                          Entrega
+                        </button>
+                      </div>
+
+                      {editSaleIsDelivery && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {topNeighborhoods.map(bairro => (
+                              <button
+                                key={bairro}
+                                type="button"
+                                onClick={() => setEditSaleNeighborhood(bairro)}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
+                                  editSaleNeighborhood === bairro
+                                    ? 'bg-orange-500 text-white border-orange-400'
+                                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-orange-500/60'
+                                }`}
+                              >
+                                {bairro}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={editSaleNeighborhood}
+                              onChange={e => setEditSaleNeighborhood(e.target.value)}
+                              placeholder="Digite o bairro da entrega..."
+                              className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-400 outline-none focus:border-orange-500"
+                            />
+                            <select
+                              value={editSaleChannel}
+                              onChange={e => setEditSaleChannel(e.target.value)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 outline-none focus:border-orange-500"
+                            >
+                              <option value="WHATSAPP">WhatsApp</option>
+                              <option value="TELEFONE">Telefone</option>
+                              <option value="BALCAO">Balcão</option>
+                              <option value="IFOOD">iFood / App</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingSaleDelivery(false)}
+                          disabled={isSavingSaleDelivery}
+                          className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveInspectedSaleDelivery}
+                          disabled={isSavingSaleDelivery}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingSaleDelivery ? 'Salvando...' : 'Salvar Entrega'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
