@@ -53,6 +53,7 @@ import {
   Scale,
   ThumbsDown,
   CalendarClock,
+  Clock,
   Info,
   Tag,
 } from 'lucide-react';
@@ -444,6 +445,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         { id: 'customers', label: 'Clientes', icon: UsersIcon },
         { id: 'users', label: 'Usuários', icon: UsersIcon, adminOnly: true },
         { id: 'team-schedule', label: 'Escala & Equipe', icon: CalendarClock },
+        { id: 'time-clock', label: 'Controle de Ponto', icon: Clock, adminOnly: true },
         { id: 'escala-5x2', label: 'Simulador 5x2 (EC 141)', icon: CalendarClock },
         { id: 'backups', label: 'Backups', icon: Database, adminOnly: true },
         { id: 'claudio-training', label: 'Treinar Claudio (90d)', icon: Bot, adminOnly: true },

@@ -58,6 +58,7 @@ import {
   Scale,
   ThumbsDown,
   CalendarClock,
+  Clock,
   Info,
   Tag,
 } from 'lucide-react';
@@ -336,6 +337,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'orders', label: 'Pedidos', icon: ShoppingCart },
     { id: 'users', label: 'Usuários', icon: UsersIcon },
     { id: 'team-schedule', label: 'Escala & Equipe', icon: CalendarClock },
+    { id: 'time-clock', label: 'Controle de Ponto', icon: Clock },
     { id: 'escala-5x2', label: 'Simulador 5x2 (EC 141)', icon: CalendarClock },
     { id: 'safe', label: 'Cofre', icon: Lock },
     { id: 'backups', label: 'Backups', icon: Database },
@@ -453,7 +455,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const auditItem = auditMap[item.id];
     if (auditItem && auditItem.status === 'UNINSTALLED') return false;
 
-    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'bela-promocoes', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'ruptura-critica', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers', 'inventario']; 
+    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'bela-promocoes', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'ruptura-critica', 'system-watcher', 'purchase-calendar', 'time-clock', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers', 'inventario']; 
 
     if (adminOnly.includes(item.id) && !isAdmin) return false;
     return true;
