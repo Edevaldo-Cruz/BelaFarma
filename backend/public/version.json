@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "6306d6c",
-  "commitMessage": "feat(provisions): adiciona historico de envios de pro-labore (Edevaldo e Nayane) com importacao Mercado Pago",
-  "buildTime": "30/12/2026, 16:43:43",
+  "commitHash": "24db085",
+  "commitMessage": "feat(bank-conciliation): checa cartoes debito/credito e pix (sem direto) no C6 Bank",
+  "buildTime": "31/12/2026, 08:05:47",
   "recentCommits": [
+    {
+      "hash": "24db085",
+      "date": "30/12/2026",
+      "message": "feat(bank-conciliation): checa cartoes debito/credito e pix (sem direto) no C6 Bank"
+    },
+    {
+      "hash": "6048548",
+      "date": "30/12/2026",
+      "message": "feat(orcamento): ocultar dez/2026 e jan/2027, exibir fev/2027 em diante e seed 18k para fev/2027"
+    },
     {
       "hash": "6306d6c",
       "date": "30/12/2026",
@@ -93,16 +103,6 @@
       "hash": "38ac452",
       "date": "19/12/2026",
       "message": "feat(pdv): cards de pagamento destacados, fonte maior e contraste forte em toda a tela"
-    },
-    {
-      "hash": "197f840",
-      "date": "18/12/2026",
-      "message": "build(frontend): atualiza dist com painel de lacunas da IA do Pi"
-    },
-    {
-      "hash": "29af32a",
-      "date": "18/12/2026",
-      "message": "feat(claudio-training): ia local do Raspberry Pi preenche lacunas em paralelo sem bloquear Claudio"
     }
   ]
 }
