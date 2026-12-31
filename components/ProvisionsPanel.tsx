@@ -300,23 +300,25 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     if (isSyncingWithdrawals) return;
     setIsSyncingWithdrawals(true);
     try {
+      const comp = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
       const res = await fetch('/api/provisions/withdrawals/sync-open-finance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bankFilter: 'all' })
+        body: JSON.stringify({ bankFilter: 'all', competencia: comp })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Falha ao importar dos bancos via Open Finance');
       }
       const contasCount = Number(data.accountsScanned || 0);
+      const txCount = Number(data.totalTransactionsScanned || 0);
       const avisoErros = Array.isArray(data.errors) && data.errors.length > 0
         ? ` (falha em ${data.errors.length} conta(s))`
         : '';
       addToast(
         data.imported > 0
-          ? `${data.imported} envio(s) importado(s) de ${contasCount} conta(s) (${data.skipped || 0} já existente(s))${avisoErros}.`
-          : `Nenhum envio novo encontrado em ${contasCount} conta(s) (${data.skipped || 0} já registrado(s))${avisoErros}.`,
+          ? `${data.imported} envio(s) importado(s) de ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já existente(s))${avisoErros}.`
+          : `Nenhum envio novo encontrado em ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já registrado(s))${avisoErros}.`,
         data.imported > 0 ? 'success' : 'info'
       );
       await fetchWithdrawals();
@@ -1220,14 +1222,26 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200 text-xs">
-            <div className="text-right">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Substituição Contas Fixas</span>
-              <span className="font-extrabold text-slate-800">
-                Competência {prolaboreInssSummary?.mesSubsequente || '--'} (Venc. 20/{prolaboreInssSummary?.mesSubsequente ? prolaboreInssSummary.mesSubsequente.split('-')[1] : '--'})
-              </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSyncWithdrawals}
+              disabled={isSyncingWithdrawals}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
+              title="Buscar saídas para Edevaldo e Nayane nos extratos de todos os bancos conectados neste mês (Open Finance)"
+            >
+              <Download className={`w-3.5 h-3.5 ${isSyncingWithdrawals ? 'animate-bounce' : ''}`} />
+              <span>{isSyncingWithdrawals ? 'Buscando nos extratos...' : 'Buscar nos Extratos'}</span>
+            </button>
+            <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200 text-xs">
+              <div className="text-right">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Substituição Contas Fixas</span>
+                <span className="font-extrabold text-slate-800">
+                  Competência {prolaboreInssSummary?.mesSubsequente || '--'} (Venc. 20/{prolaboreInssSummary?.mesSubsequente ? prolaboreInssSummary.mesSubsequente.split('-')[1] : '--'})
+                </span>
+              </div>
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" title="Conta 'INSS Pró-labore' conectada dinamicamente" />
             </div>
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" title="Conta 'INSS Pró-labore' conectada dinamicamente" />
           </div>
         </div>
 

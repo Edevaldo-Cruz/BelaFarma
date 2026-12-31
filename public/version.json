@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "f465062",
-  "commitMessage": "build(frontend): atualiza dist com entregas das Issues #59, #55 e #53",
-  "buildTime": "31/12/2026, 09:00:59",
+  "commitHash": "8910cb7",
+  "commitMessage": "feat(provisions): importar envios de todos os bancos e detalhar transferencias no card de pro-labore",
+  "buildTime": "31/12/2026, 09:22:31",
   "recentCommits": [
+    {
+      "hash": "8910cb7",
+      "date": "31/12/2026",
+      "message": "feat(provisions): importar envios de todos os bancos e detalhar transferencias no card de pro-labore"
+    },
     {
       "hash": "f465062",
       "date": "31/12/2026",
@@ -98,11 +103,6 @@
       "hash": "42a3835",
       "date": "28/12/2026",
       "message": "fix(inventario): prioriza ativo e COD_BARRAS exato, bloqueia bip invalido e adiciona feedback de finalizacao"
-    },
-    {
-      "hash": "6dc7244",
-      "date": "27/12/2026",
-      "message": "feat(inventario): pesquisa por nome com autocomplete igual ao PDV na barra de bip"
     }
   ]
 }

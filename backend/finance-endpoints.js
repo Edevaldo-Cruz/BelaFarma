@@ -1668,6 +1668,22 @@ module.exports = function (db) {
 
       const body = req.body || {};
       const accountFilter = String(body.bankFilter || 'all').trim().toLowerCase();
+      const rawComp = String(body.competencia || '').trim();
+      let fromDate = '';
+      let toDate = '';
+      if (/^\d{4}-\d{2}$/.test(rawComp)) {
+        const [yy, mm] = rawComp.split('-').map(Number);
+        const lastDay = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+        fromDate = `${rawComp}-01`;
+        toDate = `${rawComp}-${String(lastDay).padStart(2, '0')}`;
+      } else {
+        const nowSp = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+        const dFrom = new Date(`${nowSp}T12:00:00Z`);
+        dFrom.setUTCDate(dFrom.getUTCDate() - 90);
+        fromDate = dFrom.toISOString().slice(0, 10);
+        toDate = nowSp;
+      }
+
       const contas = await openFinance.getContas();
       const alvo = contas.filter(c => {
         if (!accountFilter || accountFilter === 'all') return true;
@@ -1697,6 +1713,7 @@ module.exports = function (db) {
 
       let imported = 0;
       let skipped = 0;
+      let totalTransactionsScanned = 0;
       const errors = [];
       const scannedAccounts = [];
       const now = new Date().toISOString();
@@ -1705,8 +1722,14 @@ module.exports = function (db) {
         const accLabel = String(c.customLabel || c.marketingName || c.name || 'Open Finance').trim();
         let txs = [];
         try {
-          txs = await openFinance.getTransacoes({ accountId: c.id });
+          txs = await openFinance.getTransacoes({
+            accountId: c.id,
+            from: fromDate,
+            to: toDate,
+            pageSize: 500
+          });
           scannedAccounts.push(accLabel);
+          totalTransactionsScanned += txs.length;
         } catch (accErr) {
           console.warn(`[Provisions API] Falha ao buscar transações da conta "${accLabel}" (${c.id}):`, accErr.message);
           errors.push({ account: accLabel, error: accErr.message });
@@ -1715,13 +1738,16 @@ module.exports = function (db) {
 
         for (const t of txs) {
           const val = Number(t.amount || 0);
-          if (!Number.isFinite(val) || val >= 0) continue;
+          const isDebitType = String(t.type || '').toUpperCase() === 'DEBIT';
+          if (!Number.isFinite(val) || val === 0) continue;
+          if (val > 0 && !isDebitType) continue;
 
           const txt = [
             t.description,
             t.descriptionRaw,
-            t.paymentData && t.paymentData.receiver && t.paymentData.receiver.name
-          ].filter(Boolean).join(' ');
+            t.paymentData && t.paymentData.receiver && t.paymentData.receiver.name,
+            t.merchant && t.merchant.name
+          ].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
           const partner = normalizePartner(txt);
           if (!partner) continue;
@@ -1770,6 +1796,8 @@ module.exports = function (db) {
         success: true,
         accountsScanned: scannedAccounts.length,
         scannedAccounts,
+        totalTransactionsScanned,
+        period: { from: fromDate, to: toDate },
         imported,
         skipped,
         ...(errors.length > 0 ? { errors } : {})
