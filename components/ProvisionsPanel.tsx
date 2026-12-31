@@ -28,7 +28,8 @@ import {
   Trash2,
   Download,
   X,
-  Send
+  Send,
+  List
 } from 'lucide-react';
 import { CashClosingRecord, FixedAccount } from '../types';
 import { useToast } from './ToastContext';
@@ -269,6 +270,8 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
   const [isLoadingWithdrawals, setIsLoadingWithdrawals] = useState(false);
   const [isSyncingWithdrawals, setIsSyncingWithdrawals] = useState(false);
   const [isAddWithdrawalOpen, setIsAddWithdrawalOpen] = useState(false);
+  const [isTransfersModalOpen, setIsTransfersModalOpen] = useState(false);
+  const [transfersModalFilter, setTransfersModalFilter] = useState<'ALL' | 'Edevaldo' | 'Nayane'>('ALL');
   const [isSavingWithdrawal, setIsSavingWithdrawal] = useState(false);
   const [deleteWithdrawalTarget, setDeleteWithdrawalTarget] = useState<WithdrawalItem | null>(null);
   const [newWithdrawalPartner, setNewWithdrawalPartner] = useState<'Edevaldo' | 'Nayane'>('Edevaldo');
@@ -1235,6 +1238,18 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              onClick={() => {
+                setTransfersModalFilter('ALL');
+                setIsTransfersModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-black bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition-all cursor-pointer"
+              title="Abrir modal com os detalhes de todas as transferências do mês"
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Ver Transferências ({withdrawals.length})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleSyncWithdrawals()}
               disabled={isSyncingWithdrawals}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
@@ -1953,6 +1968,192 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           </div>
         </div>
       )}
+
+      {/* Modal: Informações das Transferências (Edevaldo & Nayane) */}
+      {isTransfersModalOpen && (() => {
+        const compLabel = `${String(selectedMonth + 1).padStart(2, '0')}/${selectedYear}`;
+        const filteredItems = transfersModalFilter === 'ALL'
+          ? withdrawals
+          : withdrawals.filter((w) => w.partner === transfersModalFilter);
+        const filteredTotal = filteredItems.reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setIsTransfersModalOpen(false)}
+          >
+            <div
+              className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Cabeçalho */}
+              <div className="flex items-start sm:items-center justify-between gap-3 px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-600 shrink-0">
+                    <List className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                      Detalhes das Transferências — {compLabel}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Saídas identificadas para Edevaldo e Nayane (Open Finance + lançamentos manuais).
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTransfersModalOpen(false)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                  title="Fechar modal"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Conteúdo rolável */}
+              <div className="p-6 space-y-4 overflow-y-auto flex-1">
+                {/* Cards de resumo */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Edevaldo Cruz</span>
+                    <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                      {formatBRL(withdrawalsSummary.totalEdevaldo)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Nayane Cruz</span>
+                    <div className="text-lg font-black text-slate-900 mt-0.5 tabular-nums">
+                      {formatBRL(withdrawalsSummary.totalNayane)}
+                    </div>
+                  </div>
+                  <div className="bg-teal-50/70 rounded-2xl p-3.5 border border-teal-200">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-teal-700">Total no Mês</span>
+                    <div className="text-lg font-black text-teal-900 mt-0.5 tabular-nums">
+                      {formatBRL(withdrawalsSummary.totalGeral)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Filtros e ação de atualizar */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    {(['ALL', 'Edevaldo', 'Nayane'] as const).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setTransfersModalFilter(opt)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                          transfersModalFilter === opt
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {opt === 'ALL' ? `Todos (${withdrawals.length})` : opt}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSyncWithdrawals()}
+                    disabled={isSyncingWithdrawals}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className={`w-3.5 h-3.5 ${isSyncingWithdrawals ? 'animate-bounce' : ''}`} />
+                    <span>{isSyncingWithdrawals ? 'Buscando...' : 'Atualizar dos Extratos'}</span>
+                  </button>
+                </div>
+
+                {/* Tabela de alta densidade */}
+                {filteredItems.length === 0 ? (
+                  <div className="py-10 text-center text-slate-400 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
+                    <p className="text-sm font-bold text-slate-600">Nenhuma transferência encontrada.</p>
+                    <p className="text-xs mt-1">
+                      Clique em <strong>Atualizar dos Extratos</strong> para consultar todos os bancos conectados em {compLabel}.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200">
+                          <th className="px-3.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-wider whitespace-nowrap">Data</th>
+                          <th className="px-3.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-wider whitespace-nowrap">Sócio</th>
+                          <th className="px-3.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-wider whitespace-nowrap">Banco / Origem</th>
+                          <th className="px-3.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-wider whitespace-nowrap">Descrição</th>
+                          <th className="px-3.5 py-2.5 text-[10px] font-black text-slate-500 uppercase tracking-wider whitespace-nowrap text-right">Valor</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {filteredItems.map((w) => (
+                          <tr key={w.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-3.5 py-2 font-mono font-bold text-slate-600 whitespace-nowrap">
+                              {formatClosingDate(w.withdrawal_date).dateFormatted}
+                            </td>
+                            <td className="px-3.5 py-2 whitespace-nowrap">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                  w.partner === 'Edevaldo'
+                                    ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                    : 'bg-purple-50 text-purple-700 border border-purple-200'
+                                }`}
+                              >
+                                {w.partner}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="font-semibold text-slate-800">{w.source_account || 'Manual'}</span>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                    w.external_tx_id
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-500'
+                                  }`}
+                                >
+                                  {w.external_tx_id ? 'Open Finance' : 'Manual'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-3.5 py-2 text-slate-600 max-w-xs truncate" title={w.description || ''}>
+                              {w.description || '—'}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-black text-teal-700 whitespace-nowrap tabular-nums">
+                              {formatBRL(w.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-50 border-t border-slate-200 text-xs">
+                          <td colSpan={4} className="px-3.5 py-2.5 font-black text-slate-600 text-right">
+                            Total exibido ({filteredItems.length} lançamento{filteredItems.length === 1 ? '' : 's'}):
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">
+                            {formatBRL(filteredTotal)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Rodapé */}
+              <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/70 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setIsTransfersModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-black bg-slate-200 hover:bg-slate-300 text-slate-800 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

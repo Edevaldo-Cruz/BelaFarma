@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "145d4cb",
-  "commitMessage": "fix(provisions): corrigir rotas 404 duplicadas (/api/provisions) e sincronizar extratos automaticamente",
-  "buildTime": "31/12/2026, 09:40:41",
+  "commitHash": "9d4c179",
+  "commitMessage": "feat(erp): permitir editar entrega vs venda local em vendas concluidas",
+  "buildTime": "31/12/2026, 09:45:52",
   "recentCommits": [
+    {
+      "hash": "9d4c179",
+      "date": "31/12/2026",
+      "message": "feat(erp): permitir editar entrega vs venda local em vendas concluidas"
+    },
     {
       "hash": "145d4cb",
       "date": "31/12/2026",
@@ -98,11 +103,6 @@
       "hash": "56474c1",
       "date": "28/12/2026",
       "message": "docs(belaped): padroniza pesquisa nos portais e resposta em tabelas para qualquer IA"
-    },
-    {
-      "hash": "794713c",
-      "date": "28/12/2026",
-      "message": "fix(inventario): preenche FORNECEDOR_ID e campos padrao do Digifarma ao cadastrar produto"
     }
   ]
 }
