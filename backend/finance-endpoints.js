@@ -8,6 +8,7 @@ const {
 const { queryDigifarma } = require('./services/digifarma.service');
 const { calcularPorcentagensProduto } = require('./services/pricing-customizations.service');
 const { getLiveClosingData, getBusinessDayInfo } = require('./services/cash-closing-live.service');
+const { computePeriodDistribution } = require('./services/period-allocation.service');
 
 // Configuração de upload recebendo via memória/disco
 // Para preservar a leitura segura por FS, salvar numa temp dir segura
@@ -1328,6 +1329,134 @@ module.exports = function (db) {
         totalCrediarioReceived: parseFloat(monthCrediarioReceived.toFixed(2)),
         totalDiscounts: parseFloat(monthTotalDiscounts.toFixed(2))
       };
+
+      const compKey = date
+        ? String(date).slice(0, 7)
+        : `${parseInt(year) || new Date().getFullYear()}-${String((month !== undefined ? parseInt(month) : new Date().getMonth()) + 1).padStart(2, '0')}`;
+
+      if (compKey === '2027-01' && db) {
+        try {
+          const closingRows = db.prepare(`
+            SELECT date, totalSales, totalCrediario
+            FROM cash_closings
+            WHERE (date LIKE ? OR strftime('%Y-%m', date) = ?)
+            ORDER BY date ASC
+          `).all(`${compKey}%`, compKey);
+
+          const periodMap = new Map();
+          for (const c of closingRows) {
+            const dKey = String(c.date || '').slice(0, 10);
+            if (!dKey) continue;
+            const net = Math.max(0, (Number(c.totalSales) || 0) - (Number(c.totalCrediario) || 0));
+            const dm = dailyMap[dKey];
+            const prev = periodMap.get(dKey) || { date: dKey, sales: 0, rawTotal: 0, rawS1: 0 };
+            prev.sales += net;
+            if (dm && dm.sales > 0) {
+              prev.rawTotal += net * ((dm.effectiveProlaborePct || 12) / 100);
+              prev.rawS1 += net * ((dm.effectiveSocio1Pct || 6) / 100);
+            } else {
+              prev.rawTotal += net * 0.12;
+              prev.rawS1 += net * 0.06;
+            }
+            periodMap.set(dKey, prev);
+          }
+
+          for (const dKey of Object.keys(dailyMap)) {
+            if (dKey.startsWith(compKey) && !periodMap.has(dKey)) {
+              const dm = dailyMap[dKey];
+              periodMap.set(dKey, {
+                date: dKey,
+                sales: Number(dm.sales) || 0,
+                rawTotal: Number(dm.prolabore) || 0,
+                rawS1: Number(dm.socio1) || 0
+              });
+            }
+          }
+
+          const dist = computePeriodDistribution(Array.from(periodMap.values()), compKey);
+          if (dist.applied) {
+            if (date) {
+              const cleanDate = String(date).slice(0, 10);
+              const dayAlloc = dist.byDate[cleanDate];
+              if (dayAlloc) {
+                if (!dailyMap[cleanDate]) {
+                  dailyMap[cleanDate] = {
+                    date: cleanDate,
+                    sales: dayAlloc.sales,
+                    prolabore: dayAlloc.valTotal,
+                    socio1: dayAlloc.val1,
+                    socio2: dayAlloc.val2,
+                    lucro: parseFloat((dayAlloc.sales * 0.01).toFixed(2)),
+                    impostos: parseFloat((dayAlloc.sales * 0.04).toFixed(2)),
+                    customCount: 0,
+                    totalItems: 0,
+                    customItems: [],
+                    crediarioReceived: 0,
+                    crediarioPayments: [],
+                    totalDiscounts: 0,
+                    effectiveProlaborePct: dayAlloc.pctTotal,
+                    effectiveSocio1Pct: dayAlloc.pct1,
+                    effectiveSocio2Pct: dayAlloc.pct2,
+                    effectiveLucroPct: 1,
+                    effectiveImpostosPct: 4
+                  };
+                } else {
+                  dailyMap[cleanDate].prolabore = dayAlloc.valTotal;
+                  dailyMap[cleanDate].socio1 = dayAlloc.val1;
+                  dailyMap[cleanDate].socio2 = dayAlloc.val2;
+                  dailyMap[cleanDate].effectiveProlaborePct = dayAlloc.pctTotal;
+                  dailyMap[cleanDate].effectiveSocio1Pct = dayAlloc.pct1;
+                  dailyMap[cleanDate].effectiveSocio2Pct = dayAlloc.pct2;
+                }
+                monthSummary.totalProlabore = dayAlloc.valTotal;
+                monthSummary.totalSocio1 = dayAlloc.val1;
+                monthSummary.totalSocio2 = dayAlloc.val2;
+                monthSummary.effectiveProlaborePct = dayAlloc.pctTotal;
+                monthSummary.effectiveSocio1Pct = dayAlloc.pct1;
+                monthSummary.effectiveSocio2Pct = dayAlloc.pct2;
+              }
+            } else {
+              for (const [dKey, dayAlloc] of Object.entries(dist.byDate)) {
+                if (!dailyMap[dKey]) {
+                  dailyMap[dKey] = {
+                    date: dKey,
+                    sales: dayAlloc.sales,
+                    prolabore: dayAlloc.valTotal,
+                    socio1: dayAlloc.val1,
+                    socio2: dayAlloc.val2,
+                    lucro: parseFloat((dayAlloc.sales * 0.01).toFixed(2)),
+                    impostos: parseFloat((dayAlloc.sales * 0.04).toFixed(2)),
+                    customCount: 0,
+                    totalItems: 0,
+                    customItems: [],
+                    crediarioReceived: 0,
+                    crediarioPayments: [],
+                    totalDiscounts: 0,
+                    effectiveProlaborePct: dayAlloc.pctTotal,
+                    effectiveSocio1Pct: dayAlloc.pct1,
+                    effectiveSocio2Pct: dayAlloc.pct2,
+                    effectiveLucroPct: 1,
+                    effectiveImpostosPct: 4
+                  };
+                } else {
+                  dailyMap[dKey].prolabore = dayAlloc.valTotal;
+                  dailyMap[dKey].socio1 = dayAlloc.val1;
+                  dailyMap[dKey].socio2 = dayAlloc.val2;
+                  dailyMap[dKey].effectiveProlaborePct = dayAlloc.pctTotal;
+                  dailyMap[dKey].effectiveSocio1Pct = dayAlloc.pct1;
+                  dailyMap[dKey].effectiveSocio2Pct = dayAlloc.pct2;
+                }
+              }
+              monthSummary.totalProlabore = dist.summary.totalVal;
+              monthSummary.totalSocio1 = dist.summary.totalS1;
+              monthSummary.totalSocio2 = dist.summary.totalS2;
+              monthSummary.effectiveProlaborePct = dist.summary.pctTotal;
+              monthSummary.effectiveSocio1Pct = dist.summary.pct1;
+              monthSummary.effectiveSocio2Pct = dist.summary.pct2;
+            }
+          }
+        } catch (_) {}
+      }
 
       res.json({
         success: true,

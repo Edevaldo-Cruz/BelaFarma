@@ -13,6 +13,7 @@
 const PISO_SALARIO_MINIMO = 1518.00;
 const TETO_INSS = 8157.41;
 const ALIQUOTA_INSS = 0.11;
+const { computePeriodDistribution } = require('./period-allocation.service');
 
 /**
  * Garante que a conta fixa 'INSS Pró-labore' esteja cadastrada e ativa no banco de dados.
@@ -92,25 +93,41 @@ function calcularProlaboreEInss(db, competencia) {
   let socio2Prolabore = 0;
   const diasFechados = [];
 
+  const periodEntries = closings.map(c => {
+    const gross = Number(c.totalSales) || 0;
+    const cred = Number(c.totalCrediario) || 0;
+    return {
+      date: c.date ? c.date.split('T')[0] : '',
+      sales: Math.max(0, gross - cred)
+    };
+  });
+  const periodDist = computePeriodDistribution(periodEntries, competencia, {
+    total: prolaborePct,
+    s1: socio1Pct,
+    s2: socio2Pct
+  });
+
   for (const c of closings) {
     const gross = Number(c.totalSales) || 0;
     const cred = Number(c.totalCrediario) || 0;
     const net = Math.max(0, gross - cred);
+    const dKey = c.date ? c.date.split('T')[0] : '';
 
     totalSales += gross;
     totalCrediario += cred;
     totalNetSales += net;
 
-    const pDia = net * prolaborePct;
-    const s1Dia = net * socio1Pct;
-    const s2Dia = net * socio2Pct;
+    const alloc = periodDist.applied ? periodDist.byDate[dKey] : null;
+    const pDia = alloc ? alloc.valTotal : net * prolaborePct;
+    const s1Dia = alloc ? alloc.val1 : net * socio1Pct;
+    const s2Dia = alloc ? alloc.val2 : net * socio2Pct;
 
     totalProlabore += pDia;
     socio1Prolabore += s1Dia;
     socio2Prolabore += s2Dia;
 
     diasFechados.push({
-      date: c.date ? c.date.split('T')[0] : '',
+      date: dKey,
       sales: net,
       prolabore: Math.round(pDia * 100) / 100,
       socio1: Math.round(s1Dia * 100) / 100,
@@ -121,9 +138,9 @@ function calcularProlaboreEInss(db, competencia) {
   // Arredonda valores acumulados
   totalSales = Math.round(totalSales * 100) / 100;
   totalNetSales = Math.round(totalNetSales * 100) / 100;
-  totalProlabore = Math.round(totalProlabore * 100) / 100;
-  socio1Prolabore = Math.round(socio1Prolabore * 100) / 100;
-  socio2Prolabore = Math.round(socio2Prolabore * 100) / 100;
+  totalProlabore = periodDist.applied ? periodDist.summary.totalVal : Math.round(totalProlabore * 100) / 100;
+  socio1Prolabore = periodDist.applied ? periodDist.summary.totalS1 : Math.round(socio1Prolabore * 100) / 100;
+  socio2Prolabore = periodDist.applied ? periodDist.summary.totalS2 : Math.round(socio2Prolabore * 100) / 100;
 
   // Cálculo de INSS para cada sócio:
   // Se houver pró-labore provisionado, aplica a alíquota de 11% limitada entre o piso e o teto
@@ -171,9 +188,9 @@ function calcularProlaboreEInss(db, competencia) {
     totalNetSales,
     totalCrediario,
     taxasAplicadas: {
-      prolaborePct: Math.round(prolaborePct * 10000) / 100,
-      socio1Pct: Math.round(socio1Pct * 10000) / 100,
-      socio2Pct: Math.round(socio2Pct * 10000) / 100
+      prolaborePct: periodDist.applied ? Math.round(periodDist.summary.pctTotal * 100) / 100 : Math.round(prolaborePct * 10000) / 100,
+      socio1Pct: periodDist.applied ? Math.round(periodDist.summary.pct1 * 100) / 100 : Math.round(socio1Pct * 10000) / 100,
+      socio2Pct: periodDist.applied ? Math.round(periodDist.summary.pct2 * 100) / 100 : Math.round(socio2Pct * 10000) / 100
     },
     prolabore: {
       total: totalProlabore,

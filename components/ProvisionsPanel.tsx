@@ -34,6 +34,7 @@ import { CashClosingRecord, FixedAccount } from '../types';
 import { useToast } from './ToastContext';
 
 import { getLocalDateKey } from '../utils';
+import { computePeriodDistribution, isActivePeriod, shouldShowPeriodControls } from '../utils/periodAllocation';
 
 interface PricingAverages {
   totalModifiedProducts: number;
@@ -582,18 +583,47 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     };
   }, [provisionRateMode, salesMixData, pricingAverages]);
 
+  const periodDist = useMemo(() => {
+    const comp = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
+    if (!isActivePeriod(selectedYear, selectedMonth)) {
+      return { applied: false, byDate: {}, summary: null };
+    }
+    const entries = monthClosings.map(c => {
+      const cred = Number(c.totalCrediario) || 0;
+      const net = Math.max(0, (Number(c.totalSales) || 0) - cred);
+      const key = getDateKey(c.date);
+      const dayMix = provisionRateMode === 'mix' ? salesMixData?.dailyBreakdown?.[key] : null;
+      return {
+        date: key,
+        sales: net,
+        rawTotal: dayMix ? dayMix.prolabore : net * activeRates.prolabore,
+        rawS1: dayMix ? dayMix.socio1 : net * activeRates.socio1
+      };
+    });
+    return computePeriodDistribution(entries, comp, {
+      total: activeRates.prolabore,
+      s1: activeRates.socio1,
+      s2: activeRates.socio2
+    });
+  }, [monthClosings, selectedYear, selectedMonth, provisionRateMode, salesMixData, activeRates]);
+
+  const showPeriodControls = shouldShowPeriodControls();
+
   // Cálculos das Caixinhas do Mês (calculadas sobre a soma dos fechamentos do Belinha)
   const prolaboreTotal = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.totalVal;
     return totalMonthSales * activeRates.prolabore;
-  }, [totalMonthSales, activeRates]);
+  }, [totalMonthSales, activeRates, periodDist]);
 
   const socio1Total = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.totalS1;
     return totalMonthSales * activeRates.socio1;
-  }, [totalMonthSales, activeRates]);
+  }, [totalMonthSales, activeRates, periodDist]);
 
   const socio2Total = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.totalS2;
     return totalMonthSales * activeRates.socio2;
-  }, [totalMonthSales, activeRates]);
+  }, [totalMonthSales, activeRates, periodDist]);
 
   const taxTotal = useMemo(() => {
     return totalMonthSales * activeRates.tax;
@@ -615,25 +645,28 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
 
   // Percentuais efetivos para exibição nos cabeçalhos e cards
   const displayProlaborePct = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.pctTotal;
     if (provisionRateMode === 'mix' && salesMixData?.monthSummary) {
       return salesMixData.monthSummary.effectiveProlaborePct;
     }
     return activeRates.prolaborePctDisplay;
-  }, [provisionRateMode, salesMixData, activeRates]);
+  }, [provisionRateMode, salesMixData, activeRates, periodDist]);
 
   const displaySocio1Pct = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.pct1;
     if (provisionRateMode === 'mix' && salesMixData?.monthSummary) {
       return salesMixData.monthSummary.effectiveSocio1Pct;
     }
     return activeRates.socio1PctDisplay;
-  }, [provisionRateMode, salesMixData, activeRates]);
+  }, [provisionRateMode, salesMixData, activeRates, periodDist]);
 
   const displaySocio2Pct = useMemo(() => {
+    if (periodDist.applied && periodDist.summary) return periodDist.summary.pct2;
     if (provisionRateMode === 'mix' && salesMixData?.monthSummary) {
       return salesMixData.monthSummary.effectiveSocio2Pct;
     }
     return activeRates.socio2PctDisplay;
-  }, [provisionRateMode, salesMixData, activeRates]);
+  }, [provisionRateMode, salesMixData, activeRates, periodDist]);
 
   const displayTaxPct = useMemo(() => {
     if (provisionRateMode === 'mix' && salesMixData?.monthSummary) {
@@ -661,7 +694,9 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
 
       let valP = netSales * activeRates.prolabore;
 
-      if (provisionRateMode === 'mix' && salesMixData?.dailyBreakdown?.[key]) {
+      if (periodDist.applied && periodDist.byDate[key]) {
+        valP = periodDist.byDate[key].valTotal;
+      } else if (provisionRateMode === 'mix' && salesMixData?.dailyBreakdown?.[key]) {
         const d = salesMixData.dailyBreakdown[key];
         valP = netSales * ((d.effectiveProlaborePct || 12) / 100);
       }
@@ -681,7 +716,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
       totalPaid: paidProlabore,
       totalPending: pendingProlabore
     };
-  }, [monthClosings, paidProvisionsDates, activeRates, provisionRateMode, salesMixData]);
+  }, [monthClosings, paidProvisionsDates, activeRates, provisionRateMode, salesMixData, periodDist]);
 
   const isClosingProvisioned = (date: string) => {
     const key = getDateKey(date);
@@ -773,28 +808,32 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
         </div>
         
         <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="relative w-44">
-            <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <select 
-              className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold capitalize appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all cursor-pointer"
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(Number(e.target.value))}
-            >
-              {monthOptions.map(m => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </div>
+          {showPeriodControls && (
+            <>
+              <div className="relative w-44">
+                <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <select 
+                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold capitalize appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all cursor-pointer"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                >
+                  {monthOptions.map(m => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+              </div>
 
-          <select 
-            className="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all cursor-pointer"
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(Number(e.target.value))}
-          >
-            {[selectedYear - 1, selectedYear, selectedYear + 1].map(y => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
+              <select 
+                className="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold appearance-none focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all cursor-pointer"
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+              >
+                {[selectedYear - 1, selectedYear, selectedYear + 1].map(y => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </>
+          )}
 
           <button
             type="button"
@@ -1597,13 +1636,14 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                   const dayMix = provisionRateMode === 'mix' ? salesMixData?.dailyBreakdown?.[dateKey] : null;
 
                   const sales = netSales;
-                  const dayProlaborePct = dayMix ? dayMix.effectiveProlaborePct : activeRates.prolaborePctDisplay;
-                  const daySocio1Pct = dayMix ? dayMix.effectiveSocio1Pct : activeRates.socio1PctDisplay;
-                  const daySocio2Pct = dayMix ? dayMix.effectiveSocio2Pct : activeRates.socio2PctDisplay;
+                  const dayAlloc = periodDist.applied ? periodDist.byDate[dateKey] : null;
+                  const dayProlaborePct = dayAlloc ? dayAlloc.pctTotal : (dayMix ? dayMix.effectiveProlaborePct : activeRates.prolaborePctDisplay);
+                  const daySocio1Pct = dayAlloc ? dayAlloc.pct1 : (dayMix ? dayMix.effectiveSocio1Pct : activeRates.socio1PctDisplay);
+                  const daySocio2Pct = dayAlloc ? dayAlloc.pct2 : (dayMix ? dayMix.effectiveSocio2Pct : activeRates.socio2PctDisplay);
 
-                  const valProlabore = sales * (dayProlaborePct / 100);
-                  const valSocio1 = sales * (daySocio1Pct / 100);
-                  const valSocio2 = sales * (daySocio2Pct / 100);
+                  const valProlabore = dayAlloc ? dayAlloc.valTotal : sales * (dayProlaborePct / 100);
+                  const valSocio1 = dayAlloc ? dayAlloc.val1 : sales * (daySocio1Pct / 100);
+                  const valSocio2 = dayAlloc ? dayAlloc.val2 : sales * (daySocio2Pct / 100);
 
                   const { dateFormatted, weekday } = formatClosingDate(c.date);
 
