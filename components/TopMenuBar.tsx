@@ -54,6 +54,7 @@ import {
   ThumbsDown,
   CalendarClock,
   Info,
+  Tag,
 } from 'lucide-react';
 import { View, User, UserRole, Task, Boleto, BoletoStatus } from '../types';
 import { NotificationPanel } from './NotificationPanel';
@@ -382,6 +383,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
       items: [
         { id: 'central-compras', label: 'Central de Compras', icon: ShoppingBag, adminOnly: true },
         { id: 'belaped', label: 'BelaPed Compras', icon: ShoppingBag, adminOnly: true },
+        { id: 'bela-promocoes', label: 'Promoções Bela', icon: Tag, adminOnly: true },
         { id: 'compras-live', label: 'Sugestão Compras', icon: ShoppingCart },
         { id: 'reposicao-tabela', label: 'Análise Reposição', icon: TableProperties },
         { id: 'purchase-calendar', label: 'Calendário de Compras', icon: Calendar, adminOnly: true },

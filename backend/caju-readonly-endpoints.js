@@ -8,8 +8,9 @@ const { createClaudioWhatsappBridgeService } = require('./services/claudio-whats
 const { createClaudioTrainingService } = require('./services/claudio-training.service');
 const { createCajuBelapedService } = require('./services/caju-belaped.service');
 const { buscarProdutosPedidos } = require('./services/belaped-produtos-pedidos.service');
+const { createBelaPromocoesService } = require('./services/bela-promocoes.service');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada — Issues #50, #52, #62, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
+// Únicas rotas POST permitidas (escrita estritamente escopada — Issues #50, #52, #62, #63, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
 const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/faltas-registrar',
   '/pedidos',
@@ -18,7 +19,8 @@ const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/treinamento/responder',
   '/belaped/cotar',
   '/belaped/carrinho/adicionar',
-  '/belaped/carrinhos/consultar'
+  '/belaped/carrinhos/consultar',
+  '/promocoes-fornecedores/rodada'
 ]);
 
 /**
@@ -81,6 +83,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const whatsappBridge = deps.whatsappBridge || createClaudioWhatsappBridgeService(db, deps);
   const trainingService = deps.trainingService || createClaudioTrainingService(db, deps);
   const belapedService = deps.belapedService || createCajuBelapedService(db, deps);
+  const belaPromocoesService = deps.belaPromocoesService || createBelaPromocoesService(db, deps);
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
 
   router.use(authMiddleware);
@@ -98,7 +101,8 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/treinamento/responder',
         'POST /api/caju/belaped/cotar',
         'POST /api/caju/belaped/carrinho/adicionar',
-        'POST /api/caju/belaped/carrinhos/consultar'
+        'POST /api/caju/belaped/carrinhos/consultar',
+        'POST /api/caju/promocoes-fornecedores/rodada'
       ],
       regrasBelaped: {
         sotonBloqueada: true,
@@ -132,6 +136,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/belaped/cotar',
         'POST /api/caju/belaped/carrinho/adicionar',
         'POST /api/caju/belaped/carrinhos/consultar',
+        'POST /api/caju/promocoes-fornecedores/rodada',
         'GET /api/caju/belaped/jobs?limit=20',
         'GET /api/caju/belaped/jobs/:jobId',
         'POST /api/caju/whatsapp/outbox',
@@ -522,6 +527,18 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       console.error('[CajuBelaped] Erro em GET /belaped/jobs/:jobId:', err.message);
       return res.status(500).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 19) Issue #63 — Recebimento idempotente de rodadas de promoções de fornecedores (Bela -> Belinha)
+  router.post('/promocoes-fornecedores/rodada', (req, res) => {
+    try {
+      const dados = belaPromocoesService.registrarRodada(req.body || {});
+      return res.status(dados.duplicada ? 200 : 201).json({ sucesso: true, ...dados });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[BelaPromocoes] Erro em POST /promocoes-fornecedores/rodada:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });
 

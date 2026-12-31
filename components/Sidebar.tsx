@@ -59,6 +59,7 @@ import {
   ThumbsDown,
   CalendarClock,
   Info,
+  Tag,
 } from 'lucide-react';
 import { View, User, UserRole, Task, Boleto, BoletoStatus } from '../types';
 import { NotificationPanel } from './NotificationPanel';
@@ -314,6 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'anvisa-alerts', label: 'Alertas ANVISA', icon: ShieldAlert },
     { id: 'logs', label: 'Auditoria', icon: History },
     { id: 'belaped', label: 'BelaPed Compras', icon: ShoppingBag },
+    { id: 'bela-promocoes', label: 'Promoções Bela', icon: Tag },
     { id: 'promocoes-whatsapp', label: 'Promoção WhatsApp', icon: MessageSquare },
     { id: 'central-compras', label: 'Central de Compras', icon: ShoppingBag },
     { id: 'reposicao-tabela', label: 'Análise Reposição', icon: TableProperties },
@@ -451,7 +453,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const auditItem = auditMap[item.id];
     if (auditItem && auditItem.status === 'UNINSTALLED') return false;
 
-    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'ruptura-critica', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers', 'inventario']; 
+    const adminOnly = ['fiscal-contabil', 'nfce-contingency', 'logs', 'belaped', 'bela-promocoes', 'central-compras', 'checking-account', 'cash-closing', 'financial', 'contas-a-pagar', 'users', 'safe', 'backups', 'consignados', 'invoices', 'ifood-control', 'messaging-center', 'belafarma-ia', 'ai-portal', 'radio-manager', 'whatsapp-crm', 'stock', 'financial-health', 'caixa-provisoes', 'sales-report', 'critical-stock', 'ruptura-critica', 'system-watcher', 'purchase-calendar', 'price-manager', 'levantamento-proffer', 'card-machines', 'bank-conciliation', 'bank-divergence-alerts', 'liquidacao-caixa', 'erp-nfe', 'promocoes-whatsapp', 'suppliers', 'inventario']; 
 
     if (adminOnly.includes(item.id) && !isAdmin) return false;
     return true;

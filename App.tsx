@@ -98,6 +98,7 @@ import { NfceContingencyView } from "./components/NfceContingencyView";
 import { PromotionsManagerPage } from "./components/erp/PromotionsManagerPage";
 import { VariableAccountsPromptModal } from "./components/VariableAccountsPromptModal";
 import { AboutProject } from "./components/AboutProject";
+import { BelaPromocoesPanel } from "./components/BelaPromocoesPanel";
 
 
 import {
@@ -1933,6 +1934,7 @@ const App: React.FC = () => {
               {currentView === 'liquidacao-caixa' && user.role === UserRole.ADM && (
                 <LiquidacaoCaixa user={user} />
               )}
+              {currentView === "bela-promocoes" && user.role === UserRole.ADM && <BelaPromocoesPanel />}
               {currentView === "claudio-training" && user.role === UserRole.ADM && <ClaudioTrainingLab />}
               {currentView === "settings" && <Settings user={user} limits={monthlyLimits} onSaveLimit={handleSaveLimit} />}
               {currentView === "about" && (

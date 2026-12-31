@@ -5562,6 +5562,37 @@ if (process.env.PI_TRAINING_AUTO_CONTEXT !== 'false') {
   }, 45000);
 }
 
+// =========================================================================
+// ISSUE #63 — PROMOÇÕES DE FORNECEDORES (BELA -> BELINHA, SOMENTE ADMIN)
+// =========================================================================
+const { createBelaPromocoesService } = require('./services/bela-promocoes.service');
+const belaPromocoesAdmin = createBelaPromocoesService(db);
+
+app.get('/api/bela-promocoes/rodadas', security.requireAdmin, (req, res) => {
+  try {
+    const dados = belaPromocoesAdmin.listarRodadas(Number(req.query.limit) || 50);
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/bela-promocoes/ofertas', security.requireAdmin, (req, res) => {
+  try {
+    const dados = belaPromocoesAdmin.listarOfertas({
+      rodadaId: req.query.rodadaId || 'latest',
+      veredito: req.query.veredito || 'TODOS',
+      fornecedor: req.query.fornecedor || '',
+      q: req.query.q || '',
+      sortBy: req.query.sortBy || 'diferenca_asc',
+      limit: Number(req.query.limit) || 500
+    });
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // POST /api/whatsapp/baileys/varrer-pix-hoje — Varre mensagens de hoje e audita comprovantes PIX em background
 app.post('/api/whatsapp/baileys/varrer-pix-hoje', async (req, res) => {
   if (!baileys) return res.status(503).json({ error: 'Serviço Baileys não disponível.' });
