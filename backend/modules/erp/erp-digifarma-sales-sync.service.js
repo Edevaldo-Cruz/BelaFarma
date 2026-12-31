@@ -266,6 +266,19 @@ async function sincronizarReceitasControladasDigifarma({
   return { synced: syncedCount };
 }
 
+function resolveSaleTimestamp(saleDate, saleTime) {
+  const dateStr = String(saleDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const rawTime = String(saleTime || '').trim();
+  let timeStr = '12:00:00';
+  if (/^\d{2}:\d{2}:\d{2}$/.test(rawTime)) {
+    timeStr = rawTime;
+  } else if (/^\d{2}:\d{2}$/.test(rawTime)) {
+    timeStr = `${rawTime}:00`;
+  }
+  return `${dateStr} ${timeStr}`;
+}
+
 /**
  * Sincroniza uma venda finalizada do BelinhaPDV para o Digifarma
  * @param {Object} saleData Dados da venda (items, payments, totals, etc.)
@@ -277,6 +290,8 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
   const localDb = deps.db || require('./erp-database').db;
   const {
     sale_id,
+    sale_date = null,
+    sale_time = null,
     items = [],
     payments = [],
     total_items_value = 0,
@@ -357,7 +372,11 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
     const totalRecebidoFinal = Math.round((valorDinheiro + valorCartao + valorCrediario + valorOutros) * 100) / 100;
     const descontoFinal = Math.round((parseFloat(discount_value) || 0) * 100) / 100;
 
-    // 4. Inserir cabeçalho em CAB_VENDAS
+    // 4. Inserir cabeçalho em CAB_VENDAS preservando a data/hora original quando disponível
+    const saleTimestamp = resolveSaleTimestamp(sale_date, sale_time);
+    const vendaDataExpr = saleTimestamp ? '?' : 'CURRENT_TIMESTAMP';
+    const dataEncExpr = saleTimestamp ? '?' : 'CURRENT_TIMESTAMP';
+
     const insertCabSql = `
       INSERT INTO CAB_VENDAS (
         VENDA_NOTA_ID, VENDEDOR_ID, VENDA_TOTAL, VENDA_RECEBIDO,
@@ -371,22 +390,23 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
         VALOR_DESCONTO_CANCELADO, PARCELAS_CARTAO, FRETE
       ) VALUES (
         ?, ?, ?, ?,
-        CURRENT_TIMESTAMP, ?, 0, 0, ?,
+        ${vendaDataExpr}, ?, 0, 0, ?,
         ?, 0, ?, '1', 'N',
         0, 'CHK-010701', 'I', CURRENT_TIMESTAMP,
         ?, 'S', NULL, 'N',
         ?, ?, ?,
-        'S', 'N', CURRENT_TIMESTAMP, 'S',
+        'S', 'N', ${dataEncExpr}, 'S',
         'N', ?, 0, 0,
         0, 1, 0
       )
     `;
 
-    await queryFn(insertCabSql, [
+    const cabParams = [
       vendaNotaId,
       operadorId,
       totalVendaFinal,
       totalRecebidoFinal,
+      ...(saleTimestamp ? [saleTimestamp] : []),
       valorDinheiro,
       valorCartao,
       valorCrediario,
@@ -395,8 +415,11 @@ async function sincronizarVendaDigifarma(saleData, fiscalInfo = null, deps = {})
       descontoFinal,
       totalVendaFinal,
       totalRecebidoFinal,
+      ...(saleTimestamp ? [saleTimestamp] : []),
       valorOutros
-    ]);
+    ];
+
+    await queryFn(insertCabSql, cabParams);
 
     // 4.1 Inserir Formas de Pagamento em CAB_VENDAS_FPAGTOS
     // TIPO_PAGAMENTO_ID: 1=Dinheiro, 2=Cheque, 3=ChequePré, 4=Cartão, 5=Crediário, 6=Parcelamento, 8=Pix
@@ -859,6 +882,7 @@ async function reprocessarVendasPendentesDigifarma() {
       const res = await sincronizarVendaDigifarma({
         sale_id: s.id,
         sale_date: s.sale_date,
+        sale_time: s.sale_time,
         items,
         payments,
         total_items_value: s.total_items_value,
