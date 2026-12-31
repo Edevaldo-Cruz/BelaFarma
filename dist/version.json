@@ -1,9 +1,19 @@
 {
   "version": "1.2.6",
-  "commitHash": "24db085",
-  "commitMessage": "feat(bank-conciliation): checa cartoes debito/credito e pix (sem direto) no C6 Bank",
-  "buildTime": "31/12/2026, 08:05:47",
+  "commitHash": "9ee9d5d",
+  "commitMessage": "build(frontend): update dist bundle",
+  "buildTime": "31/12/2026, 08:11:26",
   "recentCommits": [
+    {
+      "hash": "9ee9d5d",
+      "date": "31/12/2026",
+      "message": "build(frontend): update dist bundle"
+    },
+    {
+      "hash": "53a3f45",
+      "date": "31/12/2026",
+      "message": "feat(finance): update period allocation calculations and panel controls"
+    },
     {
       "hash": "24db085",
       "date": "30/12/2026",
@@ -93,16 +103,6 @@
       "hash": "49215d2",
       "date": "19/12/2026",
       "message": "build(frontend): atualiza dist apos merge da PR #56 (PDV alto contraste e cards)"
-    },
-    {
-      "hash": "e72bec1",
-      "date": "19/12/2026",
-      "message": "Merge pull request #56 from Edevaldo-Cruz/muse/pdv-pagamento-cards"
-    },
-    {
-      "hash": "38ac452",
-      "date": "19/12/2026",
-      "message": "feat(pdv): cards de pagamento destacados, fonte maior e contraste forte em toda a tela"
     }
   ]
 }
