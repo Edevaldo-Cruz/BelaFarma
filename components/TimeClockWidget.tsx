@@ -122,11 +122,14 @@ export const TimeClockWidget: React.FC<{ user: User }> = ({ user }) => {
       addToast(`${json.batida.label} registrada às ${String(json.batida.hora).slice(0, 5)}.`, 'success');
       setCiente(false);
       setJustificativa('');
-      dispensadaRef.current = null;
+      // Fecha a modal após o registro bem-sucedido e só volta a abrir sozinha
+      // quando o usuário reabrir pelo botão fixo ou em nova abertura/login.
+      const nextKey = json.hoje?.pendente
+        ? `${json.hoje.data}:${json.hoje.proximaBatida}`
+        : null;
+      dispensadaRef.current = nextKey;
       setMe(json as MePayload);
-      // Mantém aberta se ainda houver próxima batida pendente no dia;
-      // fecha quando o dia completou.
-      if (!json.hoje?.pendente) setAberta(false);
+      setAberta(false);
     } catch {
       addToast('Erro de conexão ao registrar a batida.', 'error');
     } finally {
@@ -141,7 +144,7 @@ export const TimeClockWidget: React.FC<{ user: User }> = ({ user }) => {
         type="button"
         onClick={() => { setAberta(true); carregar(); }}
         title="Registro de ponto"
-        className={`fixed top-3 right-3 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-lg border transition-colors ${
+        className={`fixed bottom-4 right-4 z-40 flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold shadow-lg border transition-colors ${
           hoje.pendente
             ? 'bg-red-600 hover:bg-red-700 text-white border-red-700 animate-pulse'
             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
@@ -231,7 +234,9 @@ export const TimeClockWidget: React.FC<{ user: User }> = ({ user }) => {
                     <AlertTriangle className="w-5 h-5 shrink-0" />
                     <span>
                       Atenção: {hoje.atrasoAgoraMin > 0
-                        ? `você está com ${fmtMin(hoje.atrasoAgoraMin).replace('+', '')} de atraso nesta batida`
+                        ? (hoje.proximaBatida === 'saida_intervalo' || hoje.proximaBatida === 'saida'
+                            ? `você está registrando saída antecipada em ${fmtMin(hoje.atrasoAgoraMin).replace('+', '')}`
+                            : `você está com ${fmtMin(hoje.atrasoAgoraMin).replace('+', '')} de atraso nesta batida`)
                         : 'seu banco de horas está negativo'}
                       {me.saldoAcumuladoMin < 0
                         ? ` e há ${fmtMin(me.saldoAcumuladoMin)} faltando no banco de horas.`

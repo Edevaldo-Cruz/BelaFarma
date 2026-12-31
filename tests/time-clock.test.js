@@ -285,4 +285,20 @@ describe('endpoints /api/time-clock (SQLite em memória)', () => {
     assert.equal(boa.status, 200);
     assert.deepEqual(boa.json.config.dias_ativos, [1, 2, 3, 4, 5, 6]);
   });
+
+  it('não gera faltas retroativas para usuário sem batidas nem para dias anteriores à primeira batida', async () => {
+    const ov = await call('/admin/overview?inicio=2026-12-01&fim=2026-12-30', { user: 'u-admin' });
+    assert.equal(ov.status, 200);
+    const outro = ov.json.funcionarios.find((f) => f.id === 'u-outro');
+    assert.ok(outro);
+    assert.equal(outro.saldoPeriodoMin, 0);
+    assert.equal(outro.saldoAcumuladoMin, 0);
+    assert.ok(outro.dias.every((d) => d.status === 'inativo' && d.saldoDiaMin === 0));
+
+    // Vitoria tem primeira batida em 2026-12-28 -> dias de 01 a 27 devem ser inativos (0 débito)
+    const vit = ov.json.funcionarios.find((f) => f.id === 'u-vitoria');
+    const antes = vit.dias.filter((d) => d.data < '2026-12-28');
+    assert.ok(antes.length > 0);
+    assert.ok(antes.every((d) => d.status === 'inativo' && d.saldoDiaMin === 0));
+  });
 });

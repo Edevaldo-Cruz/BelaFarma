@@ -1,9 +1,39 @@
 {
   "version": "1.2.6",
-  "commitHash": "9d4c179",
-  "commitMessage": "feat(erp): permitir editar entrega vs venda local em vendas concluidas",
-  "buildTime": "31/12/2026, 09:45:52",
+  "commitHash": "27b0ae3",
+  "commitMessage": "Merge PR #67: feat(ponto) registro de ponto com banco de horas (#66)",
+  "buildTime": "31/12/2026, 16:37:31",
   "recentCommits": [
+    {
+      "hash": "27b0ae3",
+      "date": "31/12/2026",
+      "message": "Merge PR #67: feat(ponto) registro de ponto com banco de horas (#66)"
+    },
+    {
+      "hash": "aeb024a",
+      "date": "31/12/2026",
+      "message": "feat(ponto): registro de ponto com banco de horas, modal de atraso/ciência e tela admin (#66)"
+    },
+    {
+      "hash": "a56cc6f",
+      "date": "31/12/2026",
+      "message": "fix(scripts): usar coluna digifarma_venda_id e indice de VENDA_DATA_HORA"
+    },
+    {
+      "hash": "c2b0ba0",
+      "date": "31/12/2026",
+      "message": "fix(digifarma-sync): preservar data/hora original ao reprocessar vendas pendentes"
+    },
+    {
+      "hash": "57c7504",
+      "date": "31/12/2026",
+      "message": "fix(digifarma): atualizar IP padrao do SERVIDOR para 192.168.1.10"
+    },
+    {
+      "hash": "3a1f2c6",
+      "date": "31/12/2026",
+      "message": "feat(provisions): adicionar botao e modal com detalhes das transferencias"
+    },
     {
       "hash": "9d4c179",
       "date": "31/12/2026",
@@ -73,36 +103,6 @@
       "hash": "53a3f45",
       "date": "31/12/2026",
       "message": "feat(finance): update period allocation calculations and panel controls"
-    },
-    {
-      "hash": "24db085",
-      "date": "30/12/2026",
-      "message": "feat(bank-conciliation): checa cartoes debito/credito e pix (sem direto) no C6 Bank"
-    },
-    {
-      "hash": "6048548",
-      "date": "30/12/2026",
-      "message": "feat(orcamento): ocultar dez/2026 e jan/2027, exibir fev/2027 em diante e seed 18k para fev/2027"
-    },
-    {
-      "hash": "6306d6c",
-      "date": "30/12/2026",
-      "message": "feat(provisions): adiciona historico de envios de pro-labore (Edevaldo e Nayane) com importacao Mercado Pago"
-    },
-    {
-      "hash": "e9963d0",
-      "date": "28/12/2026",
-      "message": "feat(caju-belaped): libera Etapa 1 completa, cotacao nos 6 portais e adicao segura ao carrinho (Issue #62)"
-    },
-    {
-      "hash": "0338e6f",
-      "date": "28/12/2026",
-      "message": "feat(inventario): enriquece NCM/custo de fontes reais e filtra invalidos no SPED Bloco H"
-    },
-    {
-      "hash": "56474c1",
-      "date": "28/12/2026",
-      "message": "docs(belaped): padroniza pesquisa nos portais e resposta em tabelas para qualquer IA"
     }
   ]
 }

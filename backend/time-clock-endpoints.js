@@ -151,8 +151,22 @@ module.exports = (db) => {
     `).all(String(userId), inicio, fim);
   }
 
+  // Primeira data com batida ou abono do funcionário (evita cobrar faltas
+  // retroativas de antes de o módulo existir para ele).
+  function firstActivityDate(userId) {
+    const first = db.prepare(`
+      SELECT MIN(data) AS d FROM (
+        SELECT data FROM time_clock_records WHERE user_id = ?
+        UNION ALL
+        SELECT data FROM time_clock_abonos WHERE user_id = ?
+      )
+    `).get(String(userId), String(userId));
+    return first && first.d ? first.d : null;
+  }
+
   // Espelho dia a dia entre inicio e fim (inclusive), com teto de segurança.
-  function buildDays(userId, config, inicio, fim, hoje) {
+  function buildDays(userId, config, inicio, fim, hoje, firstDate = undefined) {
+    const primeiraData = firstDate === undefined ? firstActivityDate(userId) : firstDate;
     const records = recordsOf(userId, inicio, fim);
     const abonos = new Set(abonosOf(userId, inicio, fim).map((a) => a.data));
     const byDate = new Map();
@@ -164,10 +178,30 @@ module.exports = (db) => {
     let cursor = inicio;
     let guard = 0;
     while (cursor <= fim && guard < 800) {
-      days.push(computeDay({
-        config, data: cursor, records: byDate.get(cursor) || [],
-        abonado: abonos.has(cursor), hoje
-      }));
+      const temRegistroOuAbono = byDate.has(cursor) || abonos.has(cursor);
+      if (!temRegistroOuAbono && (!primeiraData || cursor < primeiraData)) {
+        days.push({
+          data: cursor,
+          diaAtivo: false,
+          abonado: false,
+          batidas: {},
+          qtdBatidas: 0,
+          proximaBatida: null,
+          esperadoMin: 0,
+          trabalhadoMin: 0,
+          saldoDiaMin: 0,
+          atrasoMin: 0,
+          extraMin: 0,
+          faltosaMin: 0,
+          provisorio: false,
+          status: 'inativo'
+        });
+      } else {
+        days.push(computeDay({
+          config, data: cursor, records: byDate.get(cursor) || [],
+          abonado: abonos.has(cursor), hoje
+        }));
+      }
       cursor = addDays(cursor, 1);
       guard += 1;
     }
@@ -176,17 +210,11 @@ module.exports = (db) => {
 
   // Saldo acumulado desde o primeiro registro/abono do funcionário
   // (não cobra falta de antes de o módulo existir para ele).
-  function accumulatedBalance(userId, config, hoje) {
-    const first = db.prepare(`
-      SELECT MIN(data) AS d FROM (
-        SELECT data FROM time_clock_records WHERE user_id = ?
-        UNION ALL
-        SELECT data FROM time_clock_abonos WHERE user_id = ?
-      )
-    `).get(String(userId), String(userId));
-    if (!first || !first.d) return 0;
-    const inicio = first.d < hoje ? first.d : hoje;
-    return sumBalance(buildDays(userId, config, inicio, hoje, hoje));
+  function accumulatedBalance(userId, config, hoje, firstDate = undefined) {
+    const primeiraData = firstDate === undefined ? firstActivityDate(userId) : firstDate;
+    if (!primeiraData) return 0;
+    const inicio = primeiraData < hoje ? primeiraData : hoje;
+    return sumBalance(buildDays(userId, config, inicio, hoje, hoje, primeiraData));
   }
 
   function audit({ userId, acao, dataRef, anterior, novo, motivo, por }) {
@@ -388,7 +416,8 @@ module.exports = (db) => {
       const users = db.prepare('SELECT id, name, role, jobRole FROM users ORDER BY name ASC').all();
       const funcionarios = users.map((u) => {
         const ativo = isUserActive(u.id);
-        const dias = buildDays(u.id, config, inicio, fim, hoje);
+        const firstDate = firstActivityDate(u.id);
+        const dias = buildDays(u.id, config, inicio, fim, hoje, firstDate);
         return {
           id: String(u.id),
           name: u.name,
@@ -396,7 +425,7 @@ module.exports = (db) => {
           jobRole: u.jobRole || null,
           ativo,
           saldoPeriodoMin: sumBalance(dias),
-          saldoAcumuladoMin: accumulatedBalance(u.id, config, hoje),
+          saldoAcumuladoMin: accumulatedBalance(u.id, config, hoje, firstDate),
           dias
         };
       });
