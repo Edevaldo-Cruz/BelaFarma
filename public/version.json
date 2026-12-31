@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "8aba22b",
-  "commitMessage": "feat(catalogo): foto propria por EAN, deteccao imagemGenerica e modal de produtos sem foto (#53)",
-  "buildTime": "31/12/2026, 08:52:07",
+  "commitHash": "f465062",
+  "commitMessage": "build(frontend): atualiza dist com entregas das Issues #59, #55 e #53",
+  "buildTime": "31/12/2026, 09:00:59",
   "recentCommits": [
+    {
+      "hash": "f465062",
+      "date": "31/12/2026",
+      "message": "build(frontend): atualiza dist com entregas das Issues #59, #55 e #53"
+    },
     {
       "hash": "8aba22b",
       "date": "31/12/2026",
@@ -98,11 +103,6 @@
       "hash": "6dc7244",
       "date": "27/12/2026",
       "message": "feat(inventario): pesquisa por nome com autocomplete igual ao PDV na barra de bip"
-    },
-    {
-      "hash": "75ee160",
-      "date": "27/12/2026",
-      "message": "fix(inventario): busca produto por COD_BARRAS_HOSPITALAR e variacoes de zeros a esquerda"
     }
   ]
 }

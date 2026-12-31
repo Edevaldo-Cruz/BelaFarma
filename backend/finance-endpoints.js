@@ -1667,18 +1667,23 @@ module.exports = function (db) {
       }
 
       const body = req.body || {};
-      const accountFilter = String(body.bankFilter || 'mercado').toLowerCase();
+      const accountFilter = String(body.bankFilter || 'all').trim().toLowerCase();
       const contas = await openFinance.getContas();
       const alvo = contas.filter(c => {
+        if (!accountFilter || accountFilter === 'all') return true;
         const label = String(c.customLabel || c.marketingName || c.name || '').toLowerCase();
-        if (accountFilter === 'all') return true;
-        return label.includes('mercado pago') || label.includes('mercadopago') || label.includes('mercado');
+        if (accountFilter === 'mercado') {
+          return label.includes('mercado pago') || label.includes('mercadopago') || label.includes('mercado');
+        }
+        return label.includes(accountFilter);
       });
 
       if (alvo.length === 0) {
         return res.status(404).json({
           success: false,
-          error: 'Nenhuma conta do Mercado Pago encontrada no Open Finance.'
+          error: accountFilter === 'all'
+            ? 'Nenhuma conta bancária encontrada no Open Finance.'
+            : `Nenhuma conta correspondente a "${accountFilter}" encontrada no Open Finance.`
         });
       }
 
@@ -1692,11 +1697,21 @@ module.exports = function (db) {
 
       let imported = 0;
       let skipped = 0;
+      const errors = [];
+      const scannedAccounts = [];
       const now = new Date().toISOString();
 
       for (const c of alvo) {
-        const accLabel = String(c.customLabel || c.marketingName || c.name || 'Mercado Pago').trim();
-        const txs = await openFinance.getTransacoes({ accountId: c.id });
+        const accLabel = String(c.customLabel || c.marketingName || c.name || 'Open Finance').trim();
+        let txs = [];
+        try {
+          txs = await openFinance.getTransacoes({ accountId: c.id });
+          scannedAccounts.push(accLabel);
+        } catch (accErr) {
+          console.warn(`[Provisions API] Falha ao buscar transações da conta "${accLabel}" (${c.id}):`, accErr.message);
+          errors.push({ account: accLabel, error: accErr.message });
+          continue;
+        }
 
         for (const t of txs) {
           const val = Number(t.amount || 0);
@@ -1743,11 +1758,21 @@ module.exports = function (db) {
         }
       }
 
+      if (scannedAccounts.length === 0 && errors.length > 0) {
+        return res.status(502).json({
+          success: false,
+          error: `Falha ao consultar os bancos no Open Finance: ${errors.map(e => `${e.account} (${e.error})`).join('; ')}`,
+          errors
+        });
+      }
+
       res.json({
         success: true,
-        accountsScanned: alvo.length,
+        accountsScanned: scannedAccounts.length,
+        scannedAccounts,
         imported,
-        skipped
+        skipped,
+        ...(errors.length > 0 ? { errors } : {})
       });
     } catch (err) {
       console.error('[Provisions API] Erro ao sincronizar envios via Open Finance:', err);

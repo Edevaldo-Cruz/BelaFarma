@@ -303,21 +303,25 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
       const res = await fetch('/api/provisions/withdrawals/sync-open-finance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bankFilter: 'mercado' })
+        body: JSON.stringify({ bankFilter: 'all' })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Falha ao importar do Mercado Pago');
+        throw new Error(data.error || 'Falha ao importar dos bancos via Open Finance');
       }
+      const contasCount = Number(data.accountsScanned || 0);
+      const avisoErros = Array.isArray(data.errors) && data.errors.length > 0
+        ? ` (falha em ${data.errors.length} conta(s))`
+        : '';
       addToast(
         data.imported > 0
-          ? `${data.imported} envio(s) importado(s) do Mercado Pago (${data.skipped || 0} já existente(s)).`
-          : `Nenhum envio novo encontrado (${data.skipped || 0} já registrado(s)).`,
+          ? `${data.imported} envio(s) importado(s) de ${contasCount} conta(s) (${data.skipped || 0} já existente(s))${avisoErros}.`
+          : `Nenhum envio novo encontrado em ${contasCount} conta(s) (${data.skipped || 0} já registrado(s))${avisoErros}.`,
         data.imported > 0 ? 'success' : 'info'
       );
       await fetchWithdrawals();
     } catch (err: any) {
-      addToast(err?.message || 'Erro ao importar do Mercado Pago', 'error');
+      addToast(err?.message || 'Erro ao importar dos bancos via Open Finance', 'error');
     } finally {
       setIsSyncingWithdrawals(false);
     }
@@ -1229,121 +1233,154 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
 
         {/* Grid de 3 Colunas: Sócio 1, Sócio 2 e Card da Guia INSS Subsequente */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* Coluna 1: Sócio 1 (Edevaldo Cruz) */}
-          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200 relative overflow-hidden flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-start">
+          {([
+            {
+              label: 'Sócio 1',
+              name: 'Edevaldo Cruz',
+              partnerKey: 'Edevaldo' as const,
+              pct: prolaboreInssSummary?.taxasAplicadas?.socio1Pct || 6,
+              data: prolaboreInssSummary?.prolabore?.socio1,
+              enviado: Number(withdrawalsSummary.totalEdevaldo || 0),
+            },
+            {
+              label: 'Sócio 2',
+              name: 'Nayane Cruz',
+              partnerKey: 'Nayane' as const,
+              pct: prolaboreInssSummary?.taxasAplicadas?.socio2Pct || 6,
+              data: prolaboreInssSummary?.prolabore?.socio2,
+              enviado: Number(withdrawalsSummary.totalNayane || 0),
+            },
+          ]).map((socio) => {
+            const provisionado = Number(socio.data?.valor || 0);
+            const enviado = socio.enviado;
+            const saldoRaw = Math.round((provisionado - enviado) * 100) / 100;
+            const excedeu = saldoRaw < 0;
+            const pctProgresso = provisionado > 0
+              ? Math.min(100, Math.max(0, (enviado / provisionado) * 100))
+              : (enviado > 0 ? 100 : 0);
+            const socioWithdrawals = withdrawals.filter((w) => w.partner === socio.partnerKey);
+
+            return (
+              <div
+                key={socio.partnerKey}
+                className="bg-slate-50 rounded-2xl p-5 border border-slate-200 relative overflow-hidden flex flex-col justify-between"
+              >
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Sócio 1</span>
-                  <h4 className="text-base font-extrabold text-slate-900 mt-0.5 flex items-center gap-1.5">
-                    👤 Edevaldo Cruz
-                  </h4>
-                </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                  {prolaboreInssSummary?.taxasAplicadas?.socio1Pct || 6}% da Venda
-                </span>
-              </div>
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{socio.label}</span>
+                      <h4 className="text-base font-extrabold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                        👤 {socio.name}
+                      </h4>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap">
+                      {socio.pct}% da Venda
+                    </span>
+                  </div>
 
-              <div className="mt-4 space-y-2.5 text-xs">
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Pró-labore Provisionado:</span>
-                  <strong className="text-sm font-black text-slate-900">
-                    {formatBRL(prolaboreInssSummary?.prolabore?.socio1?.valor || 0)}
-                  </strong>
+                  <div className="mt-4 space-y-2.5 text-xs">
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200">
+                      <span className="text-slate-500">Pró-labore Provisionado:</span>
+                      <strong className="text-sm font-black text-slate-900 tabular-nums">
+                        {formatBRL(provisionado)}
+                      </strong>
+                    </div>
+
+                    <div className="py-1 border-b border-slate-200 space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500">Já Enviado (Histórico):</span>
+                        <strong className="text-sm font-black text-teal-700 tabular-nums">
+                          {formatBRL(enviado)}
+                        </strong>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            excedeu ? 'bg-amber-500' : pctProgresso >= 99.9 ? 'bg-emerald-500' : 'bg-teal-600'
+                          }`}
+                          style={{ width: `${pctProgresso}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className={excedeu ? 'text-amber-700 font-bold' : 'text-slate-500'}>
+                          {excedeu ? 'Excedente:' : 'Saldo a Transferir:'}
+                        </span>
+                        <strong className={`text-xs font-black tabular-nums ${
+                          excedeu ? 'text-rose-600' : 'text-slate-800'
+                        }`}>
+                          {formatBRL(saldoRaw)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Lista compacta das transferências do sócio no mês */}
+                    <div className="py-1 border-b border-slate-200">
+                      <div className="flex justify-between items-center mb-1.5">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Transferências ({socioWithdrawals.length})
+                        </span>
+                        {socioWithdrawals.length > 0 && (
+                          <span className="text-[10px] text-slate-400">DD/MM · Banco · Valor</span>
+                        )}
+                      </div>
+                      {socioWithdrawals.length === 0 ? (
+                        <p className="text-[11px] text-slate-400 italic py-1">
+                          Nenhuma transferência registrada neste mês.
+                        </p>
+                      ) : (
+                        <div className="max-h-36 overflow-y-auto pr-1 space-y-1">
+                          {socioWithdrawals.map((w) => {
+                            const dateParts = String(w.withdrawal_date || '').split('-');
+                            const shortDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}` : '--/--';
+                            return (
+                              <div
+                                key={w.id}
+                                title={w.description ? `${w.source_account} — ${w.description}` : w.source_account}
+                                className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px]"
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-mono font-bold text-slate-500 shrink-0">{shortDate}</span>
+                                  <span className="text-slate-600 truncate">{w.source_account || 'Manual'}</span>
+                                </div>
+                                <strong className="font-bold text-teal-700 tabular-nums shrink-0">
+                                  {formatBRL(w.amount)}
+                                </strong>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex justify-between items-center py-1 border-b border-slate-200">
+                      <span className="text-slate-500">Base de Cálculo INSS:</span>
+                      <span className="font-bold text-slate-700 tabular-nums">
+                        {formatBRL(socio.data?.baseCalculoInss || 0)}
+                        {socio.data?.limitadoAoPiso && (
+                          <span className="text-[10px] text-amber-600 block text-right font-normal">(Piso Sal. Mínimo)</span>
+                        )}
+                        {socio.data?.limitadoAoTeto && (
+                          <span className="text-[10px] text-amber-600 block text-right font-normal">(Teto INSS)</span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center py-1">
+                      <span className="text-slate-500">Alíquota INSS:</span>
+                      <span className="font-mono font-bold text-slate-700">11%</span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Já Enviado (Histórico):</span>
-                  <strong className="text-sm font-black text-teal-700">
-                    {formatBRL(withdrawalsSummary.totalEdevaldo)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Base de Cálculo INSS:</span>
-                  <span className="font-bold text-slate-700">
-                    {formatBRL(prolaboreInssSummary?.prolabore?.socio1?.baseCalculoInss || 0)}
-                    {prolaboreInssSummary?.prolabore?.socio1?.limitadoAoPiso && (
-                      <span className="text-[10px] text-amber-600 block text-right font-normal">(Piso Sal. Mínimo)</span>
-                    )}
-                    {prolaboreInssSummary?.prolabore?.socio1?.limitadoAoTeto && (
-                      <span className="text-[10px] text-amber-600 block text-right font-normal">(Teto INSS)</span>
-                    )}
+                <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center">
+                  <span className="text-xs font-bold text-slate-600">INSS Calculado:</span>
+                  <span className="text-base font-black text-emerald-700 tabular-nums">
+                    {formatBRL(socio.data?.inss || 0)}
                   </span>
                 </div>
-
-                <div className="flex justify-between items-center py-1">
-                  <span className="text-slate-500">Alíquota INSS:</span>
-                  <span className="font-mono font-bold text-slate-700">11%</span>
-                </div>
               </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-600">INSS Calculado:</span>
-              <span className="text-base font-black text-emerald-700">
-                {formatBRL(prolaboreInssSummary?.prolabore?.socio1?.inss || 0)}
-              </span>
-            </div>
-          </div>
-
-          {/* Coluna 2: Sócio 2 (Nayane Cruz) */}
-          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200 relative overflow-hidden flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-start">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Sócio 2</span>
-                  <h4 className="text-base font-extrabold text-slate-900 mt-0.5 flex items-center gap-1.5">
-                    👤 Nayane Cruz
-                  </h4>
-                </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                  {prolaboreInssSummary?.taxasAplicadas?.socio2Pct || 6}% da Venda
-                </span>
-              </div>
-
-              <div className="mt-4 space-y-2.5 text-xs">
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Pró-labore Provisionado:</span>
-                  <strong className="text-sm font-black text-slate-900">
-                    {formatBRL(prolaboreInssSummary?.prolabore?.socio2?.valor || 0)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Já Enviado (Histórico):</span>
-                  <strong className="text-sm font-black text-teal-700">
-                    {formatBRL(withdrawalsSummary.totalNayane)}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                  <span className="text-slate-500">Base de Cálculo INSS:</span>
-                  <span className="font-bold text-slate-700">
-                    {formatBRL(prolaboreInssSummary?.prolabore?.socio2?.baseCalculoInss || 0)}
-                    {prolaboreInssSummary?.prolabore?.socio2?.limitadoAoPiso && (
-                      <span className="text-[10px] text-amber-600 block text-right font-normal">(Piso Sal. Mínimo)</span>
-                    )}
-                    {prolaboreInssSummary?.prolabore?.socio2?.limitadoAoTeto && (
-                      <span className="text-[10px] text-amber-600 block text-right font-normal">(Teto INSS)</span>
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-center py-1">
-                  <span className="text-slate-500">Alíquota INSS:</span>
-                  <span className="font-mono font-bold text-slate-700">11%</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-slate-200 flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-600">INSS Calculado:</span>
-              <span className="text-base font-black text-emerald-700">
-                {formatBRL(prolaboreInssSummary?.prolabore?.socio2?.inss || 0)}
-              </span>
-            </div>
-          </div>
+            );
+          })}
 
           {/* Coluna 3: Guia de INSS Consolidada (Mês Subsequente) */}
           <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 text-white rounded-2xl p-5 border border-teal-800/40 relative overflow-hidden flex flex-col justify-between shadow-md">
@@ -1402,7 +1439,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
                 Histórico de Envios — Edevaldo & Nayane
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Registre cada envio de dinheiro do mês ou importe automaticamente as saídas do Mercado Pago via Open Finance (sem duplicar).
+                Registre cada envio de dinheiro do mês ou importe automaticamente as saídas de todos os bancos conectados via Open Finance (sem duplicar).
               </p>
             </div>
           </div>
@@ -1413,10 +1450,10 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
               onClick={handleSyncWithdrawals}
               disabled={isSyncingWithdrawals}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
-              title="Buscar saídas para Edevaldo e Nayane no extrato do Mercado Pago (Open Finance)"
+              title="Buscar saídas para Edevaldo e Nayane nos extratos de todos os bancos conectados (Open Finance)"
             >
               <Download className={`w-3.5 h-3.5 ${isSyncingWithdrawals ? 'animate-bounce' : ''}`} />
-              <span>{isSyncingWithdrawals ? 'Importando...' : 'Importar Mercado Pago'}</span>
+              <span>{isSyncingWithdrawals ? 'Importando...' : 'Importar dos Bancos'}</span>
             </button>
             <button
               type="button"
@@ -1458,7 +1495,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
         ) : withdrawals.length === 0 ? (
           <div className="py-8 text-center text-slate-400 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
             <p className="text-sm font-bold text-slate-600">Nenhum envio registrado neste mês.</p>
-            <p className="text-xs mt-1">Use <strong>Importar Mercado Pago</strong> ou clique em <strong>Incluir Envio</strong> para começar o histórico.</p>
+            <p className="text-xs mt-1">Use <strong>Importar dos Bancos</strong> ou clique em <strong>Incluir Envio</strong> para começar o histórico.</p>
           </div>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-slate-200">
