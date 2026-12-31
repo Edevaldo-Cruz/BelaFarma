@@ -596,6 +596,41 @@ function ensureInventarioSchema(db) {
   }
 
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_itens_inv_sessao_codigo ON itens_inventariados(sessao_id, codigo_barras)');
+
+  // Issue #59: cache local por computador/terminal + envios idempotentes
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inventario_caches_terminais (
+      id TEXT PRIMARY KEY,
+      sessao_id TEXT NOT NULL,
+      terminal_id TEXT NOT NULL,
+      terminal_nome TEXT NOT NULL,
+      usuario_nome TEXT,
+      status TEXT NOT NULL DEFAULT 'aberto',
+      itens_estimados INTEGER DEFAULT 0,
+      unidades_estimadas REAL DEFAULT 0,
+      envio_idempotency_key TEXT,
+      iniciado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL,
+      enviado_em TEXT,
+      descartado_em TEXT,
+      descartado_por TEXT,
+      motivo_descarte TEXT,
+      UNIQUE(sessao_id, terminal_id),
+      FOREIGN KEY(sessao_id) REFERENCES sessoes_inventario(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS inventario_cache_envios (
+      id TEXT PRIMARY KEY,
+      sessao_id TEXT NOT NULL,
+      terminal_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      itens_json TEXT NOT NULL,
+      qtd_itens INTEGER DEFAULT 0,
+      qtd_unidades REAL DEFAULT 0,
+      enviado_em TEXT NOT NULL,
+      UNIQUE(sessao_id, terminal_id, idempotency_key),
+      FOREIGN KEY(sessao_id) REFERENCES sessoes_inventario(id) ON DELETE CASCADE
+    );
+  `);
 }
 
 module.exports = function (db, deps = {}) {
@@ -613,8 +648,8 @@ module.exports = function (db, deps = {}) {
   const router = express.Router();
   const finalizacoesEmAndamento = new Set();
 
-  // Busca a sessão e garante que está aberta; responde o erro e retorna null.
-  function sessaoAbertaOuErro(res, sessaoId) {
+  // Busca a sessão e garante que está aberta (e não em finalização); responde o erro e retorna null.
+  function sessaoAbertaOuErro(res, sessaoId, opcoes = {}) {
     const session = db.prepare('SELECT * FROM sessoes_inventario WHERE id = ?').get(sessaoId);
     if (!session) {
       res.status(404).json({ error: 'Sessão de inventário não encontrada.' });
@@ -624,7 +659,45 @@ module.exports = function (db, deps = {}) {
       res.status(409).json({ error: 'Sessão de inventário já finalizada; contagens não podem ser alteradas.' });
       return null;
     }
+    if (!opcoes.ignorarEmAndamento && finalizacoesEmAndamento.has(sessaoId)) {
+      res.status(409).json({
+        error: 'Finalização em andamento nesta sessão. Aguarde concluir antes de bipar ou alterar contagens.',
+        code: 'FINALIZACAO_EM_ANDAMENTO'
+      });
+      return null;
+    }
     return session;
+  }
+
+  function listarCachesSessao(sessaoId) {
+    const caches = db.prepare(`
+      SELECT *
+      FROM inventario_caches_terminais
+      WHERE sessao_id = ?
+      ORDER BY datetime(iniciado_em) ASC, id ASC
+    `).all(sessaoId);
+    const pendentesCount = caches.filter(c => c.status === 'aberto').length;
+    return { caches, pendentesCount };
+  }
+
+  function resolverDescricaoCacheLocal(codigoBarras) {
+    try {
+      const barcodeParsed = buildBarcodeCandidates(codigoBarras);
+      if (barcodeParsed.candidates.length === 0 || !tabelaExiste(db, 'digifarma_products_cache')) return '';
+      const colsCache = new Set(db.prepare('PRAGMA table_info(digifarma_products_cache)').all().map(c => c.name));
+      const temHosp = colsCache.has('codigo_barras_hospitalar');
+      const ph = barcodeParsed.candidates.map(() => '?').join(', ');
+      const sqlCache = temHosp
+        ? `SELECT descricao FROM digifarma_products_cache WHERE codigo_barras IN (${ph}) OR codigo_barras_hospitalar IN (${ph}) OR produto_id IN (${ph}) LIMIT 1`
+        : `SELECT descricao FROM digifarma_products_cache WHERE codigo_barras IN (${ph}) OR produto_id IN (${ph}) LIMIT 1`;
+      const paramsCache = temHosp
+        ? [...barcodeParsed.candidates, ...barcodeParsed.candidates, ...barcodeParsed.candidates]
+        : [...barcodeParsed.candidates, ...barcodeParsed.candidates];
+      const row = db.prepare(sqlCache).get(...paramsCache);
+      return row && row.descricao ? String(row.descricao).trim() : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   // Consulta vendas locais do BelinhaPDV (sales/sale_items) após o primeiro bip
@@ -906,13 +979,16 @@ module.exports = function (db, deps = {}) {
         vendas_belinha_pendentes: porCodigoBelinhaPendentes.get(item.codigo_barras) || 0
       }));
       const pendenciasBelinhaTotal = vendasPendentes.reduce((soma, v) => soma + (Number(v.quantidade) || 0), 0);
+      const { caches, pendentesCount } = listarCachesSessao(activeSession.id);
 
       res.json({
         active: true,
         session: activeSession,
         items: itemsWithSales,
         vendas_fonte: fonte,
-        pendencias_belinha_total: pendenciasBelinhaTotal
+        pendencias_belinha_total: pendenciasBelinhaTotal,
+        caches_terminais: caches,
+        caches_pendentes_count: pendentesCount
       });
     } catch (err) {
       console.error('[Inventário API] Erro em /status:', err);
@@ -1146,8 +1222,26 @@ module.exports = function (db, deps = {}) {
     let dbFirebird = null;
     finalizacoesEmAndamento.add(sessao_id);
     try {
-      const session = sessaoAbertaOuErro(res, sessao_id);
+      const session = sessaoAbertaOuErro(res, sessao_id, { ignorarEmAndamento: true });
       if (!session) return;
+
+      // Issue #59: bloqueia finalização se houver cache local de computador ainda aberto (não enviado nem descartado).
+      const cachesAbertos = db.prepare(`
+        SELECT *
+        FROM inventario_caches_terminais
+        WHERE sessao_id = ? AND status = 'aberto'
+        ORDER BY datetime(iniciado_em) ASC, id ASC
+      `).all(sessao_id);
+      if (cachesAbertos.length > 0) {
+        const nomesPendentes = cachesAbertos.map(c => c.terminal_nome || c.terminal_id).join(', ');
+        return res.status(409).json({
+          success: false,
+          code: 'CACHES_PENDENTES',
+          sessao_id,
+          error: `Não é possível finalizar: há computador(es) com contagem local ainda não enviada (${nomesPendentes}). Envie a contagem ou descarte explicitamente o cache pendente antes de finalizar.`,
+          caches_pendentes: cachesAbertos
+        });
+      }
 
       const items = db.prepare('SELECT * FROM itens_inventariados WHERE sessao_id = ? ORDER BY descricao').all(sessao_id);
       const modoTeste = session.modo_teste === 1;
@@ -1508,6 +1602,8 @@ module.exports = function (db, deps = {}) {
 
       db.prepare('DELETE FROM itens_inventariados WHERE sessao_id = ?').run(sessao_id);
       db.prepare('DELETE FROM vendas_durante_inventario WHERE sessao_id = ?').run(sessao_id);
+      db.prepare('DELETE FROM inventario_caches_terminais WHERE sessao_id = ?').run(sessao_id);
+      db.prepare('DELETE FROM inventario_cache_envios WHERE sessao_id = ?').run(sessao_id);
 
       res.json({ success: true });
     } catch (err) {
@@ -1891,6 +1987,369 @@ module.exports = function (db, deps = {}) {
     } catch (err) {
       console.error('[Inventário API] Erro em /buscar-produto:', err);
       res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // ========================================================================
+  // Issue #59: Cache local por computador, junção idempotente e trava
+  // ========================================================================
+
+  // Catálogo compacto para lookup offline instantâneo no navegador
+  router.get('/catalogo-local', requireAdmin, (req, res) => {
+    try {
+      if (!tabelaExiste(db, 'digifarma_products_cache')) {
+        return res.json({ success: true, items: [] });
+      }
+      const rows = db.prepare(`
+        SELECT codigo_barras AS c, descricao AS d
+        FROM digifarma_products_cache
+        WHERE codigo_barras IS NOT NULL AND codigo_barras <> ''
+          AND descricao IS NOT NULL AND descricao <> ''
+      `).all();
+      return res.json({ success: true, items: rows });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /catalogo-local:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Registrar/atualizar heartbeat de um cache local aberto neste computador
+  router.post('/cache/registrar', requireAdmin, (req, res) => {
+    try {
+      const {
+        sessao_id,
+        terminal_id,
+        terminal_nome,
+        usuario_nome,
+        itens_estimados,
+        unidades_estimadas
+      } = req.body || {};
+
+      if (!sessao_id || !terminal_id) {
+        return res.status(400).json({ error: 'sessao_id e terminal_id são obrigatórios.' });
+      }
+      const termId = String(terminal_id).trim().slice(0, 80);
+      if (termId.length < 3) {
+        return res.status(400).json({ error: 'terminal_id deve ter ao menos 3 caracteres.' });
+      }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
+
+      const termNome = String(terminal_nome || termId).trim().slice(0, 80) || termId;
+      const userNome = String(usuario_nome || (req.user && req.user.name) || '').trim().slice(0, 80) || null;
+      const itensEst = Math.max(0, parseInt(itens_estimados, 10) || 0);
+      const unEst = Math.max(0, Number(unidades_estimadas) || 0);
+      const agora = new Date().toISOString();
+
+      const existente = db.prepare(`
+        SELECT * FROM inventario_caches_terminais
+        WHERE sessao_id = ? AND terminal_id = ?
+      `).get(sessao_id, termId);
+
+      if (!existente) {
+        const id = `cache_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        db.prepare(`
+          INSERT INTO inventario_caches_terminais (
+            id, sessao_id, terminal_id, terminal_nome, usuario_nome,
+            status, itens_estimados, unidades_estimadas,
+            iniciado_em, atualizado_em
+          ) VALUES (?, ?, ?, ?, ?, 'aberto', ?, ?, ?, ?)
+        `).run(id, sessao_id, termId, termNome, userNome, itensEst, unEst, agora, agora);
+      } else if (existente.status === 'aberto' || itensEst > 0) {
+        // Se o terminal recomeçou a bipar itens novos, volta a ficar 'aberto' (bloqueia finalizar).
+        db.prepare(`
+          UPDATE inventario_caches_terminais
+          SET terminal_nome = ?,
+              usuario_nome = COALESCE(?, usuario_nome),
+              status = 'aberto',
+              itens_estimados = ?,
+              unidades_estimadas = ?,
+              envio_idempotency_key = NULL,
+              enviado_em = NULL,
+              descartado_em = NULL,
+              descartado_por = NULL,
+              motivo_descarte = NULL,
+              atualizado_em = ?
+          WHERE id = ?
+        `).run(termNome, userNome, itensEst, unEst, agora, existente.id);
+      } else {
+        // Heartbeat vazio de um terminal já enviado/descartado não rebloqueia a sessão.
+        db.prepare(`
+          UPDATE inventario_caches_terminais
+          SET terminal_nome = ?,
+              usuario_nome = COALESCE(?, usuario_nome),
+              atualizado_em = ?
+          WHERE id = ?
+        `).run(termNome, userNome, agora, existente.id);
+      }
+
+      const cache = db.prepare(`
+        SELECT * FROM inventario_caches_terminais
+        WHERE sessao_id = ? AND terminal_id = ?
+      `).get(sessao_id, termId);
+      const { pendentesCount } = listarCachesSessao(sessao_id);
+
+      return res.json({ success: true, cache, caches_pendentes_count: pendentesCount });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /cache/registrar:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Listar caches de terminais registrados numa sessão
+  router.get('/caches', requireAdmin, (req, res) => {
+    try {
+      const sessaoId = String(req.query.sessao_id || '').trim();
+      if (!sessaoId) {
+        return res.status(400).json({ error: 'sessao_id é obrigatório.' });
+      }
+      const { caches, pendentesCount } = listarCachesSessao(sessaoId);
+      return res.json({ success: true, caches, pendentes_count: pendentesCount });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /caches:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Enviar e mesclar lote de contagem local de um computador (idempotente por idempotency_key)
+  router.post('/cache/enviar', requireAdmin, (req, res) => {
+    try {
+      const {
+        sessao_id,
+        terminal_id,
+        terminal_nome,
+        usuario_nome,
+        idempotency_key,
+        itens
+      } = req.body || {};
+
+      if (!sessao_id || !terminal_id || !idempotency_key) {
+        return res.status(400).json({
+          error: 'sessao_id, terminal_id e idempotency_key são obrigatórios.'
+        });
+      }
+      const termId = String(terminal_id).trim().slice(0, 80);
+      const idemKey = String(idempotency_key).trim().slice(0, 120);
+      if (termId.length < 3 || idemKey.length < 6) {
+        return res.status(400).json({
+          error: 'terminal_id (mín. 3 chars) ou idempotency_key (mín. 6 chars) inválido.'
+        });
+      }
+      if (!Array.isArray(itens)) {
+        return res.status(400).json({ error: 'Campo itens deve ser um array.' });
+      }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
+
+      // Idempotência: reenvio do mesmo lote não soma novamente
+      const envioPrevio = db.prepare(`
+        SELECT * FROM inventario_cache_envios
+        WHERE sessao_id = ? AND terminal_id = ? AND idempotency_key = ?
+      `).get(sessao_id, termId, idemKey);
+      if (envioPrevio) {
+        const { caches, pendentesCount } = listarCachesSessao(sessao_id);
+        return res.status(200).json({
+          success: true,
+          duplicado: true,
+          itens_mesclados: Number(envioPrevio.qtd_itens) || 0,
+          unidades_mescladas: Number(envioPrevio.qtd_unidades) || 0,
+          caches_terminais: caches,
+          caches_pendentes_count: pendentesCount
+        });
+      }
+
+      // Consolida itens do próprio lote por código de barras e valida
+      const consolidados = new Map();
+      const agora = new Date().toISOString();
+
+      for (const bruto of itens) {
+        if (!bruto || typeof bruto !== 'object') continue;
+        const parsed = buildBarcodeCandidates(bruto.codigo_barras);
+        const codigo = parsed.cleanNoSpaces || String(bruto.codigo_barras || '').trim();
+        if (!codigo || codigo.length > 14 || /[^0-9A-Za-z._-]/.test(codigo)) {
+          return res.status(400).json({
+            error: `Código de barras inválido no lote ("${codigo}"). Corrija ou remova antes de enviar.`
+          });
+        }
+        const rawQty = bruto.quantidade ?? bruto.quantidade_contada;
+        const valid = validarQuantidadeBip(rawQty);
+        if (!valid.ok) {
+          return res.status(400).json({ error: `Item ${codigo}: ${valid.erro}` });
+        }
+        const bipIni = bruto.data_hora_bip && !Number.isNaN(new Date(bruto.data_hora_bip).getTime())
+          ? new Date(bruto.data_hora_bip).toISOString()
+          : agora;
+        const bipFim = bruto.data_hora_ultimo_bip && !Number.isNaN(new Date(bruto.data_hora_ultimo_bip).getTime())
+          ? new Date(bruto.data_hora_ultimo_bip).toISOString()
+          : bipIni;
+
+        let desc = String(bruto.descricao || '').trim();
+        if (!desc || desc === 'Produto Desconhecido') {
+          const fromCache = resolverDescricaoCacheLocal(codigo);
+          desc = fromCache || 'Produto Desconhecido';
+        }
+
+        const atual = consolidados.get(codigo);
+        if (!atual) {
+          consolidados.set(codigo, {
+            codigo_barras: codigo,
+            descricao: desc,
+            quantidade: valid.valor,
+            data_hora_bip: bipIni,
+            data_hora_ultimo_bip: bipFim
+          });
+        } else {
+          atual.quantidade += valid.valor;
+          if (new Date(bipIni) < new Date(atual.data_hora_bip)) atual.data_hora_bip = bipIni;
+          if (new Date(bipFim) > new Date(atual.data_hora_ultimo_bip)) atual.data_hora_ultimo_bip = bipFim;
+          if (atual.descricao === 'Produto Desconhecido' && desc !== 'Produto Desconhecido') {
+            atual.descricao = desc;
+          }
+        }
+      }
+
+      const listaFinal = [...consolidados.values()];
+      const totalUnidades = listaFinal.reduce((soma, it) => soma + (Number(it.quantidade) || 0), 0);
+      const termNome = String(terminal_nome || termId).trim().slice(0, 80) || termId;
+      const userNome = String(usuario_nome || (req.user && req.user.name) || '').trim().slice(0, 80) || null;
+
+      const tx = db.transaction(() => {
+        const upsertItem = db.prepare(`
+          INSERT INTO itens_inventariados
+            (id, sessao_id, codigo_barras, descricao, quantidade_contada, data_hora_bip, data_hora_ultimo_bip)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(sessao_id, codigo_barras) DO UPDATE SET
+            quantidade_contada = itens_inventariados.quantidade_contada + excluded.quantidade_contada,
+            data_hora_bip = CASE
+              WHEN datetime(excluded.data_hora_bip) < datetime(itens_inventariados.data_hora_bip)
+              THEN excluded.data_hora_bip
+              ELSE itens_inventariados.data_hora_bip
+            END,
+            data_hora_ultimo_bip = CASE
+              WHEN datetime(excluded.data_hora_ultimo_bip) > datetime(COALESCE(itens_inventariados.data_hora_ultimo_bip, itens_inventariados.data_hora_bip))
+              THEN excluded.data_hora_ultimo_bip
+              ELSE COALESCE(itens_inventariados.data_hora_ultimo_bip, itens_inventariados.data_hora_bip)
+            END,
+            descricao = CASE
+              WHEN itens_inventariados.descricao = 'Produto Desconhecido'
+               AND excluded.descricao <> 'Produto Desconhecido'
+              THEN excluded.descricao
+              ELSE itens_inventariados.descricao
+            END
+        `);
+
+        for (const it of listaFinal) {
+          const itemId = 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+          upsertItem.run(
+            itemId,
+            sessao_id,
+            it.codigo_barras,
+            it.descricao,
+            it.quantidade,
+            it.data_hora_bip,
+            it.data_hora_ultimo_bip
+          );
+        }
+
+        const envioId = 'env_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        db.prepare(`
+          INSERT INTO inventario_cache_envios
+            (id, sessao_id, terminal_id, idempotency_key, itens_json, qtd_itens, qtd_unidades, enviado_em)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(envioId, sessao_id, termId, idemKey, JSON.stringify(listaFinal), listaFinal.length, totalUnidades, agora);
+
+        const existingCache = db.prepare(`
+          SELECT id FROM inventario_caches_terminais
+          WHERE sessao_id = ? AND terminal_id = ?
+        `).get(sessao_id, termId);
+        if (!existingCache) {
+          const cacheId = `cache_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          db.prepare(`
+            INSERT INTO inventario_caches_terminais (
+              id, sessao_id, terminal_id, terminal_nome, usuario_nome,
+              status, itens_estimados, unidades_estimadas, envio_idempotency_key,
+              iniciado_em, atualizado_em, enviado_em
+            ) VALUES (?, ?, ?, ?, ?, 'enviado', ?, ?, ?, ?, ?, ?)
+          `).run(cacheId, sessao_id, termId, termNome, userNome, listaFinal.length, totalUnidades, idemKey, agora, agora, agora);
+        } else {
+          db.prepare(`
+            UPDATE inventario_caches_terminais
+            SET terminal_nome = ?,
+                usuario_nome = COALESCE(?, usuario_nome),
+                status = 'enviado',
+                itens_estimados = ?,
+                unidades_estimadas = ?,
+                envio_idempotency_key = ?,
+                enviado_em = ?,
+                atualizado_em = ?
+            WHERE id = ?
+          `).run(termNome, userNome, listaFinal.length, totalUnidades, idemKey, agora, agora, existingCache.id);
+        }
+      });
+
+      tx();
+
+      const { caches, pendentesCount } = listarCachesSessao(sessao_id);
+      return res.json({
+        success: true,
+        duplicado: false,
+        itens_mesclados: listaFinal.length,
+        unidades_mescladas: totalUnidades,
+        caches_terminais: caches,
+        caches_pendentes_count: pendentesCount
+      });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /cache/enviar:', err);
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Descartar explicitamente um cache aberto (ex.: computador desligado/erro), com motivo e confirmação
+  router.post('/cache/descartar', requireAdmin, (req, res) => {
+    try {
+      const { sessao_id, terminal_id, motivo, confirmado } = req.body || {};
+      if (!sessao_id || !terminal_id) {
+        return res.status(400).json({ error: 'sessao_id e terminal_id são obrigatórios.' });
+      }
+      if (confirmado !== true) {
+        return res.status(400).json({ error: 'Confirmação explícita (confirmado: true) é obrigatória para descartar um cache.' });
+      }
+      const motivoLimpo = String(motivo || '').trim().slice(0, 300);
+      if (motivoLimpo.length < 3) {
+        return res.status(400).json({ error: 'Informe o motivo do descarte (mínimo 3 caracteres).' });
+      }
+      if (!sessaoAbertaOuErro(res, sessao_id)) return;
+
+      const existente = db.prepare(`
+        SELECT * FROM inventario_caches_terminais
+        WHERE sessao_id = ? AND terminal_id = ?
+      `).get(sessao_id, String(terminal_id).trim());
+      if (!existente) {
+        return res.status(404).json({ error: 'Cache do computador não encontrado nesta sessão.' });
+      }
+
+      const agora = new Date().toISOString();
+      const operador = String((req.user && req.user.name) || req.body.usuario_nome || 'Admin').trim().slice(0, 80);
+
+      db.prepare(`
+        UPDATE inventario_caches_terminais
+        SET status = 'descartado',
+            descartado_em = ?,
+            descartado_por = ?,
+            motivo_descarte = ?,
+            atualizado_em = ?
+        WHERE id = ?
+      `).run(agora, operador, motivoLimpo, agora, existente.id);
+
+      const cache = db.prepare('SELECT * FROM inventario_caches_terminais WHERE id = ?').get(existente.id);
+      const { caches, pendentesCount } = listarCachesSessao(sessao_id);
+      return res.json({
+        success: true,
+        cache,
+        caches_terminais: caches,
+        caches_pendentes_count: pendentesCount
+      });
+    } catch (err) {
+      console.error('[Inventário API] Erro em /cache/descartar:', err);
+      return res.status(500).json({ success: false, error: err.message });
     }
   });
 

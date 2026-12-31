@@ -1111,3 +1111,272 @@ describe('arquivos fiscais (Receita / SPED Bloco H / CSV)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #59: Cache local por computador, junção idempotente e trava de finalização
+// ---------------------------------------------------------------------------
+describe('Inventário — cache local por computador e trava de finalização (Issue #59)', () => {
+  it('bloqueia finalizar com cache aberto, soma dois PCs, garante idempotência e preserva menor bip', async () => {
+    const db = criarBancoBase();
+    const mock = criarMockDigifarma();
+    mock.produtos.push({
+      PRODUTO_ID: 501,
+      COD_BARRAS: '7895000000501',
+      PRODUTO: 'DIPIRONA 500MG 10CP',
+      PROD_SALDO: 10,
+      PROD_PRVENDA: 8.5,
+      PROD_ATIVO: 'S'
+    });
+    mock.produtos.push({
+      PRODUTO_ID: 502,
+      COD_BARRAS: '7895000000502',
+      PRODUTO: 'PARACETAMOL 750MG',
+      PROD_SALDO: 5,
+      PROD_PRVENDA: 9.0,
+      PROD_ATIVO: 'S'
+    });
+
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      const sessao = await iniciarSessao(base);
+
+      // 1. Dois computadores registram cache aberto
+      const reg1 = await requisitar(base, 'POST', '/cache/registrar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_01',
+        terminal_nome: 'Balcão 1',
+        usuario_nome: 'Maria',
+        itens_estimados: 2,
+        unidades_estimadas: 7
+      });
+      assert.equal(reg1.status, 200);
+      assert.equal(reg1.data.caches_pendentes_count, 1);
+
+      const reg2 = await requisitar(base, 'POST', '/cache/registrar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_02',
+        terminal_nome: 'Caixa 2',
+        usuario_nome: 'João',
+        itens_estimados: 1,
+        unidades_estimadas: 4
+      });
+      assert.equal(reg2.status, 200);
+      assert.equal(reg2.data.caches_pendentes_count, 2);
+
+      // 2. Finalizar deve bloquear com 409 CACHES_PENDENTES listando os dois PCs
+      const bloq1 = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      assert.equal(bloq1.status, 409);
+      assert.equal(bloq1.data.code, 'CACHES_PENDENTES');
+      assert.equal(bloq1.data.caches_pendentes.length, 2);
+      assert.ok(bloq1.data.error.includes('Balcão 1'));
+      assert.ok(bloq1.data.error.includes('Caixa 2'));
+
+      // 3. PC-1 envia contagem (produto 501 contado às 10:00 com 3 un e 502 com 2 un)
+      const envio1 = await requisitar(base, 'POST', '/cache/enviar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_01',
+        terminal_nome: 'Balcão 1',
+        idempotency_key: 'batch_pc1_0001',
+        itens: [
+          {
+            codigo_barras: '7895000000501',
+            descricao: 'DIPIRONA 500MG 10CP',
+            quantidade: 3,
+            data_hora_bip: '2026-12-30T13:00:00.000Z',
+            data_hora_ultimo_bip: '2026-12-30T13:01:00.000Z'
+          },
+          {
+            codigo_barras: '7895000000502',
+            descricao: 'PARACETAMOL 750MG',
+            quantidade: 2,
+            data_hora_bip: '2026-12-30T13:02:00.000Z',
+            data_hora_ultimo_bip: '2026-12-30T13:02:00.000Z'
+          }
+        ]
+      });
+      assert.equal(envio1.status, 200);
+      assert.equal(envio1.data.duplicado, false);
+      assert.equal(envio1.data.itens_mesclados, 2);
+      assert.equal(envio1.data.unidades_mescladas, 5);
+      assert.equal(envio1.data.caches_pendentes_count, 1);
+
+      // 4. Reenvio idempotente do PC-1 não duplica quantidades
+      const envio1Dup = await requisitar(base, 'POST', '/cache/enviar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_01',
+        terminal_nome: 'Balcão 1',
+        idempotency_key: 'batch_pc1_0001',
+        itens: [
+          {
+            codigo_barras: '7895000000501',
+            descricao: 'DIPIRONA 500MG 10CP',
+            quantidade: 3,
+            data_hora_bip: '2026-12-30T13:00:00.000Z'
+          }
+        ]
+      });
+      assert.equal(envio1Dup.status, 200);
+      assert.equal(envio1Dup.data.duplicado, true);
+
+      // 5. PC-2 ainda pendente -> continua bloqueando finalizar
+      const bloq2 = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      assert.equal(bloq2.status, 409);
+      assert.equal(bloq2.data.code, 'CACHES_PENDENTES');
+      assert.equal(bloq2.data.caches_pendentes.length, 1);
+      assert.equal(bloq2.data.caches_pendentes[0].terminal_nome, 'Caixa 2');
+
+      // 6. PC-2 envia contagem do mesmo produto 501 (4 un, bip MAIS CEDO: 12:55 UTC)
+      const envio2 = await requisitar(base, 'POST', '/cache/enviar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_02',
+        terminal_nome: 'Caixa 2',
+        idempotency_key: 'batch_pc2_0001',
+        itens: [
+          {
+            codigo_barras: '7895000000501',
+            descricao: 'DIPIRONA 500MG 10CP',
+            quantidade: 4,
+            data_hora_bip: '2026-12-30T12:55:00.000Z',
+            data_hora_ultimo_bip: '2026-12-30T13:10:00.000Z'
+          }
+        ]
+      });
+      assert.equal(envio2.status, 200);
+      assert.equal(envio2.data.caches_pendentes_count, 0);
+
+      // Confere soma (3 + 4 = 7) e menor primeiro bip preservado (12:55)
+      const status = await requisitar(base, 'GET', '/status');
+      assert.equal(status.status, 200);
+      const item501 = status.data.items.find(i => i.codigo_barras === '7895000000501');
+      assert.equal(item501.quantidade_contada, 7);
+      assert.equal(item501.data_hora_bip, '2026-12-30T12:55:00.000Z');
+      assert.equal(item501.data_hora_ultimo_bip, '2026-12-30T13:10:00.000Z');
+
+      // 7. Heartbeat vazio de um terminal já enviado NÃO rebloqueia a sessão
+      const hbVazio = await requisitar(base, 'POST', '/cache/registrar', {
+        sessao_id: sessao,
+        terminal_id: 'term_pc_01',
+        terminal_nome: 'Balcão 1',
+        itens_estimados: 0,
+        unidades_estimadas: 0
+      });
+      assert.equal(hbVazio.status, 200);
+      assert.equal(hbVazio.data.caches_pendentes_count, 0);
+
+      // 8. Finalização agora libera e sincroniza corretamente
+      const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      assert.equal(fim.status, 200);
+      assert.equal(fim.data.success, true);
+      assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 501).PROD_SALDO, 7);
+      assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 502).PROD_SALDO, 2);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('exige confirmação e motivo para descartar cache e depois libera finalização', async () => {
+    const db = criarBancoBase();
+    const mock = criarMockDigifarma();
+    mock.produtos.push({
+      PRODUTO_ID: 601,
+      COD_BARRAS: '7896000000601',
+      PRODUTO: 'IBUPROFENO 400MG',
+      PROD_SALDO: 10,
+      PROD_PRVENDA: 12,
+      PROD_ATIVO: 'S'
+    });
+
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      const sessao = await iniciarSessao(base);
+      await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7896000000601', quantidade: 6 });
+      await requisitar(base, 'POST', '/cache/registrar', {
+        sessao_id: sessao,
+        terminal_id: 'term_travado',
+        terminal_nome: 'PC Estoque',
+        itens_estimados: 5,
+        unidades_estimadas: 12
+      });
+
+      // Sem confirmado=true -> 400
+      const semConf = await requisitar(base, 'POST', '/cache/descartar', {
+        sessao_id: sessao,
+        terminal_id: 'term_travado',
+        motivo: 'Travou sem rede',
+        confirmado: false
+      });
+      assert.equal(semConf.status, 400);
+
+      // Sem motivo -> 400
+      const semMotivo = await requisitar(base, 'POST', '/cache/descartar', {
+        sessao_id: sessao,
+        terminal_id: 'term_travado',
+        motivo: 'x',
+        confirmado: true
+      });
+      assert.equal(semMotivo.status, 400);
+
+      // Descarte válido -> libera finalizar
+      const desc = await requisitar(base, 'POST', '/cache/descartar', {
+        sessao_id: sessao,
+        terminal_id: 'term_travado',
+        motivo: 'Computador travou e contagem foi refeita no Caixa 1',
+        confirmado: true
+      });
+      assert.equal(desc.status, 200);
+      assert.equal(desc.data.cache.status, 'descartado');
+      assert.equal(desc.data.caches_pendentes_count, 0);
+
+      const fim = await requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      assert.equal(fim.status, 200);
+      assert.equal(mock.produtos.find(p => p.PRODUTO_ID === 601).PROD_SALDO, 6);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('recusa bip e envio de cache durante finalização em andamento (409 FINALIZACAO_EM_ANDAMENTO)', async () => {
+    const db = criarBancoBase();
+    const mock = criarMockDigifarma();
+    mock.atrasoConexaoMs = 120;
+    mock.produtos.push({
+      PRODUTO_ID: 701,
+      COD_BARRAS: '7897000000701',
+      PRODUTO: 'NEOSALDINA 20DRG',
+      PROD_SALDO: 10,
+      PROD_PRVENDA: 20,
+      PROD_ATIVO: 'S'
+    });
+
+    const { server, base } = await subirServidor(db, mock);
+    try {
+      const sessao = await iniciarSessao(base);
+      await requisitar(base, 'POST', '/bip', { sessao_id: sessao, codigo_barras: '7897000000701', quantidade: 3 });
+
+      const promFinalizar = requisitar(base, 'POST', '/finalizar', { sessao_id: sessao });
+      await new Promise(r => setTimeout(r, 25));
+
+      const bipDurante = await requisitar(base, 'POST', '/bip', {
+        sessao_id: sessao,
+        codigo_barras: '7897000000701',
+        quantidade: 1
+      });
+      assert.equal(bipDurante.status, 409);
+      assert.equal(bipDurante.data.code, 'FINALIZACAO_EM_ANDAMENTO');
+
+      const envioDurante = await requisitar(base, 'POST', '/cache/enviar', {
+        sessao_id: sessao,
+        terminal_id: 'term_mid',
+        idempotency_key: 'batch_mid_0001',
+        itens: [{ codigo_barras: '7897000000701', quantidade: 1 }]
+      });
+      assert.equal(envioDurante.status, 409);
+      assert.equal(envioDurante.data.code, 'FINALIZACAO_EM_ANDAMENTO');
+
+      const fim = await promFinalizar;
+      assert.equal(fim.status, 200);
+    } finally {
+      server.close();
+    }
+  });
+});

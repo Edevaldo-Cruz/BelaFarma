@@ -1,11 +1,45 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Barcode, ClipboardList, Check, RefreshCw, X, Play, 
-  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save, FileText, Search
+  AlertTriangle, AlertCircle, ShoppingCart, ArrowLeft, Loader2, Save, FileText, Search,
+  Monitor, Upload, Trash2
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { useToast } from './ToastContext';
 import { InventoryFiscalExportModal } from './InventoryFiscalExportModal';
+import {
+  LocalSessionCache,
+  TerminalIdentity,
+  getOrCreateTerminalIdentity,
+  setTerminalName as persistTerminalName,
+  loadLocalSessionCache,
+  saveLocalSessionCache,
+  clearLocalSessionCache,
+  createEmptyLocalSessionCache,
+  addLocalBip,
+  updateLocalItemQty,
+  updateLocalItemDescricao,
+  removeLocalItem,
+  saveCatalogMap,
+  lookupLocalCatalog
+} from '../utils/inventoryLocalCache';
+
+interface TerminalCacheRecord {
+  id: string;
+  sessao_id: string;
+  terminal_id: string;
+  terminal_nome: string;
+  usuario_nome?: string | null;
+  status: 'aberto' | 'enviado' | 'descartado';
+  itens_estimados: number;
+  unidades_estimadas: number;
+  iniciado_em: string;
+  atualizado_em: string;
+  enviado_em?: string | null;
+  descartado_em?: string | null;
+  descartado_por?: string | null;
+  motivo_descarte?: string | null;
+}
 
 interface InventoryItem {
   codigo_barras: string;
@@ -166,6 +200,24 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   } | null>(null);
   const [showOnlyErrors, setShowOnlyErrors] = useState(false);
 
+  // Issue #59: cache local por computador, envio em lote e trava na finalização
+  const [terminalIdentity, setTerminalIdentity] = useState<TerminalIdentity>(() =>
+    getOrCreateTerminalIdentity(user?.name)
+  );
+  const [editingTerminalName, setEditingTerminalName] = useState(false);
+  const [terminalNameDraft, setTerminalNameDraft] = useState('');
+  const [localCache, setLocalCache] = useState<LocalSessionCache | null>(null);
+  const [serverCaches, setServerCaches] = useState<TerminalCacheRecord[]>([]);
+  const [isSendingCache, setIsSendingCache] = useState(false);
+  const [discardTargetCache, setDiscardTargetCache] = useState<TerminalCacheRecord | null>(null);
+  const [discardReason, setDiscardReason] = useState('');
+  const [discardConfirmed, setDiscardConfirmed] = useState(false);
+  const [isDiscardingCache, setIsDiscardingCache] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const catalogLoadedRef = useRef<boolean>(false);
+
   // Autocomplete por nome (igual ao PDV) na barra de bip
   const [searchResults, setSearchResults] = useState<SearchSuggestion[]>([]);
   const [isSearchingProducts, setIsSearchingProducts] = useState(false);
@@ -186,12 +238,85 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const { addToast } = useToast();
 
-  // Carrega a sessão ativa na montagem do componente
+  // Carrega a sessão ativa na montagem do componente e monitora status de rede
   useEffect(() => {
     fetchSessionStatus();
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
-  // Atualiza a compensação de vendas a cada 30s durante a contagem
+  // Hidrata cache local e baixa catálogo compacto quando uma sessão está aberta
+  useEffect(() => {
+    if (!session || session.status !== 'aberto') {
+      setLocalCache(null);
+      return;
+    }
+    const hydrated = loadLocalSessionCache(session.id, terminalIdentity);
+    setLocalCache(hydrated);
+
+    if (!catalogLoadedRef.current) {
+      catalogLoadedRef.current = true;
+      fetch('/api/inventario/catalogo-local')
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data && data.success && Array.isArray(data.items)) {
+            saveCatalogMap(data.items);
+          }
+        })
+        .catch(() => {
+          // Offline: usa o último catálogo salvo no localStorage
+        });
+    }
+  }, [session?.id, session?.status]);
+
+  // Heartbeat silencioso para manter o "pai" ciente deste computador quando há cache aberto
+  useEffect(() => {
+    if (!session || session.status !== 'aberto' || !localCache || localCache.items.length === 0) return;
+
+    const sendHeartbeat = () => {
+      const unidades = localCache.items.reduce((s, it) => s + (Number(it.quantidade) || 0), 0);
+      fetch('/api/inventario/cache/registrar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessao_id: session.id,
+          terminal_id: terminalIdentity.terminal_id,
+          terminal_nome: terminalIdentity.terminal_nome,
+          usuario_nome: user?.name || 'Operador',
+          itens_estimados: localCache.items.length,
+          unidades_estimadas: unidades
+        })
+      })
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data && data.success) {
+            setServerCaches(prev => {
+              const idx = prev.findIndex(c => c.terminal_id === terminalIdentity.terminal_id);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = data.cache;
+                return next;
+              }
+              return [...prev, data.cache];
+            });
+          }
+        })
+        .catch(() => {
+          // Offline: continua contando normalmente no localStorage
+        });
+    };
+
+    const timer = setInterval(sendHeartbeat, 20000);
+    return () => clearInterval(timer);
+  }, [session?.id, session?.status, localCache?.items?.length, terminalIdentity.terminal_id, terminalIdentity.terminal_nome, user?.name]);
+
+  // Atualiza a compensação de vendas e caches dos computadores a cada 30s
   // (a fonte são as vendas reais do Digifarma, via /status).
   useEffect(() => {
     if (!session || session.status !== 'aberto') return;
@@ -203,6 +328,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         if (data.active && data.session && data.session.id === session.id) {
           setItems(data.items);
           setPendenciasBelinhaTotal(Number(data.pendencias_belinha_total) || 0);
+          if (Array.isArray(data.caches_terminais)) {
+            setServerCaches(data.caches_terminais);
+          }
         }
       } catch (err) {
         // Silencioso: a próxima atualização tenta de novo.
@@ -243,7 +371,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
 
   // Força o foco contínuo no input de código de barras
   useEffect(() => {
-    if (session && session.status === 'aberto' && !isUnknownProductOpen && !isConfirmFinalizeOpen && !isConfirmResetOpen && !itemParaExcluir && !editingBarcode && !isSubmittingBip) {
+    if (session && session.status === 'aberto' && !isUnknownProductOpen && !isConfirmFinalizeOpen && !isConfirmResetOpen && !itemParaExcluir && !editingBarcode && !isSubmittingBip && !discardTargetCache && !editingTerminalName) {
       const focusInput = () => {
         barcodeInputRef.current?.focus();
       };
@@ -254,7 +382,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
       document.addEventListener('click', focusInput);
       return () => document.removeEventListener('click', focusInput);
     }
-  }, [session, isUnknownProductOpen, isConfirmFinalizeOpen, isConfirmResetOpen, itemParaExcluir, editingBarcode, isSubmittingBip]);
+  }, [session, isUnknownProductOpen, isConfirmFinalizeOpen, isConfirmResetOpen, itemParaExcluir, editingBarcode, isSubmittingBip, discardTargetCache, editingTerminalName]);
 
   const fetchSessionStatus = async () => {
     setIsLoading(true);
@@ -266,10 +394,13 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           setSession(data.session);
           setItems(data.items);
           setPendenciasBelinhaTotal(Number(data.pendencias_belinha_total) || 0);
+          setServerCaches(Array.isArray(data.caches_terminais) ? data.caches_terminais : []);
         } else {
           setSession(null);
           setItems([]);
           setPendenciasBelinhaTotal(0);
+          setServerCaches([]);
+          setLocalCache(null);
         }
       }
     } catch (err) {
@@ -343,6 +474,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
       const data = await res.json();
       if (res.ok && data.success) {
         setItems([]);
+        setServerCaches([]);
+        if (session) {
+          clearLocalSessionCache(session.id);
+          setLocalCache(createEmptyLocalSessionCache(session.id, terminalIdentity));
+        }
         setIsConfirmResetOpen(false);
         addToast('🧹 Contagem limpa com sucesso!', 'success');
       } else {
@@ -507,96 +643,231 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
     };
   }, [barcodeInput, session?.id, session?.status]);
 
+  const handleSaveTerminalName = () => {
+    const salvo = persistTerminalName(terminalNameDraft);
+    if (!salvo) {
+      addToast('Informe um nome válido para este computador.', 'warning');
+      return;
+    }
+    setTerminalIdentity(prev => ({ ...prev, terminal_nome: salvo }));
+    setLocalCache(prev => {
+      if (!prev) return prev;
+      const updated = { ...prev, terminal_nome: salvo };
+      saveLocalSessionCache(updated);
+      return updated;
+    });
+    setEditingTerminalName(false);
+    addToast(`Computador identificado como "${salvo}".`, 'success');
+  };
+
+  const registrarCacheBestEffort = async (nextCache: LocalSessionCache) => {
+    if (!session || nextCache.items.length === 0) return;
+    const unidades = nextCache.items.reduce((s, it) => s + (Number(it.quantidade) || 0), 0);
+    try {
+      const res = await fetch('/api/inventario/cache/registrar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessao_id: session.id,
+          terminal_id: terminalIdentity.terminal_id,
+          terminal_nome: terminalIdentity.terminal_nome,
+          usuario_nome: user?.name || 'Operador',
+          itens_estimados: nextCache.items.length,
+          unidades_estimadas: unidades
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.cache) {
+          setServerCaches(prev => {
+            const idx = prev.findIndex(c => c.terminal_id === data.cache.terminal_id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = data.cache;
+              return next;
+            }
+            return [...prev, data.cache];
+          });
+        }
+      }
+    } catch {
+      // Offline: mantém tudo salvo localmente no navegador
+    }
+  };
+
+  const handleSendLocalCache = async (): Promise<boolean> => {
+    if (!session || !localCache || localCache.items.length === 0 || isSendingCache) return false;
+    setIsSendingCache(true);
+    try {
+      const res = await fetch('/api/inventario/cache/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessao_id: session.id,
+          terminal_id: terminalIdentity.terminal_id,
+          terminal_nome: terminalIdentity.terminal_nome,
+          usuario_nome: user?.name || 'Operador',
+          idempotency_key: localCache.batch_id,
+          itens: localCache.items.map(it => ({
+            codigo_barras: it.codigo_barras,
+            descricao: it.descricao,
+            quantidade: it.quantidade,
+            data_hora_bip: it.data_hora_bip,
+            data_hora_ultimo_bip: it.data_hora_ultimo_bip
+          }))
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        clearLocalSessionCache(session.id);
+        setLocalCache(createEmptyLocalSessionCache(session.id, terminalIdentity));
+        if (Array.isArray(data.caches_terminais)) {
+          setServerCaches(data.caches_terminais);
+        }
+        await fetchSessionStatus();
+        addToast(
+          data.duplicado
+            ? '✔ Lote já havia sido recebido anteriormente (sem duplicar).'
+            : `✔ Contagem enviada e somada! ${data.itens_mesclados} item(ns), ${data.unidades_mescladas} un.`,
+          'success'
+        );
+        playSound('success');
+        return true;
+      }
+      addToast(`❌ ${data.error || 'Erro ao enviar contagem local.'}`, 'error');
+      playSound('error');
+      return false;
+    } catch {
+      addToast('❌ Sem conexão com o servidor. Sua contagem continua salva neste computador.', 'warning');
+      return false;
+    } finally {
+      setIsSendingCache(false);
+    }
+  };
+
+  const handleConfirmDiscardCache = async () => {
+    if (!session || !discardTargetCache || isDiscardingCache) return;
+    if (!discardConfirmed) {
+      addToast('Marque a caixa de confirmação para descartar o cache.', 'warning');
+      return;
+    }
+    if (discardReason.trim().length < 3) {
+      addToast('Informe o motivo do descarte (mínimo 3 caracteres).', 'warning');
+      return;
+    }
+    setIsDiscardingCache(true);
+    try {
+      const res = await fetch('/api/inventario/cache/descartar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessao_id: session.id,
+          terminal_id: discardTargetCache.terminal_id,
+          motivo: discardReason.trim(),
+          confirmado: true
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (Array.isArray(data.caches_terminais)) {
+          setServerCaches(data.caches_terminais);
+        }
+        if (discardTargetCache.terminal_id === terminalIdentity.terminal_id) {
+          clearLocalSessionCache(session.id);
+          setLocalCache(createEmptyLocalSessionCache(session.id, terminalIdentity));
+        }
+        setDiscardTargetCache(null);
+        setDiscardReason('');
+        setDiscardConfirmed(false);
+        addToast('Cache descartado e registrado na auditoria da sessão.', 'warning');
+      } else {
+        addToast(`❌ ${data.error || 'Erro ao descartar cache.'}`, 'error');
+      }
+    } catch {
+      addToast('❌ Erro de conexão ao descartar cache.', 'error');
+    } finally {
+      setIsDiscardingCache(false);
+    }
+  };
+
+  const handleUpdateLocalQty = (barcode: string, qty: number) => {
+    if (!localCache) return;
+    const nextCache = updateLocalItemQty(localCache, barcode, qty);
+    saveLocalSessionCache(nextCache);
+    setLocalCache(nextCache);
+    setEditingBarcode(null);
+    addToast('✔ Quantidade local atualizada!', 'success');
+    registrarCacheBestEffort(nextCache);
+  };
+
+  const handleRemoveLocalItem = (barcode: string) => {
+    if (!localCache) return;
+    const nextCache = removeLocalItem(localCache, barcode);
+    saveLocalSessionCache(nextCache);
+    setLocalCache(nextCache);
+    addToast('✔ Item removido do cache local!', 'success');
+  };
+
   const submitBarcode = async (rawCode: string, descOpcional?: string) => {
     const barcode = rawCode.trim();
     if (!barcode || !session) return;
+
+    if (barcode.length > 14 || /[^0-9A-Za-z._-]/.test(barcode)) {
+      addToast(`❌ Código inválido ("${barcode}"). Use até 14 caracteres sem símbolos.`, 'error');
+      playSound('error');
+      return;
+    }
 
     setBarcodeInput('');
     setSearchResults([]);
     setIsDropdownOpen(false);
     setHighlightedIndex(-1);
-    setIsSubmittingBip(true);
 
-    try {
-      const res = await fetch('/api/inventario/bip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          codigo_barras: barcode, 
-          sessao_id: session.id,
-          descricao: descOpcional,
-          quantidade: qtyMultiplier
-        })
-      });
-      const data = await res.json();
+    const baseCache = localCache || loadLocalSessionCache(session.id, terminalIdentity);
+    const localCatalogDesc = descOpcional || lookupLocalCatalog(barcode) || '';
+    const wasFirstItem = baseCache.items.length === 0;
+    const { cache: nextCache, item: localItem } = addLocalBip(baseCache, {
+      codigo_barras: barcode,
+      descricao: localCatalogDesc || undefined,
+      quantidade: qtyMultiplier
+    });
 
-      if (res.ok && data.success) {
-        const { item } = data;
-        
-        if (item.isUnknown) {
-          // Prepara modal de cadastro e inicia lookup online
-          setUnknownBarcode(item.codigo_barras);
-          setUnknownName('');
-          setNewProductPrice('0,00');
-          setNewProductQty(String(qtyMultiplier));
-          setIsUnknownProductOpen(true);
-          
-          // Toca som de atenção persistente (3s) para produto não cadastrado
-          playSound('error');
-          
-          setIsLookingUpEan(true);
-          try {
-            const lookupRes = await fetch(`/api/inventario/lookup?ean=${item.codigo_barras}`);
-            const lookupData = await lookupRes.json();
-            if (lookupRes.ok && lookupData.success && lookupData.name) {
-              setUnknownName(String(lookupData.name).replace(/\s+/g, ' ').trim().slice(0, 50));
-            }
-          } catch (lookupErr) {
-            console.error('Erro de lookup:', lookupErr);
-          } finally {
-            setIsLookingUpEan(false);
-          }
-        } else {
-          // Atualiza lista em tempo real
-          setItems(prevItems => {
-            const index = prevItems.findIndex(i => i.codigo_barras === item.codigo_barras);
-            if (index > -1) {
-              const updated = [...prevItems];
-              updated[index] = {
-                ...updated[index],
-                descricao: item.descricao,
-                quantidade_contada: item.quantidade_contada,
-                data_hora_bip: item.data_hora_bip,
-                data_hora_ultimo_bip: item.data_hora_ultimo_bip
-              };
-              return updated.sort((a, b) => new Date(b.data_hora_ultimo_bip || b.data_hora_bip).getTime() - new Date(a.data_hora_ultimo_bip || a.data_hora_bip).getTime());
-            } else {
-              return [{
-                codigo_barras: item.codigo_barras,
-                descricao: item.descricao,
-                quantidade_contada: item.quantidade_contada,
-                quantidade_vendida: 0,
-                data_hora_bip: item.data_hora_bip,
-                data_hora_ultimo_bip: item.data_hora_ultimo_bip
-              }, ...prevItems];
-            }
-          });
-          
-          addToast(`✔ ${item.descricao} bipado! Total contada: ${item.quantidade_contada}`, 'success');
-          // Som agradável de sucesso ao bipar com sucesso
-          playSound('success');
-        }
-      } else {
-        addToast(`❌ ${data.error || 'Erro ao registrar bip.'}`, 'error');
-        playSound('error');
+    saveLocalSessionCache(nextCache);
+    setLocalCache(nextCache);
+    setQtyMultiplier(1);
+
+    if (localItem.descricao !== 'Produto Desconhecido') {
+      playSound('success');
+      addToast(`✔ ${localItem.descricao} (cache local: ${localItem.quantidade})`, 'success');
+      if (wasFirstItem || nextCache.items.length % 10 === 0) {
+        registrarCacheBestEffort(nextCache);
       }
-    } catch (err) {
-      console.error(err);
-      addToast('❌ Erro de conexão ao enviar bip.', 'error');
-      playSound('error');
-    } finally {
-      setIsSubmittingBip(false);
-      setQtyMultiplier(1);
+      return;
+    }
+
+    // Sem descrição no catálogo offline: avisa e tenta lookup online sem travar a fila
+    playSound('error');
+    addToast(`💾 Bip salvo localmente (${barcode}). Produto não localizado no cache offline.`, 'warning');
+    registrarCacheBestEffort(nextCache);
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      setUnknownBarcode(barcode);
+      setUnknownName('');
+      setNewProductPrice('0,00');
+      setNewProductQty(String(localItem.quantidade));
+      setIsUnknownProductOpen(true);
+      setIsLookingUpEan(true);
+      try {
+        const lookupRes = await fetch(`/api/inventario/lookup?ean=${encodeURIComponent(barcode)}`);
+        const lookupData = await lookupRes.json();
+        if (lookupRes.ok && lookupData.success && lookupData.name) {
+          setUnknownName(String(lookupData.name).replace(/\s+/g, ' ').trim().slice(0, 50));
+        }
+      } catch {
+        // Offline: mantém item no cache local como desconhecido para nomear depois
+      } finally {
+        setIsLookingUpEan(false);
+      }
     }
   };
 
@@ -646,7 +917,20 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
       if (res.ok && data.success) {
         const { product } = data;
         
-        // Adiciona ou atualiza na lista local
+        // Atualiza também no cache local se o item estiver lá
+        setLocalCache(prev => {
+          if (!prev) return prev;
+          const existeLocal = prev.items.some(i => i.codigo_barras === unknownBarcode);
+          if (!existeLocal) return prev;
+          let updated = updateLocalItemDescricao(prev, unknownBarcode, product.name);
+          if (product.stock > 0) {
+            updated = updateLocalItemQty(updated, unknownBarcode, product.stock);
+          }
+          saveLocalSessionCache(updated);
+          return updated;
+        });
+
+        // Adiciona ou atualiza na lista local consolidada
         setItems(prevItems => {
           const index = prevItems.findIndex(i => i.codigo_barras === unknownBarcode);
           const nowStr = new Date().toISOString();
@@ -1061,6 +1345,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
   const itensComErro = items.filter(i => i.sincronizado !== 1 && Boolean(i.erro_sinc));
   const itensSincronizados = items.filter(i => i.sincronizado === 1);
   const itensExibidos = showOnlyErrors ? itensComErro : items;
+  const localItems = localCache ? localCache.items : [];
+  const localUnitsTotal = localItems.reduce((sum, it) => sum + (Number(it.quantidade) || 0), 0);
+  const cachesPendentes = serverCaches.filter(c => c.status === 'aberto');
+  const outrosCachesPendentes = cachesPendentes.filter(c => c.terminal_id !== terminalIdentity.terminal_id);
+  const temPendenciaParaFinalizar = localItems.length > 0 || cachesPendentes.length > 0;
 
   // Interface de Contagem Ativa
   return (
@@ -1098,13 +1387,73 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
                 </span>
               )}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Sessão iniciada às {new Date(session.data_inicio).toLocaleTimeString('pt-BR')} — Loja Aberta
-            </p>
+            <div className="flex items-center gap-2 flex-wrap mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
+                Sessão iniciada às {new Date(session.data_inicio).toLocaleTimeString('pt-BR')} — Loja Aberta
+              </p>
+              <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${isOnline ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'}`}>
+                {isOnline ? 'Online' : 'Offline (salvando neste PC)'}
+              </span>
+              {editingTerminalName ? (
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={terminalNameDraft}
+                    onChange={(e) => setTerminalNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveTerminalName();
+                      if (e.key === 'Escape') setEditingTerminalName(false);
+                    }}
+                    className="px-2 py-0.5 text-xs border border-slate-300 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-900 text-slate-800 dark:text-white"
+                    placeholder="Ex: Caixa 2"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveTerminalName}
+                    className="p-1 bg-green-500 text-white rounded-md"
+                    title="Salvar nome do computador"
+                  >
+                    <Check className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTerminalName(false)}
+                    className="p-1 bg-slate-200 dark:bg-zinc-700 text-slate-700 dark:text-zinc-200 rounded-md"
+                    title="Cancelar"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTerminalNameDraft(terminalIdentity.terminal_nome);
+                    setEditingTerminalName(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100"
+                  title="Clique para renomear este computador"
+                >
+                  <Monitor className="w-3 h-3" /> {terminalIdentity.terminal_nome}
+                </button>
+              )}
+            </div>
           </div>
         </div>
         
         <div className="flex w-full md:w-auto gap-2 flex-wrap items-center">
+          <button
+            type="button"
+            onClick={handleSendLocalCache}
+            disabled={isSendingCache || localItems.length === 0}
+            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-45"
+            title="Envia a contagem salva no cache deste computador para somar no servidor"
+          >
+            {isSendingCache ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+            {isSendingCache ? 'Enviando...' : `Enviar deste PC (${localItems.length})`}
+          </button>
+
           <button
             type="button"
             onClick={() => setIsFiscalExportOpen(true)}
@@ -1131,6 +1480,91 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </button>
         </div>
       </div>
+
+      {/* Painel de Computadores / Caches da Sessão (Issue #59) */}
+      {(serverCaches.length > 0 || localItems.length > 0) && (
+        <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl p-4 shadow-sm flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Monitor className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <h3 className="text-sm font-bold text-slate-800 dark:text-white">
+                Computadores / Caches da Sessão
+              </h3>
+              {temPendenciaParaFinalizar ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                  Finalização travada ({cachesPendentes.length + (localItems.length > 0 && !cachesPendentes.some(c => c.terminal_id === terminalIdentity.terminal_id) ? 1 : 0)} pendente)
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                  Todos os caches enviados
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={fetchSessionStatus}
+              className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white flex items-center gap-1"
+              title="Atualizar lista de computadores"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Atualizar
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {serverCaches.map(c => {
+              const isMe = c.terminal_id === terminalIdentity.terminal_id;
+              return (
+                <div
+                  key={c.id}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs ${
+                    c.status === 'aberto'
+                      ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                      : c.status === 'enviado'
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5 shrink-0" />
+                  <div className="flex flex-col">
+                    <span className="font-bold">
+                      {c.terminal_nome}{isMe ? ' (este PC)' : ''}
+                    </span>
+                    <span className="text-[10px] opacity-80">
+                      {c.status === 'aberto'
+                        ? `Aberto — ${c.itens_estimados} item(ns) / ${c.unidades_estimadas} un.`
+                        : c.status === 'enviado'
+                          ? `Enviado (${c.itens_estimados} item(ns) / ${c.unidades_estimadas} un.)`
+                          : `Descartado${c.motivo_descarte ? `: ${c.motivo_descarte}` : ''}`}
+                    </span>
+                  </div>
+                  {c.status === 'aberto' && !isMe && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiscardTargetCache(c);
+                        setDiscardReason('');
+                        setDiscardConfirmed(false);
+                      }}
+                      className="ml-1 p-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-900/40 dark:hover:bg-red-900/60 dark:text-red-300"
+                      title="Descartar cache deste computador (exige confirmação e motivo)"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {localItems.length > 0 && !serverCaches.some(c => c.terminal_id === terminalIdentity.terminal_id) && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs bg-blue-50 dark:bg-blue-950/20 border-blue-300 dark:border-blue-800 text-blue-900 dark:text-blue-200">
+                <Monitor className="w-3.5 h-3.5 shrink-0" />
+                <div className="flex flex-col">
+                  <span className="font-bold">{terminalIdentity.terminal_nome} (este PC — offline)</span>
+                  <span className="text-[10px] opacity-80">{localItems.length} item(ns) / {localUnitsTotal} un. salvos localmente</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Resumo persistente de pendências de sincronização (visível mesmo após recarregar a página) */}
       {itensComErro.length > 0 && (
@@ -1306,7 +1740,144 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
         </p>
       </div>
 
-      {/* Grid de Itens Bipados */}
+      {/* Itens salvos no cache local deste PC (ainda não enviados ao servidor) */}
+      {localItems.length > 0 && (
+        <div className="flex flex-col bg-blue-50/40 dark:bg-blue-950/15 border-2 border-blue-200 dark:border-blue-900/60 rounded-3xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-blue-200/70 dark:border-blue-900/50 flex flex-wrap justify-between items-center gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-blue-900 dark:text-blue-200">
+                Cache Local deste PC ({localItems.length} item(ns) / {localUnitsTotal} un.)
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                Ainda não enviado
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleSendLocalCache}
+              disabled={isSendingCache}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {isSendingCache ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              Enviar contagem deste PC
+            </button>
+          </div>
+          <div className="overflow-x-auto max-h-72">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-blue-100/50 dark:bg-blue-900/20 text-blue-900 dark:text-blue-200 text-xs font-bold uppercase border-b border-blue-200/70 dark:border-blue-900/50">
+                  <th className="p-3 whitespace-nowrap">Código / Produto</th>
+                  <th className="p-3 text-center whitespace-nowrap">Qtd Local</th>
+                  <th className="p-3 text-center whitespace-nowrap">Último Bip</th>
+                  <th className="p-3 text-center whitespace-nowrap">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-blue-100 dark:divide-blue-900/30 text-sm">
+                {localItems.map(item => (
+                  <tr key={`local-${item.codigo_barras}`} className="hover:bg-blue-50/70 dark:hover:bg-blue-900/20">
+                    <td className="p-3">
+                      <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5 flex-wrap">
+                        {item.descricao}
+                        <span className="text-[10px] bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 px-1.5 py-0.5 rounded font-bold">
+                          Local
+                        </span>
+                        {item.descricao === 'Produto Desconhecido' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnknownBarcode(item.codigo_barras);
+                              setUnknownName('');
+                              setNewProductPrice('0,00');
+                              setNewProductQty(String(item.quantidade));
+                              setIsUnknownProductOpen(true);
+                            }}
+                            className="text-[10px] bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400 px-1.5 py-0.5 rounded font-bold hover:underline"
+                          >
+                            Nomear
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-400 font-mono">{item.codigo_barras}</div>
+                    </td>
+                    <td className="p-3 text-center font-bold text-slate-800 dark:text-white">
+                      {editingBarcode === `local:${item.codigo_barras}` ? (
+                        <input
+                          type="number"
+                          min="0"
+                          className="w-20 px-2 py-1 text-center bg-white dark:bg-zinc-800 border-2 border-blue-500 rounded-lg font-bold text-sm"
+                          value={editingQty}
+                          onChange={(e) => setEditingQty(e.target.value)}
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              handleUpdateLocalQty(item.codigo_barras, parseFloat(editingQty) || 0);
+                            } else if (e.key === 'Escape') {
+                              setEditingBarcode(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        item.quantidade
+                      )}
+                    </td>
+                    <td className="p-3 text-center text-xs text-slate-400 font-mono">
+                      {new Date(item.data_hora_ultimo_bip || item.data_hora_bip).toLocaleTimeString('pt-BR')}
+                    </td>
+                    <td className="p-3 text-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        {editingBarcode === `local:${item.codigo_barras}` ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateLocalQty(item.codigo_barras, parseFloat(editingQty) || 0)}
+                              className="p-1 bg-green-500 text-white rounded-md"
+                              title="Salvar"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBarcode(null)}
+                              className="p-1 bg-slate-300 text-slate-700 rounded-md"
+                              title="Cancelar"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBarcode(`local:${item.codigo_barras}`);
+                                setEditingQty(String(item.quantidade));
+                              }}
+                              className="p-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-600 dark:text-blue-300 rounded-lg"
+                              title="Editar quantidade local"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLocalItem(item.codigo_barras)}
+                              className="p-1.5 hover:bg-red-100 dark:hover:bg-red-900/40 text-red-500 rounded-lg"
+                              title="Remover do cache local"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Grid de Itens Bipados (Consolidado no Servidor) */}
       <div className="flex flex-col bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-3xl shadow-sm overflow-hidden flex-1">
         <div className="p-4 border-b border-slate-100 dark:border-zinc-800 flex justify-between items-center bg-slate-50/50 dark:bg-zinc-800/30">
           <span className="text-sm font-bold text-slate-800 dark:text-white">Produtos Contados ({items.length})</span>
@@ -1586,6 +2157,29 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
             </div>
             
             <div className="text-sm text-slate-500 dark:text-zinc-400 flex flex-col gap-2">
+              {localItems.length > 0 && (
+                <div className="p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl text-blue-800 dark:text-blue-200 font-semibold flex flex-col gap-2">
+                  <span>
+                    Este computador ainda possui <strong>{localItems.length} item(ns) ({localUnitsTotal} un.)</strong> no cache local não enviados ao servidor.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSendLocalCache}
+                    disabled={isSendingCache}
+                    className="self-start px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isSendingCache ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    Enviar minha contagem agora
+                  </button>
+                </div>
+              )}
+              {outrosCachesPendentes.length > 0 && (
+                <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-xl text-red-700 dark:text-red-300 font-semibold">
+                  Finalização bloqueada! Há computador(es) com cache aberto ainda não enviado:{' '}
+                  <strong>{outrosCachesPendentes.map(c => c.terminal_nome).join(', ')}</strong>.
+                  Peça para enviar a contagem ou descarte explicitamente o cache no painel acima.
+                </div>
+              )}
               <p>Você está finalizando a contagem com a **loja aberta**.</p>
               <p className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl text-amber-700 dark:text-amber-300 font-medium">
                 <strong>Regra de Compensação:</strong> Quaisquer vendas efetuadas no PDV (Digifarma e BelinhaPDV) dos itens contados após o primeiro bip de cada item serão subtraídas da contagem final para evitar furos de estoque.
@@ -1615,7 +2209,8 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
               </button>
               <button
                 onClick={handleFinalizeInventory}
-                className="px-5 py-2 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all text-sm flex items-center gap-1.5 shadow-sm"
+                disabled={isFinalizing || temPendenciaParaFinalizar}
+                className="px-5 py-2 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition-all text-sm flex items-center gap-1.5 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {isFinalizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 Confirmar e Ajustar
@@ -1772,6 +2367,72 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({ user }) => {
           </div>
         </div>
       )}
+      {/* Modal: Descartar Cache Pendente de Outro Computador (Issue #59) */}
+      {discardTargetCache && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 max-w-md w-full rounded-3xl p-6 shadow-xl flex flex-col gap-4">
+            <div className="flex justify-between items-center border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <h3 className="text-base font-bold text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                <AlertTriangle className="w-5 h-5" /> Descartar Cache Aberto
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDiscardTargetCache(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="text-sm text-slate-600 dark:text-zinc-300 flex flex-col gap-2">
+              <p>
+                Você está prestes a descartar o cache pendente do computador{' '}
+                <strong>{discardTargetCache.terminal_nome}</strong> ({discardTargetCache.itens_estimados} item(ns) / {discardTargetCache.unidades_estimadas} un.).
+              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800">
+                Use esta opção apenas se aquele computador não puder enviar os dados (ex.: contagem abandonada ou duplicada). O descarte ficará registrado na sessão.
+              </p>
+              <label className="text-xs font-bold text-slate-700 dark:text-zinc-200 mt-1">
+                Motivo do descarte (obrigatório)
+              </label>
+              <input
+                type="text"
+                value={discardReason}
+                onChange={(e) => setDiscardReason(e.target.value)}
+                placeholder="Ex: Contagem abandonada / computador travou"
+                className="w-full px-3 py-2 border border-slate-300 dark:border-zinc-700 rounded-xl bg-slate-50 dark:bg-zinc-800 text-slate-800 dark:text-white text-sm"
+              />
+              <label className="flex items-start gap-2 mt-1 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={discardConfirmed}
+                  onChange={(e) => setDiscardConfirmed(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Confirmo que quero liberar a finalização sem os dados deste cache.</span>
+              </label>
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button
+                type="button"
+                onClick={() => setDiscardTargetCache(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 rounded-xl font-bold text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDiscardCache}
+                disabled={isDiscardingCache || !discardConfirmed || discardReason.trim().length < 3}
+                className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm flex items-center gap-1.5 disabled:opacity-45"
+              >
+                {isDiscardingCache ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                Confirmar Descarte
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <InventoryFiscalExportModal
         isOpen={isFiscalExportOpen}
         onClose={() => setIsFiscalExportOpen(false)}
