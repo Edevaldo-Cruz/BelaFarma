@@ -1,9 +1,44 @@
 {
   "version": "1.2.6",
-  "commitHash": "9ee9d5d",
-  "commitMessage": "build(frontend): update dist bundle",
-  "buildTime": "31/12/2026, 08:11:26",
+  "commitHash": "8aba22b",
+  "commitMessage": "feat(catalogo): foto propria por EAN, deteccao imagemGenerica e modal de produtos sem foto (#53)",
+  "buildTime": "31/12/2026, 08:52:07",
   "recentCommits": [
+    {
+      "hash": "8aba22b",
+      "date": "31/12/2026",
+      "message": "feat(catalogo): foto propria por EAN, deteccao imagemGenerica e modal de produtos sem foto (#53)"
+    },
+    {
+      "hash": "6980c15",
+      "date": "31/12/2026",
+      "message": "feat(atendimento): expor conferencia de comprovante Pix ao Claudio via /api/caju e status no PDV (#55)"
+    },
+    {
+      "hash": "6f49ad3",
+      "date": "31/12/2026",
+      "message": "chore(infra): remover servico duplicado evolution-api do docker-compose (#58)"
+    },
+    {
+      "hash": "e7934b8",
+      "date": "31/12/2026",
+      "message": "fix(caju-diretor): corrigir tabelas/colunas Firebird em vendas-resumo, fechamento, estoque-resumo e CAIXA_ID no live closing (#60)"
+    },
+    {
+      "hash": "c7450e8",
+      "date": "31/12/2026",
+      "message": "feat(inventario): contagem em cache local por computador, juncao idempotente e trava de finalizacao (#59)"
+    },
+    {
+      "hash": "39bed57",
+      "date": "31/12/2026",
+      "message": "build(frontend): atualiza dist com tela Promocoes Bela (Issue #63)"
+    },
+    {
+      "hash": "7cfbd91",
+      "date": "31/12/2026",
+      "message": "feat(bela-promocoes): exibe promocoes de fornecedores da Bela com historico idempotente (Issue #63)"
+    },
     {
       "hash": "9ee9d5d",
       "date": "31/12/2026",
@@ -68,41 +103,6 @@
       "hash": "75ee160",
       "date": "27/12/2026",
       "message": "fix(inventario): busca produto por COD_BARRAS_HOSPITALAR e variacoes de zeros a esquerda"
-    },
-    {
-      "hash": "f3724d5",
-      "date": "27/12/2026",
-      "message": "fix(inventario): limita descricao a 50 chars ao cadastrar produto no Digifarma"
-    },
-    {
-      "hash": "7f73338",
-      "date": "27/12/2026",
-      "message": "feat(inventario): exportacao fiscal anual (SPED Bloco H, CSV e Livro Modelo 7)"
-    },
-    {
-      "hash": "f94201d",
-      "date": "27/12/2026",
-      "message": "feat(inventario): considera vendas do BelinhaPDV sem duplicidade nem baixa dupla"
-    },
-    {
-      "hash": "c3461f9",
-      "date": "22/12/2026",
-      "message": "build(frontend): atualiza dist apos merge da PR #57 (PDV estoque negativo)"
-    },
-    {
-      "hash": "f416f4c",
-      "date": "22/12/2026",
-      "message": "Merge pull request #57 from Edevaldo-Cruz/muse/pdv-estoque-negativo"
-    },
-    {
-      "hash": "a60f816",
-      "date": "22/12/2026",
-      "message": "fix(pdv): registra item mesmo com estoque zerado/negativo"
-    },
-    {
-      "hash": "49215d2",
-      "date": "19/12/2026",
-      "message": "build(frontend): atualiza dist apos merge da PR #56 (PDV alto contraste e cards)"
     }
   ]
 }
