@@ -185,7 +185,8 @@ function createCajuReadonlyRouter(db, deps = {}) {
         });
       }
 
-      const dados = await service.consultarProdutosContexto({ q, eans, limit, force });
+      const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.BELAFARMA_PUBLIC_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, '');
+      const dados = await service.consultarProdutosContexto({ q, eans, limit, force, baseUrl });
       return res.json({ sucesso: true, ...dados });
     } catch (err) {
       console.error('[CajuReadOnly] Erro em /produtos-contexto:', err.message);
@@ -201,6 +202,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
       const categoria = String(req.query.categoria || 'TODOS').trim();
       const apenasEmEstoque = String(req.query.apenasEmEstoque ?? 'true').toLowerCase() !== 'false';
       const apenasComImagem = String(req.query.apenasComImagem || '').toLowerCase() === 'true';
+      const apenasFotoPropria = String(req.query.apenasFotoPropria || '').toLowerCase() === 'true';
       const priorizarBaixoGiro = String(req.query.priorizarBaixoGiro ?? 'true').toLowerCase() !== 'false';
       const maxVendas90d = req.query.maxVendas90d !== undefined && req.query.maxVendas90d !== ''
         ? Number(req.query.maxVendas90d)
@@ -210,6 +212,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         : 1;
       const limit = Number(req.query.limit) || 30;
       const force = String(req.query.force || '').toLowerCase() === 'true';
+      const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.BELAFARMA_PUBLIC_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, '');
 
       const dados = await service.consultarProdutosAtendimento({
         q,
@@ -217,11 +220,13 @@ function createCajuReadonlyRouter(db, deps = {}) {
         categoria,
         apenasEmEstoque,
         apenasComImagem,
+        apenasFotoPropria,
         priorizarBaixoGiro,
         maxVendas90d,
         minEstoque,
         limit,
-        force
+        force,
+        baseUrl
       });
       return res.json({ sucesso: true, ...dados });
     } catch (err) {

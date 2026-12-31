@@ -116,7 +116,9 @@ const {
 } = require('./erp-busca-equivalentes.service');
 const { db: erpDb } = require('./erp-database');
 const { createCajuClaudioService } = require('../../services/caju-claudio.service');
+const { createProductPhotosService } = require('../../services/product-photos.service');
 const claudioPedidosService = createCajuClaudioService(erpDb);
+const productPhotosService = createProductPhotosService(erpDb);
 
 const { createCaderninhoRouter } = require('./caderninho.service');
 const { createRejectedProductsRouter } = require('./rejected-products.service');
@@ -337,6 +339,76 @@ router.patch('/claudio-chamados/:id/status', (req, res) => {
   } catch (err) {
     const status = err.statusCode || 500;
     if (status >= 500) console.error('[PDV Chamados Claudio] Erro ao atualizar chamado:', err.message);
+    res.status(status).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// FOTOS PRÓPRIAS DE PRODUTOS POR EAN (Issue #53 — somente operador logado)
+// =========================================================================
+router.get('/products/photos/missing', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.BELAFARMA_PUBLIC_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, '');
+    const dados = productPhotosService.listProductsForPhotoAudit({
+      q: req.query.q || '',
+      categoria: req.query.categoria || 'TODOS',
+      filtro: req.query.filtro || 'pendentes',
+      apenasEmEstoque: String(req.query.apenasEmEstoque ?? 'true').toLowerCase() !== 'false',
+      incluirGenericas: String(req.query.incluirGenericas ?? 'true').toLowerCase() !== 'false',
+      limit: Number(req.query.limit) || 60,
+      baseUrl
+    });
+    res.json({ success: true, ...dados });
+  } catch (err) {
+    console.error('[ProductPhotos] Erro ao listar pendentes:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/products/photos/by-ean/:ean', (req, res) => {
+  try {
+    const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.BELAFARMA_PUBLIC_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, '');
+    const foto = productPhotosService.getOwnPhotoByEan(req.params.ean, { baseUrl });
+    res.json({ success: true, photo: foto });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/products/photos/upload', (req, res) => {
+  try {
+    const body = req.body || {};
+    const saved = productPhotosService.saveOwnPhoto({
+      ean: body.ean,
+      produtoId: body.produtoId || null,
+      productName: body.productName || '',
+      imageBase64: body.imageBase64 || body.base64 || '',
+      mimeType: body.mimeType || '',
+      uploadedBy: (req.user && req.user.name) || body.uploadedBy || 'Operador'
+    });
+    const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.BELAFARMA_PUBLIC_URL || `${req.protocol}://${req.get('host') || ''}`).replace(/\/+$/, '');
+    res.status(201).json({
+      success: true,
+      photo: {
+        ...saved,
+        imagemUrl: `${baseUrl}${saved.relativeUrl}`
+      }
+    });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('[ProductPhotos] Erro no upload:', err.message);
+    res.status(status).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/products/photos/:ean', (req, res) => {
+  try {
+    const result = productPhotosService.removeOwnPhoto(req.params.ean);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('[ProductPhotos] Erro ao remover foto:', err.message);
     res.status(status).json({ success: false, error: err.message });
   }
 });

@@ -1,5 +1,6 @@
 const { queryDigifarma: defaultQueryDigifarma } = require('./digifarma.service');
 const economiaComprasService = require('./economia-compras.service');
+const { createProductPhotosService } = require('./product-photos.service');
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 
@@ -41,6 +42,9 @@ function stripSecretsFromRow(row) {
 function createCajuReadonlyService(db, deps = {}) {
   const queryDigifarma = deps.queryDigifarma || defaultQueryDigifarma;
   const calcularEconomiaRetroativa = deps.calcularEconomiaRetroativa || economiaComprasService.calcularEconomiaRetroativa;
+  const productPhotosService = deps.productPhotosService || createProductPhotosService(db, {
+    uploadsDir: deps.productPhotosDir
+  });
 
   let digiCache = { ts: 0, data: null };
 
@@ -277,7 +281,7 @@ function createCajuReadonlyService(db, deps = {}) {
   /**
    * 1) Consulta contexto completo de produtos por EANs ou termo de busca
    */
-  async function consultarProdutosContexto({ q = '', eans = [], limit = 50, force = false } = {}) {
+  async function consultarProdutosContexto({ q = '', eans = [], limit = 50, force = false, baseUrl = '' } = {}) {
     const snap = await carregarSnapshotDigifarma(force);
     const ctx = lerContextoSqlite(14);
     const lim = Math.max(1, Math.min(200, Number(limit) || 50));
@@ -303,10 +307,22 @@ function createCajuReadonlyService(db, deps = {}) {
         .slice(0, lim);
     }
 
+    const resolverImagem = productPhotosService.createImageResolver({ baseUrl });
+
     return {
       geradoEm: snap.geradoEm,
       totalEncontrados: matches.length,
-      itens: matches.map(m => enriquecerItem(m, ctx))
+      itens: matches.map(m => {
+        const img = resolverImagem(m);
+        return {
+          ...enriquecerItem(m, ctx),
+          temImagem: Boolean(img.imagemUrl),
+          imagemUrl: img.imagemUrl || null,
+          imagemGenerica: Boolean(img.imagemGenerica),
+          imagemOrigem: img.imagemOrigem || null,
+          temFotoPropria: Boolean(img.temFotoPropria)
+        };
+      })
     };
   }
 
@@ -390,11 +406,13 @@ function createCajuReadonlyService(db, deps = {}) {
     categoria = 'TODOS',
     apenasEmEstoque = true,
     apenasComImagem = false,
+    apenasFotoPropria = false,
     priorizarBaixoGiro = true,
     maxVendas90d = null,
     minEstoque = 1,
     limit = 30,
-    force = false
+    force = false,
+    baseUrl = ''
   } = {}) {
     const snap = await carregarSnapshotDigifarma(force);
     const lim = Math.max(1, Math.min(100, Number(limit) || 30));
@@ -434,14 +452,16 @@ function createCajuReadonlyService(db, deps = {}) {
       return (b.vendas90d - a.vendas90d) || (b.estoque - a.estoque);
     });
 
-    const resolverImagem = criarResolvedorImagemNapp();
+    const resolverImagem = productPhotosService.createImageResolver({ baseUrl });
     const selecionados = [];
     let totalComImagem = 0;
 
     for (const it of candidatos) {
-      const imagemUrl = resolverImagem(it);
+      const img = resolverImagem(it);
+      const imagemUrl = img.imagemUrl;
       if (imagemUrl) totalComImagem += 1;
       if (apenasComImagem && !imagemUrl) continue;
+      if (apenasFotoPropria && (!imagemUrl || img.imagemGenerica)) continue;
       if (selecionados.length < lim) {
         const nivelGiro = classificarNivelGiro(it.vendas90d);
         selecionados.push({
@@ -455,9 +475,12 @@ function createCajuReadonlyService(db, deps = {}) {
           nivelGiro,
           sugerirPrioritario: it.estoque > 0 && it.vendas90d <= 3,
           temImagem: Boolean(imagemUrl),
-          imagemUrl: imagemUrl || null
+          imagemUrl: imagemUrl || null,
+          imagemGenerica: Boolean(img.imagemGenerica),
+          imagemOrigem: img.imagemOrigem || null,
+          temFotoPropria: Boolean(img.temFotoPropria)
         });
-      } else if (!apenasComImagem) {
+      } else if (!apenasComImagem && !apenasFotoPropria) {
         break;
       }
     }
@@ -468,6 +491,7 @@ function createCajuReadonlyService(db, deps = {}) {
       totalRetornados: selecionados.length,
       priorizarBaixoGiro: Boolean(priorizarBaixoGiro),
       apenasComImagem: Boolean(apenasComImagem),
+      apenasFotoPropria: Boolean(apenasFotoPropria),
       itens: selecionados
     };
   }
