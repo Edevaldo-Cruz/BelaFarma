@@ -1474,7 +1474,7 @@ module.exports = function (db) {
   router.get('/sales-mix', handleProvisionsSalesMix);
 
   // Endpoint de Contabilização de Pró-labore e Cálculo de INSS (com substituição no mês subsequente)
-  router.get('/provisions/prolabore-inss-summary', (req, res) => {
+  router.get(['/provisions/prolabore-inss-summary', '/prolabore-inss-summary'], (req, res) => {
     try {
       const { ano, mes, year, month, competencia } = req.query;
       let comp = competencia;
@@ -1537,7 +1537,7 @@ module.exports = function (db) {
   };
 
   // GET /api/provisions/withdrawals?competencia=YYYY-MM&partner=Edevaldo|Nayane
-  router.get('/provisions/withdrawals', (req, res) => {
+  router.get(['/provisions/withdrawals', '/withdrawals'], (req, res) => {
     try {
       initProlaboreWithdrawalsTable();
       const { competencia, partner } = req.query;
@@ -1587,7 +1587,7 @@ module.exports = function (db) {
   });
 
   // POST /api/provisions/withdrawals
-  router.post('/provisions/withdrawals', (req, res) => {
+  router.post(['/provisions/withdrawals', '/withdrawals'], (req, res) => {
     try {
       initProlaboreWithdrawalsTable();
       const body = req.body || {};
@@ -1639,7 +1639,7 @@ module.exports = function (db) {
   });
 
   // DELETE /api/provisions/withdrawals/:id
-  router.delete('/provisions/withdrawals/:id', (req, res) => {
+  router.delete(['/provisions/withdrawals/:id', '/withdrawals/:id'], (req, res) => {
     try {
       initProlaboreWithdrawalsTable();
       const { id } = req.params;
@@ -1655,7 +1655,7 @@ module.exports = function (db) {
   });
 
   // POST /api/provisions/withdrawals/sync-open-finance
-  router.post('/provisions/withdrawals/sync-open-finance', async (req, res) => {
+  router.post(['/provisions/withdrawals/sync-open-finance', '/withdrawals/sync-open-finance'], async (req, res) => {
     try {
       initProlaboreWithdrawalsTable();
       const openFinance = require('./services/open-finance.service');

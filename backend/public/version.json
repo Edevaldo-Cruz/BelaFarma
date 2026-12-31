@@ -1,9 +1,14 @@
 {
   "version": "1.2.6",
-  "commitHash": "8910cb7",
-  "commitMessage": "feat(provisions): importar envios de todos os bancos e detalhar transferencias no card de pro-labore",
-  "buildTime": "31/12/2026, 09:22:31",
+  "commitHash": "e317cbd",
+  "commitMessage": "fix(provisions): buscar mes completo (pageSize 500) no open finance e adicionar botao no card de pro-labore",
+  "buildTime": "31/12/2026, 09:32:33",
   "recentCommits": [
+    {
+      "hash": "e317cbd",
+      "date": "31/12/2026",
+      "message": "fix(provisions): buscar mes completo (pageSize 500) no open finance e adicionar botao no card de pro-labore"
+    },
     {
       "hash": "8910cb7",
       "date": "31/12/2026",
@@ -98,11 +103,6 @@
       "hash": "6e81e67",
       "date": "28/12/2026",
       "message": "feat(inventario): painel persistente de erros e botao Arquivos Receita/SPED na tela de contagem"
-    },
-    {
-      "hash": "42a3835",
-      "date": "28/12/2026",
-      "message": "fix(inventario): prioriza ativo e COD_BARRAS exato, bloqueia bip invalido e adiciona feedback de finalizacao"
     }
   ]
 }

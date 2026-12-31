@@ -296,7 +296,8 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     }
   };
 
-  const handleSyncWithdrawals = async () => {
+  const handleSyncWithdrawals = async (options?: { silent?: boolean }) => {
+    const silent = Boolean(options?.silent);
     if (isSyncingWithdrawals) return;
     setIsSyncingWithdrawals(true);
     try {
@@ -308,22 +309,29 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
+        if (silent) return;
         throw new Error(data.error || 'Falha ao importar dos bancos via Open Finance');
       }
-      const contasCount = Number(data.accountsScanned || 0);
-      const txCount = Number(data.totalTransactionsScanned || 0);
-      const avisoErros = Array.isArray(data.errors) && data.errors.length > 0
-        ? ` (falha em ${data.errors.length} conta(s))`
-        : '';
-      addToast(
-        data.imported > 0
-          ? `${data.imported} envio(s) importado(s) de ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já existente(s))${avisoErros}.`
-          : `Nenhum envio novo encontrado em ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já registrado(s))${avisoErros}.`,
-        data.imported > 0 ? 'success' : 'info'
-      );
-      await fetchWithdrawals();
+      if (!silent) {
+        const contasCount = Number(data.accountsScanned || 0);
+        const txCount = Number(data.totalTransactionsScanned || 0);
+        const avisoErros = Array.isArray(data.errors) && data.errors.length > 0
+          ? ` (falha em ${data.errors.length} conta(s))`
+          : '';
+        addToast(
+          data.imported > 0
+            ? `${data.imported} envio(s) importado(s) de ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já existente(s))${avisoErros}.`
+            : `Nenhum envio novo encontrado em ${contasCount} conta(s) (${txCount} lançamentos lidos, ${data.skipped || 0} já registrado(s))${avisoErros}.`,
+          data.imported > 0 ? 'success' : 'info'
+        );
+      }
+      if (!silent || Number(data.imported || 0) > 0) {
+        await fetchWithdrawals();
+      }
     } catch (err: any) {
-      addToast(err?.message || 'Erro ao importar dos bancos via Open Finance', 'error');
+      if (!silent) {
+        addToast(err?.message || 'Erro ao importar dos bancos via Open Finance', 'error');
+      }
     } finally {
       setIsSyncingWithdrawals(false);
     }
@@ -426,7 +434,9 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
     fetchSalesMix();
     fetchProlaboreInssSummary();
     fetchCreditCardInvoice();
-    fetchWithdrawals();
+    fetchWithdrawals().finally(() => {
+      handleSyncWithdrawals({ silent: true });
+    });
   }, [selectedMonth, selectedYear]);
 
   useEffect(() => {
@@ -1225,7 +1235,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={handleSyncWithdrawals}
+              onClick={() => handleSyncWithdrawals()}
               disabled={isSyncingWithdrawals}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
               title="Buscar saídas para Edevaldo e Nayane nos extratos de todos os bancos conectados neste mês (Open Finance)"
@@ -1461,7 +1471,7 @@ export const ProvisionsPanel: React.FC<ProvisionsPanelProps> = ({ cashClosings }
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleSyncWithdrawals}
+              onClick={() => handleSyncWithdrawals()}
               disabled={isSyncingWithdrawals}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition-all cursor-pointer disabled:opacity-60"
               title="Buscar saídas para Edevaldo e Nayane nos extratos de todos os bancos conectados (Open Finance)"
