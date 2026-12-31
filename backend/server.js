@@ -4691,6 +4691,9 @@ const temperatureEndpoints = require('./temperature-endpoints.js');
 app.use('/api/temperature', temperatureEndpoints(db));
 const teamScheduleEndpoints = require('./team-schedule-endpoints.js');
 app.use('/api/team-schedule', teamScheduleEndpoints(db));
+const timeClockEndpoints = require('./time-clock-endpoints.js');
+app.use('/api/time-clock', timeClockEndpoints(db));
+console.log('🕐 Módulo Registro de Ponto e Banco de Horas inicializado.');
 console.log('👥 Módulo Escala & Equipe inicializado.');
 console.log('🌡️ Módulo Mapa de Temperatura (Termo-Higrômetro) inicializado.');
 
