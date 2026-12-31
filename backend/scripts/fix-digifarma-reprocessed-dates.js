@@ -25,13 +25,13 @@ function buildTimestamp(saleDate, saleTime) {
 async function run() {
   const targetDate = process.argv[2] || getTodayLocalYmd();
   const antigasSincronizadas = db.prepare(`
-    SELECT id, sale_date, sale_time, total_value, digifarma_venda_nota_id
+    SELECT id, sale_date, sale_time, total_value, digifarma_venda_id
     FROM sales
     WHERE status = 'CONCLUIDA'
-      AND digifarma_venda_nota_id IS NOT NULL
-      AND digifarma_venda_nota_id > 0
+      AND digifarma_venda_id IS NOT NULL
+      AND digifarma_venda_id > 0
       AND sale_date < ?
-    ORDER BY digifarma_venda_nota_id DESC
+    ORDER BY digifarma_venda_id DESC
   `).all(targetDate);
 
   console.log(`[FixDates] Vendas locais anteriores a ${targetDate} com VENDA_NOTA_ID: ${antigasSincronizadas.length}`);
@@ -42,15 +42,15 @@ async function run() {
   const notasHoje = await queryDigifarma(`
     SELECT VENDA_NOTA_ID, VENDA_DATA_HORA, SIGN
     FROM CAB_VENDAS
-    WHERE CAST(VENDA_DATA_HORA AS DATE) >= ?
+    WHERE VENDA_DATA_HORA >= ?
       AND SIGN = 'CHK-010701'
-  `, [targetDate], 10000);
+  `, [`${targetDate} 00:00:00`], 10000);
 
   const mapHoje = new Map((notasHoje || []).map(r => [Number(r.VENDA_NOTA_ID), r]));
   let corrigidas = 0;
 
   for (const s of antigasSincronizadas) {
-    const notaId = Number(s.digifarma_venda_nota_id);
+    const notaId = Number(s.digifarma_venda_id);
     if (!mapHoje.has(notaId)) continue;
 
     const tsOriginal = buildTimestamp(s.sale_date, s.sale_time);
