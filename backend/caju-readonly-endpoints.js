@@ -9,8 +9,10 @@ const { createClaudioTrainingService } = require('./services/claudio-training.se
 const { createCajuBelapedService } = require('./services/caju-belaped.service');
 const { buscarProdutosPedidos } = require('./services/belaped-produtos-pedidos.service');
 const { createBelaPromocoesService } = require('./services/bela-promocoes.service');
+const PixBotService = require('./services/pix-bot.service');
+const fs = require('fs');
 
-// Únicas rotas POST permitidas (escrita estritamente escopada — Issues #50, #52, #62, #63, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
+// Únicas rotas POST permitidas (escrita estritamente escopada — Issues #50, #52, #55, #62, #63, Ponte WhatsApp, Chamado Humano e Sandbox 90d)
 const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/faltas-registrar',
   '/pedidos',
@@ -20,7 +22,8 @@ const ALLOWED_SCOPED_POST_PATHS = new Set([
   '/belaped/cotar',
   '/belaped/carrinho/adicionar',
   '/belaped/carrinhos/consultar',
-  '/promocoes-fornecedores/rodada'
+  '/promocoes-fornecedores/rodada',
+  '/pix/verificar-comprovante'
 ]);
 
 /**
@@ -84,7 +87,25 @@ function createCajuReadonlyRouter(db, deps = {}) {
   const trainingService = deps.trainingService || createClaudioTrainingService(db, deps);
   const belapedService = deps.belapedService || createCajuBelapedService(db, deps);
   const belaPromocoesService = deps.belaPromocoesService || createBelaPromocoesService(db, deps);
+  const pixBotService = deps.pixBotService || new PixBotService(db, {
+    callAI: deps.pixCallAI,
+    now: deps.now
+  });
   const authMiddleware = criarMiddlewareAuthCaju(deps.getToken);
+
+  // Rate limit leve em memória para verificação de comprovante Pix (máx 20 req / 60s)
+  const pixRateHits = [];
+  const PIX_RATE_LIMIT = 20;
+  const PIX_RATE_WINDOW_MS = 60 * 1000;
+  function checkPixRateLimit() {
+    const nowMs = Date.now();
+    while (pixRateHits.length > 0 && nowMs - pixRateHits[0] > PIX_RATE_WINDOW_MS) {
+      pixRateHits.shift();
+    }
+    if (pixRateHits.length >= PIX_RATE_LIMIT) return false;
+    pixRateHits.push(nowMs);
+    return true;
+  }
 
   router.use(authMiddleware);
 
@@ -102,7 +123,8 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/belaped/cotar',
         'POST /api/caju/belaped/carrinho/adicionar',
         'POST /api/caju/belaped/carrinhos/consultar',
-        'POST /api/caju/promocoes-fornecedores/rodada'
+        'POST /api/caju/promocoes-fornecedores/rodada',
+        'POST /api/caju/pix/verificar-comprovante'
       ],
       regrasBelaped: {
         sotonBloqueada: true,
@@ -137,6 +159,7 @@ function createCajuReadonlyRouter(db, deps = {}) {
         'POST /api/caju/belaped/carrinho/adicionar',
         'POST /api/caju/belaped/carrinhos/consultar',
         'POST /api/caju/promocoes-fornecedores/rodada',
+        'POST /api/caju/pix/verificar-comprovante',
         'GET /api/caju/belaped/jobs?limit=20',
         'GET /api/caju/belaped/jobs/:jobId',
         'POST /api/caju/whatsapp/outbox',
@@ -538,6 +561,47 @@ function createCajuReadonlyRouter(db, deps = {}) {
     } catch (err) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('[BelaPromocoes] Erro em POST /promocoes-fornecedores/rodada:', err.message);
+      return res.status(status).json({ sucesso: false, erro: err.message });
+    }
+  });
+
+  // 20) Issue #55 — Conferência de comprovante Pix via motor pix-bot (sem logar base64/PII)
+  router.post('/pix/verificar-comprovante', async (req, res) => {
+    try {
+      if (!checkPixRateLimit()) {
+        return res.status(429).json({
+          sucesso: false,
+          erro: 'Muitas verificações em curto espaço de tempo. Aguarde um minuto e tente novamente.'
+        });
+      }
+
+      const body = req.body || {};
+      let base64 = body.imageBase64 || body.base64 || '';
+      let mimeType = body.mimeType || '';
+
+      if (!base64 && body.mediaFilename) {
+        const safePath = trainingService.resolveSafeMediaPath(String(body.mediaFilename));
+        if (!safePath || !fs.existsSync(safePath)) {
+          return res.status(404).json({ sucesso: false, erro: 'Mídia referenciada não encontrada.' });
+        }
+        const buf = fs.readFileSync(safePath);
+        base64 = buf.toString('base64');
+      }
+
+      const resultado = await pixBotService.verifyReceiptForApi({
+        base64,
+        mimeType,
+        expectedValue: body.valorEsperado ?? body.expectedValue ?? null,
+        pedidoId: body.pedidoId || null,
+        pedidoExternoId: body.pedidoExternoId || null,
+        phone: body.telefone || body.phone || '',
+        claudioService
+      });
+
+      return res.status(200).json({ sucesso: true, ...resultado });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error('[CajuPix] Erro em POST /pix/verificar-comprovante:', err.message);
       return res.status(status).json({ sucesso: false, erro: err.message });
     }
   });

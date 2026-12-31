@@ -152,6 +152,22 @@ function ensureClaudioSchema(db) {
 
     CREATE INDEX IF NOT EXISTS idx_claudio_chamados_status ON claudio_chamados_humanos(status, criado_em DESC);
   `);
+
+  // Issue #55: migração idempotente das colunas de verificação Pix
+  const cols = new Set(db.prepare('PRAGMA table_info(pedidos_atendimento)').all().map(c => c.name));
+  const novasColunas = [
+    ['pagamento_pix_status', 'TEXT'],
+    ['pagamento_pix_valor', 'REAL'],
+    ['pagamento_pix_pagador', 'TEXT'],
+    ['pagamento_pix_motivo', 'TEXT'],
+    ['pagamento_pix_verificado_em', 'TEXT'],
+    ['pagamento_pix_verificacao_id', 'TEXT']
+  ];
+  for (const [col, tipo] of novasColunas) {
+    if (!cols.has(col)) {
+      db.exec(`ALTER TABLE pedidos_atendimento ADD COLUMN ${col} ${tipo}`);
+    }
+  }
 }
 
 function lookupProdutoLocal(db, { ean = '', produtoId = null } = {}) {
@@ -632,7 +648,13 @@ function createCajuClaudioService(db, deps = {}) {
       },
       pagamento: {
         forma: row.pagamento_forma,
-        trocoPara: row.pagamento_troco_para
+        trocoPara: row.pagamento_troco_para,
+        pixStatus: row.pagamento_pix_status || null,
+        pixValor: row.pagamento_pix_valor !== null && row.pagamento_pix_valor !== undefined ? round2(row.pagamento_pix_valor) : null,
+        pixPagador: row.pagamento_pix_pagador || null,
+        pixMotivo: row.pagamento_pix_motivo || null,
+        pixVerificadoEm: row.pagamento_pix_verificado_em || null,
+        pixVerificacaoId: row.pagamento_pix_verificacao_id || null
       },
       observacao: row.observacao,
       totalCalculado: round2(row.total_calculado),
@@ -929,6 +951,77 @@ function createCajuClaudioService(db, deps = {}) {
     };
   }
 
+  /**
+   * Issue #55: vincula o resultado da verificação do comprovante Pix ao pedido
+   * sem baixar estoque, sem emitir NFC-e e sem alterar o status operacional do pedido.
+   */
+  function vincularVerificacaoPix({
+    pedidoId = null,
+    pedidoExternoId = null,
+    status,
+    valorDetectado = null,
+    pagador = null,
+    motivo = null,
+    verificacaoId = null
+  } = {}) {
+    if (!db) return null;
+    let pedido = null;
+    if (pedidoId) {
+      pedido = db.prepare('SELECT * FROM pedidos_atendimento WHERE id = ? LIMIT 1').get(String(pedidoId).trim());
+    }
+    if (!pedido && pedidoExternoId) {
+      pedido = db.prepare('SELECT * FROM pedidos_atendimento WHERE pedido_externo_id = ? LIMIT 1').get(String(pedidoExternoId).trim());
+    }
+    if (!pedido) return null;
+
+    const statusNorm = ['aprovado', 'reprovado', 'inconclusivo'].includes(String(status || '').toLowerCase())
+      ? String(status).toLowerCase()
+      : 'inconclusivo';
+    const valorNorm = valorDetectado !== null && valorDetectado !== undefined && Number.isFinite(Number(valorDetectado))
+      ? round2(valorDetectado)
+      : null;
+    const pagadorNorm = pagador ? String(pagador).trim().slice(0, 120) : null;
+    const motivoNorm = motivo ? String(motivo).trim().slice(0, 300) : null;
+    const agora = nowFn().toISOString();
+
+    const tx = db.transaction(() => {
+      db.prepare(`
+        UPDATE pedidos_atendimento
+        SET pagamento_pix_status = ?,
+            pagamento_pix_valor = ?,
+            pagamento_pix_pagador = ?,
+            pagamento_pix_motivo = ?,
+            pagamento_pix_verificado_em = ?,
+            pagamento_pix_verificacao_id = ?,
+            atualizado_em = ?
+        WHERE id = ?
+      `).run(
+        statusNorm,
+        valorNorm,
+        pagadorNorm,
+        motivoNorm,
+        agora,
+        verificacaoId ? String(verificacaoId).trim() : null,
+        agora,
+        pedido.id
+      );
+
+      const resumoHist = statusNorm === 'aprovado'
+        ? `Pix conferido (R$ ${(valorNorm || 0).toFixed(2)})`
+        : statusNorm === 'reprovado'
+          ? `Comprovante Pix reprovado: ${motivoNorm || 'verificar'}`
+          : `Comprovante Pix inconclusivo: ${motivoNorm || 'conferência humana necessária'}`;
+
+      db.prepare(`
+        INSERT INTO pedidos_atendimento_historico (pedido_id, status_anterior, status_novo, operador, motivo, criado_em)
+        VALUES (?, ?, ?, 'pix-bot', ?, ?)
+      `).run(pedido.id, pedido.status, pedido.status, resumoHist, agora);
+    });
+    tx();
+
+    return { pedidoId: pedido.id, pixStatus: statusNorm };
+  }
+
   return {
     ensureClaudioSchema,
     registrarFaltaClaudio,
@@ -936,6 +1029,7 @@ function createCajuClaudioService(db, deps = {}) {
     listarPedidosAtendimento,
     obterPedidoAtendimento,
     atualizarStatusPedido,
+    vincularVerificacaoPix,
     criarChamadoHumano,
     listarChamadosHumanos,
     atualizarStatusChamadoHumano

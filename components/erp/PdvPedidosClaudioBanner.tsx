@@ -66,6 +66,11 @@ export interface PedidoAtendimento {
   pagamento: {
     forma: 'pix' | 'cartao' | 'dinheiro';
     trocoPara: number | null;
+    pixStatus?: 'aprovado' | 'reprovado' | 'inconclusivo' | null;
+    pixValor?: number | null;
+    pixPagador?: string | null;
+    pixMotivo?: string | null;
+    pixVerificadoEm?: string | null;
   };
   observacao: string | null;
   totalCalculado: number;
@@ -688,6 +693,21 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
                                   <Store className="w-3 h-3 text-emerald-600" />
                                 )}
                                 <span className="uppercase">{p.pagamento.forma}</span>
+                                {p.pagamento.pixStatus === 'aprovado' && (
+                                  <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9px] font-black">
+                                    PIX OK
+                                  </span>
+                                )}
+                                {p.pagamento.pixStatus === 'reprovado' && (
+                                  <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9px] font-black" title={p.pagamento.pixMotivo || 'Comprovante reprovado'}>
+                                    PIX ✕
+                                  </span>
+                                )}
+                                {p.pagamento.pixStatus === 'inconclusivo' && (
+                                  <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-black" title={p.pagamento.pixMotivo || 'Conferir comprovante'}>
+                                    PIX ?
+                                  </span>
+                                )}
                               </span>
                             </td>
                             <td className="px-2.5 py-2 whitespace-nowrap">
@@ -819,6 +839,25 @@ export const PdvPedidosClaudioBanner: React.FC<PdvPedidosClaudioBannerProps> = (
                             : ''}
                         </span>
                       </div>
+                      {selectedPedido.pagamento.pixStatus && (
+                        <div className={`text-[11px] rounded px-2 py-1.5 mt-1 border font-semibold ${
+                          selectedPedido.pagamento.pixStatus === 'aprovado'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            : selectedPedido.pagamento.pixStatus === 'reprovado'
+                              ? 'bg-rose-50 text-rose-800 border-rose-300'
+                              : 'bg-amber-50 text-amber-900 border-amber-300'
+                        }`}>
+                          {selectedPedido.pagamento.pixStatus === 'aprovado' && (
+                            <>✔ Pix conferido{selectedPedido.pagamento.pixValor ? ` (R$ ${selectedPedido.pagamento.pixValor.toFixed(2)})` : ''}</>
+                          )}
+                          {selectedPedido.pagamento.pixStatus === 'reprovado' && (
+                            <>✕ Comprovante reprovado — conferir{selectedPedido.pagamento.pixMotivo ? `: ${selectedPedido.pagamento.pixMotivo}` : ''}</>
+                          )}
+                          {selectedPedido.pagamento.pixStatus === 'inconclusivo' && (
+                            <>? Pix inconclusivo — conferir{selectedPedido.pagamento.pixMotivo ? `: ${selectedPedido.pagamento.pixMotivo}` : ''}</>
+                          )}
+                        </div>
+                      )}
                       {selectedPedido.observacao && (
                         <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1">
                           <strong>Obs:</strong> {selectedPedido.observacao}
