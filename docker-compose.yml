@@ -7,8 +7,8 @@ services:
       - TZ=America/Sao_Paulo
       # Caminho do banco de dados dentro do container
       - DB_PATH=/usr/src/app/data/belafarma.db
-      # Evolution API (WhatsApp)
-      - EVOLUTION_API_URL=http://evolution-api:8080
+      # Evolution API (WhatsApp — usa container oficial evolution_api no host)
+      - EVOLUTION_API_URL=${EVOLUTION_API_URL:-http://192.168.1.70:8080}
       - EVOLUTION_API_KEY=${EVOLUTION_API_KEY:-BelafarmaSul2026}
       - EVOLUTION_INSTANCE_NAME=${EVOLUTION_INSTANCE_NAME:-belafarma}
       - EVOLUTION_SENDER_INSTANCE=${EVOLUTION_SENDER_INSTANCE:-belafarma}
@@ -56,34 +56,6 @@ services:
     # A porta 3001 não precisa ser exposta ao host, 
     # pois o Nginx se comunicará com ele pela rede interna do Docker.
 
-  evolution-api:
-    image: evoapicloud/evolution-api:v2.1.2
-    environment:
-      - TZ=America/Sao_Paulo
-      # Configuração básica
-      - AUTHENTICATION_TYPE=apikey
-      - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY:-BelafarmaSul2026}
-      # Rodar sem banco de dados externo (Arquivos locais)
-      - DATABASE_ENABLED=false
-      - DATABASE_PROVIDER=local
-      - DATABASE_SAVE_DATA_INSTANCE=false
-      - DATABASE_SAVE_DATA_NEW_MESSAGE=false
-      - DATABASE_SAVE_DATA_CONTACTS=false
-      - DATABASE_SAVE_DATA_CHATS=false
-      # Configuração do servidor
-      - SERVER_PORT=8080
-      - SERVER_URL=http://192.168.1.70:8080
-      - DEL_INSTANCE=false
-      - SKIP_DB_CHECK=true
-      # Log
-      - LOG_LEVEL=ERROR,WARN
-    volumes:
-      - evolution_data:/evolution/instances
-    ports:
-      # Expõe apenas em localhost no host para evitar exposição pública na internet
-      - "127.0.0.1:8080:8080"
-    restart: unless-stopped
-
   frontend:
     build:
       context: .
@@ -99,9 +71,6 @@ services:
       - default
       - proxy-network
     restart: unless-stopped
-
-volumes:
-  evolution_data:
 
 networks:
   proxy-network:
