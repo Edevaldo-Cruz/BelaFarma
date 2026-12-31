@@ -29,7 +29,7 @@ function getDigifarmaXmlNfeEntradaDir() {
     return process.env.DIGIFARMA_XML_NFE_ENTRADA_DIR;
   }
   return process.platform === 'win32'
-    ? '\\\\192.168.1.7\\Digifarma\\NFE2\\XMLNFE'
+    ? '\\\\192.168.1.10\\Digifarma\\NFE2\\XMLNFE'
     : '/mnt/digifarma-xml-nfe-entrada';
 }
 

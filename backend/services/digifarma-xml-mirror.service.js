@@ -12,7 +12,7 @@ function getDigifarmaXmlBaseDir() {
     return process.env.DIGIFARMA_XML_DIR;
   }
   return process.platform === 'win32'
-    ? '\\\\192.168.1.7\\Digifarma\\nfce\\XMLNFCE'
+    ? '\\\\192.168.1.10\\Digifarma\\nfce\\XMLNFCE'
     : '/mnt/digifarma-xmlnfce';
 }
 
